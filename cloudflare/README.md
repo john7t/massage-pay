@@ -70,7 +70,12 @@
    6. notice2(要連 Glossary 一起搬)、gloves2、blacklist2(跟舊黑名單共用 Blacklist 表,要一起搬)
    - 員工專區有自己的 LIFF,這階段可以只把員工專區的 LIFF Endpoint 換到新網址,支數記錄不受影響。
 4. **其他舊 GAS 檔**:Front-Desk、SafetyReport、notice、extra、employess。
-5. **最後才動 index 主頁(支數記錄)**:backup.gs 改存 R2、停掉 GitHub 檔案同步、
+5. **最後才動 index 主頁(支數記錄)**。依 Log 分頁(2026-10-24 到 12-18,64 人)最後一次開啟的方式:
+   iPhone 主畫面捷徑 30 人、LINE(iPhone)14 人、Android Chrome 7 人、iPhone Safari 5 人,其餘零星;25 人用過不只一種方式。
+   iPhone 主畫面捷徑、Safari、LINE 內建瀏覽器的本機資料彼此分開,所以換網址時要**在老師平常用的那個入口裡**還原:
+   主畫面捷徑的人要刪掉舊捷徑、用新網址重新加到主畫面,再在新捷徑裡登入 LINE 還原雲端備份。
+   建議到時候在舊網址加一個提示頁:先備份、再開新網址、再還原。
+   接著::backup.gs 改存 R2、停掉 GitHub 檔案同步、
    改支數記錄的 LIFF Endpoint、請老師用雲端備份還原,確認後停用 GAS。
 
 ## 部署(要你同意後才做)
