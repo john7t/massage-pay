@@ -40,13 +40,26 @@
 4. 搬 D1 期間,如果同一張表一半功能在 D1、一半還在 GAS 讀試算表,資料會分岔。共用的表(S2Users、權限)要先整組搬。
 5. 現在 repo 是公開的,backup-index.json、staff.json 等任何人都讀得到;搬到 D1 後可以不再公開。
 
-## 建議順序
+## 建議順序(依你的指示:2 系列先,index 主頁最後)
+
+2 系列的 GAS(safety2、counter2、leave2、fd2、sb2、point2、notice2、gloves2、blacklist2)
+用的是自己的分頁(S2*、LV2*、FD2*、N2*、GB2*、B2Requests),跟 index 主頁那組表分得很開,適合先搬。
+它們只借用舊檔的幾個共用函式:`_prop`、`_now`(未命名.gs)、LINE 推播三支(SafetyReport.gs)、
+`_gemini`/`_readGlossary`(notice.gs)、`_blacklistSheet`(BlackList.gs)。
 
 1. **前端放到 Cloudflare**(本分支):新網址平行測試,GAS 不動。
-2. **Worker 當後端入口**:所有 action 先原封不動轉給 GAS,前端改用新網址。行為不變,之後可以一個一個搬。
-3. **建 D1 表 + 從試算表匯入**:先搬獨立的紀錄類(Log、UseLog、NoticeOpens、My2Opens),再搬手套、黑名單、公告,最後是使用者/權限、預排休、主櫃、櫃台。
-4. **備份改存 R2,停掉 GitHub 檔案同步**。
-5. **改 LIFF Endpoint、請老師還原資料**,確認後停用 GAS。
+2. **Worker 當後端入口**:所有 action 先原封不動轉給 GAS,行為不變,之後一個一個搬。
+3. **搬 2 系列到 D1**,每搬一組就測一組:
+   1. safety2(S2Users、權限、主管)+ 共用函式(LINE 推播、設定)— 其他 2 系列都靠它
+   2. point2、sb2(小)
+   3. counter2(主櫃,S2 一系列表)
+   4. leave2(預排休,含每天 00:10 排程)
+   5. fd2(櫃台人員頁)
+   6. notice2(要連 Glossary 一起搬)、gloves2、blacklist2(跟舊黑名單共用 Blacklist 表,要一起搬)
+   - 員工專區有自己的 LIFF,這階段可以只把員工專區的 LIFF Endpoint 換到新網址,支數記錄不受影響。
+4. **其他舊 GAS 檔**:Front-Desk、SafetyReport、notice、extra、employess。
+5. **最後才動 index 主頁(支數記錄)**:backup.gs 改存 R2、停掉 GitHub 檔案同步、
+   改支數記錄的 LIFF Endpoint、請老師用雲端備份還原,確認後停用 GAS。
 
 ## 部署(要你同意後才做)
 
