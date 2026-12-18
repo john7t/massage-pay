@@ -1,0 +1,21 @@
+// Cloudflare Workers 設定(靜態網站)
+// 整個 repo 根目錄就是網站內容,跟 GitHub Pages 一樣。
+// 不需要 build;Workers Builds 連 GitHub 後,每次 push 到 main 會自動部署。
+// 說明見 cloudflare/README.md
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "massage-pay",
+  "main": "cloudflare/worker.js",
+  "compatibility_date": "2026-12-17",
+  "workers_dev": true,
+  "preview_urls": true,
+  "assets": {
+    "directory": ".",
+    "binding": "ASSETS",
+    // 保留 .html 網址原樣(不轉成 /auth 這種漂亮網址),跟 GitHub Pages 一致;
+    // 資料夾首頁等其他情況交給 cloudflare/worker.js 處理。
+    "html_handling": "none",
+    "not_found_handling": "none"
+  },
+  "observability": { "enabled": true }
+}
