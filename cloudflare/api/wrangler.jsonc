@@ -1,0 +1,18 @@
+// 雲心閣後端入口 Worker(第 2 步)
+// 目前所有動作都原封不動轉給 GAS;之後 2 系列搬到 D1 時,在 worker.js 裡一個一個接手。
+// 部署:Cloudflare 後台匯入同一個 GitHub repo,Root directory 設成 cloudflare/api。
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "massage-pay-api",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-17",
+  "workers_dev": true,
+  "preview_urls": false,
+  "vars": {
+    // 現在的 GAS 網頁應用程式網址(和前端 common.js 裡的 BUILTIN_GAS_URL 相同)
+    "GAS_URL": "https://script.google.com/macros/s/AKfycbzH6TqbO1-Xe6UkLKqn5OSbsz18rtVQ4Ze-xe9VDmMxlmMum9XZi26FK3hJJfNClOhrIw/exec"
+  },
+  // LINE_CHANNEL_SECRET 用 secret 設定(後台 Settings → Variables and Secrets),不寫在這裡。
+  // 沒設定時 /line/webhook 不會運作,LINE Webhook 照舊直接打 GAS。
+  "observability": { "enabled": true }
+}
