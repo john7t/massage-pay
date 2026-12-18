@@ -40,6 +40,18 @@
 4. 搬 D1 期間,如果同一張表一半功能在 D1、一半還在 GAS 讀試算表,資料會分岔。共用的表(S2Users、權限)要先整組搬。
 5. 現在 repo 是公開的,backup-index.json、staff.json 等任何人都讀得到;搬到 D1 後可以不再公開。
 
+## 2 系列的 LINE 身分和 Rich Menu 怎麼接
+
+| 現在(GAS) | Workers + D1 | 說明 |
+|---|---|---|
+| 前端帶 LIFF accessToken,`_s2Who` 向 LINE `/v2/profile` 換 userId,快取 5 分鐘 | 同樣做法,快取改用 Cache API | 建議再加一步 `/oauth2/v2.1/verify` 確認 token 是自己的 LIFF 頻道發的 |
+| S2Users 以 lineUserId 為主鍵 | D1 `s2_users`,`line_user_id` 主鍵 | 其他 2 系列表都用它關聯 |
+| Rich Menu 依身分/店家切換(`/v2/bot/user/{uid}/richmenu/...`) | 同樣的 LINE API,用 fetch 呼叫 | 每天 04:00 的 s2SyncMenus 改成 Cron |
+| Rich Menu 圖片從 `john7t.github.io/massage-pay/richmenu/` 抓 | 改抓新網址或 R2 | 只有重建選單時才用到 |
+| Rich Menu 按鈕開 `liff.line.me/<LIFF ID>` | 不用改 | LIFF ID 不變,只要在 LINE 後台把 Endpoint 換到新網址 |
+| Webhook(收到「122」切換老師選單) | Worker 的 `/line/webhook` | GAS 讀不到 header,沒辦法驗 `X-Line-Signature`;Worker 可以驗,比較安全。切換時要在 LINE 後台改 Webhook URL |
+| LINE channel token 存在 Script Properties | Worker secret | |
+
 ## 建議順序(依你的指示:2 系列先,index 主頁最後)
 
 2 系列的 GAS(safety2、counter2、leave2、fd2、sb2、point2、notice2、gloves2、blacklist2)
