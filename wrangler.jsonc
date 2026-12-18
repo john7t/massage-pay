@@ -15,7 +15,16 @@
     // 保留 .html 網址原樣(不轉成 /auth 這種漂亮網址),跟 GitHub Pages 一致;
     // 資料夾首頁等其他情況交給 cloudflare/worker.js 處理。
     "html_handling": "none",
-    "not_found_handling": "none"
+    "not_found_handling": "none",
+    // 這三個檔案裡寫死了 GAS 網址;經過 worker.js 時換成 API_URL(後端入口 Worker)。
+    // GitHub Pages 上的檔案不受影響,繼續直接打 GAS。
+    "run_worker_first": ["/common.js", "/safety-report/common.js", "/fd-quick.html"]
+  },
+  "vars": {
+    // 後端入口 Worker 的網址,例如 https://massage-pay-api.<你的子網域>.workers.dev/
+    // 留空 = Cloudflare 上的頁面也直接打 GAS(第 1 步的狀態)。
+    "API_URL": "",
+    "GAS_URL": "https://script.google.com/macros/s/AKfycbzH6TqbO1-Xe6UkLKqn5OSbsz18rtVQ4Ze-xe9VDmMxlmMum9XZi26FK3hJJfNClOhrIw/exec"
   },
   "observability": { "enabled": true }
 }

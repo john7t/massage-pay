@@ -1,7 +1,7 @@
 # 搬到 Cloudflare(Workers + D1)評估與做法
 
-> 這份是評估和計畫。這個分支目前只加了「前端放到 Cloudflare」需要的設定,
-> **沒有改任何頁面程式,也沒有部署**。GitHub Pages 照常運作。
+> 這份是評估和計畫。這個分支加了第 1、2 步的設定(前端放到 Cloudflare、後端入口 Worker),
+> **沒有改任何頁面程式,也沒有部署**。GitHub Pages 和 GAS 照常運作。
 
 ## 現況盤點(2026-12-18)
 
@@ -78,7 +78,25 @@
    接著:backup.gs 改存 R2、停掉 GitHub 檔案同步、
    改支數記錄的 LIFF Endpoint、請老師用雲端備份還原,確認後停用 GAS。
 
+## 這個分支有什麼
+
+| 檔案 | 用途 |
+|---|---|
+| `wrangler.jsonc` | 前端 Worker「massage-pay」:整個 repo 當靜態網站 |
+| `.assetsignore` | 不上傳到網站的檔案 |
+| `cloudflare/worker.js` | 讓網址行為跟 GitHub Pages 一樣;有設 `API_URL` 時,把 common.js、safety-report/common.js、fd-quick.html 裡寫死的 GAS 網址換成後端入口 |
+| `cloudflare/api/wrangler.jsonc`、`cloudflare/api/worker.js` | 後端入口 Worker「massage-pay-api」:所有動作原封不動轉給 GAS,加上 CORS;之後搬到 D1 的動作在 `HANDLERS` 接手。另有 `/line/webhook`(驗簽章後轉給 GAS,設定 `LINE_CHANNEL_SECRET` 後才啟用) |
+
+GitHub Pages 上的檔案一個字都沒改,所以舊網址繼續直接打 GAS;只有 Cloudflare 上的頁面會走後端入口。
+
+本機測試(wrangler dev):各種網址的回應和 GitHub Pages 一致;GET、POST 轉給 GAS 時參數和內容都完整;
+CORS 預檢正常;LINE 簽章對的收、錯的擋;只有那三個檔案的 GAS 網址被換掉,其他檔案逐字相同。
+
 ## 部署(要你同意後才做)
 
-Cloudflare 後台 → Workers & Pages → 建立 → 匯入 GitHub repo `john7t/massage-pay`,
-部署指令 `npx wrangler deploy`,不需要 build。之後每次 push 到 main 自動部署。
+1. Cloudflare 後台 → Workers & Pages → 建立 → 匯入 GitHub repo `john7t/massage-pay`,建兩個 Worker:
+   - `massage-pay-api`:Root directory 填 `cloudflare/api`,部署指令 `npx wrangler deploy`
+   - `massage-pay`:Root directory 留空,部署指令 `npx wrangler deploy`
+2. 拿到 `massage-pay-api` 的網址後,填進根目錄 `wrangler.jsonc` 的 `API_URL`(或在後台設變數),重新部署 `massage-pay`。
+3. 之後每次 push 到 main 兩個都會自動部署;GAS 推上來的備份同步 commit 也會觸發,免費額度夠用。
+4. LINE 後台的 LIFF Endpoint 和 Webhook 先不要改;等新網址測過、要正式切換時再改。
