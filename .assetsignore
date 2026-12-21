@@ -1,0 +1,9 @@
+# 不上傳到網站的檔案(Cloudflare Workers 用)
+.git
+.github
+.wrangler
+node_modules
+wrangler.jsonc
+.assetsignore
+cloudflare
+.gitignore
