@@ -712,13 +712,13 @@ async function gasPushNoticeFlexToMe(noticeId,code){
 }
 // 首頁一天一次的密碼+憑證檢查記錄
 async function gasLogDailyCheck(code,store){
-  const r=await gasCall('logDailyCheck',Object.assign({code,store:store||''},__detectEnv()),8000);
+  const r=await gasCall('logDailyCheck',Object.assign({code,store:store||'',src:'cf'},__detectEnv()),8000);
   return r||{ok:false,error:'GAS無回應'};
 }
 // 1.13版:開場畫面幾個關鍵時機點的輕量記錄(密碼登入/LINE登入/取得userId/完成新裝置設定),
 // fire-and-forget不等回應,呼叫方直接.catch(()=>{})吞掉錯誤,不影響使用者當下的操作流程
 async function gasLogFlowEnter(code,flow,store){
-  const r=await gasCall('logFlowEnter',Object.assign({code,flow,store:store||''},__detectEnv()),8000);
+  const r=await gasCall('logFlowEnter',Object.assign({code,flow,store:store||'',src:'cf'},__detectEnv()),8000);
   return r||{ok:false,error:'GAS無回應'};
 }
 // 暫時性除錯工具:排查雲端備份POST資料遺失問題用,確認完應該連同UI上的除錯按鈕一起移除
