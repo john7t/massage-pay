@@ -39,7 +39,7 @@
   const SIZES = ['XS', 'S', 'M', 'L', 'XL'];
   const L = {
     zh: {
-      title: '手套團購',
+      title: '手套團購 CF',
       views: '瀏覽紀錄',
       ppl2: '人次',
       vTime: '時間',

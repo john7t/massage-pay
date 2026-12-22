@@ -110,7 +110,7 @@
   }
   const L = {
     zh: {
-      title: '公司公告',
+      title: '公司公告 CF',
       search: '搜尋標題、內容、標籤',
       go: '搜尋',
       all: '全部',
