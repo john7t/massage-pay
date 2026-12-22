@@ -1,4 +1,4 @@
-/* 薪資追蹤 Service Worker (v3)
+/* 薪資追蹤 Service Worker (v4)
    目的:讓主程式能離線開啟、並加快開啟速度(函式庫與程式檔存在手機,不用每次重新下載)。
    不處理:POST、GAS(script.google.com)等其他網域的請求,一律直接走網路,不快取。
    策略:
@@ -7,7 +7,7 @@
      這是為了處理「檔案內容換了、但網址的 ?v= 忘了加」的情況(v1 會永遠卡舊內容,造成新舊檔混用而當機)。
    - 本站其他檔(index.html、json、圖片…):網路優先,4 秒內沒回應或離線才用快取,確保更新上線後馬上看到。
    改這支檔案的邏輯時,請把 VER 的數字加 1,舊快取會自動清掉。 */
-const VER='mp-sw-v3';
+const VER='mp-sw-v4';
 const LIBS=/^https:\/\/(cdnjs\.cloudflare\.com|cdn\.tailwindcss\.com|static\.line-scdn\.net)\//;
 const LIB_MAX_AGE=7*24*3600e3;
 const NET_TIMEOUT=4000;

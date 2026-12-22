@@ -3969,24 +3969,24 @@ function SettingsPage({
     className: "text-base text-gray-200"
   }, t.theme), React.createElement("span", {
     className: "text-sm text-gray-500"
-  }, (window.__appUi || 'card') === 'classic' ? lang === 'zh' ? '經典(白色)' : 'Cổ điển' : lang === 'zh' ? '卡片(粉紅)' : 'Thẻ (hồng)')), React.createElement("div", {
+  }, (window.__appUi || 'snow') === 'classic' ? lang === 'zh' ? '經典(白色)' : 'Cổ điển' : (window.__appUi || 'snow') === 'card' ? lang === 'zh' ? '粉紅櫻花落葉' : 'Hoa hồng' : lang === 'zh' ? '白色下雪' : 'Tuyết trắng')), React.createElement("div", {
     className: "flex gap-2.5"
-  }, [['card', lang === 'zh' ? '卡片(粉紅)' : 'Thẻ (hồng)', 'linear-gradient(165deg,#ffc6de,#ffffff)'], ['classic', lang === 'zh' ? '經典(白色)' : 'Cổ điển', '#ffffff']].map(([k, l, c]) => React.createElement("button", {
+  }, [['snow', lang === 'zh' ? '白色下雪' : 'Tuyết trắng', 'linear-gradient(165deg,#ffffff,#dbeafe)'], ['card', lang === 'zh' ? '粉紅櫻花落葉' : 'Hoa hồng', 'linear-gradient(165deg,#ffc6de,#ffffff)'], ['classic', lang === 'zh' ? '經典(白色)' : 'Cổ điển', '#ffffff']].map(([k, l, c]) => React.createElement("button", {
     key: k,
     onClick: () => {
-      if ((window.__appUi || 'card') === k) return;
+      if ((window.__appUi || 'snow') === k) return;
       try {
         localStorage.setItem('app-ui', k);
       } catch (_e) {}
       location.reload();
     },
-    className: `flex-1 h-12 rounded-xl border text-sm font-semibold text-gray-800 ${(window.__appUi || 'card') === k ? 'border-amber-500 ring-2 ring-amber-500' : 'border-white/[0.2]'}`,
+    className: `flex-1 h-12 rounded-xl border text-[13px] font-semibold text-gray-800 px-1 ${(window.__appUi || 'snow') === k ? 'border-amber-500 ring-2 ring-amber-500' : 'border-white/[0.2]'}`,
     style: {
       background: c
     }
   }, l))), React.createElement("p", {
     className: "text-xs text-gray-500 mt-2"
-  }, lang === 'zh' ? '切換後會重新載入頁面,資料不受影響。' : 'Trang sẽ tải lại sau khi đổi, dữ liệu không đổi.')), (window.__appUi || 'card') === 'card' && window.MPFx && React.createElement(FxRow, {
+  }, lang === 'zh' ? '切換後會重新載入頁面,資料不受影響。' : 'Trang sẽ tải lại sau khi đổi, dữ liệu không đổi.')), (window.__appUi || 'snow') !== 'classic' && window.MPFx && React.createElement(FxRow, {
     lang: lang
   })), React.createElement("div", {
     className: "text-[13px] font-semibold text-gray-400 px-1 -mb-3"
@@ -5057,7 +5057,8 @@ function FxRow({
 }) {
   var zh = lang !== 'vi';
   var [v, setV] = React.useState(() => window.MPFx.get());
-  var L = [['glow', zh ? '光影移動' : 'Ánh sáng'], ['petals', zh ? '櫻花飄落' : 'Hoa rơi'], ['mesh', zh ? '流動背景' : 'Nền chuyển động'], ['off', zh ? '關閉' : 'Tắt']];
+  var snow = document.documentElement.getAttribute('data-skin') === 'snow';
+  var L = [['glow', zh ? '光影移動' : 'Ánh sáng'], ['petals', snow ? zh ? '雪花飄落' : 'Tuyết rơi' : zh ? '櫻花飄落' : 'Hoa rơi'], ['mesh', zh ? '流動背景' : 'Nền chuyển động'], ['off', zh ? '關閉' : 'Tắt']];
   return React.createElement("div", {
     className: "px-4 py-3"
   }, React.createElement("div", {

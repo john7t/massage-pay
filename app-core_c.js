@@ -3963,6 +3963,51 @@ html:not(.mp-fx-glow) .ch-pg.cur .ch-card::before{animation:none;opacity:0}
 .ch-ft{position:relative;z-index:1;flex:0 0 auto;height:calc(env(safe-area-inset-bottom,0px) + 30px);display:flex;align-items:flex-start;justify-content:center;gap:7px;padding-top:8px}
 .ch-ft i{width:7px;height:7px;border-radius:99px;background:rgba(194,51,111,.25)}.ch-ft i.on{width:20px;background:#f0619a}
 .ch-back{position:absolute;z-index:2;right:16px;bottom:calc(env(safe-area-inset-bottom,0px) + 4px);height:28px;padding:0 12px;border-radius:99px;border:0;background:#f0619a;color:#fff;font-size:12.5px;font-weight:800;box-shadow:0 6px 14px rgba(240,97,154,.35)}
+/* 白色下雪主題(data-skin=snow):白底+冷色強調,粉紅主題原樣不動 */
+html[data-skin="snow"] .ch-root{color:#1e3a4c}
+html[data-skin="snow"] .ch-bg{background:radial-gradient(circle at 18% 22%,#dbeafe 0,rgba(219,234,254,0) 36%),radial-gradient(circle at 86% 44%,#e0f2fe 0,rgba(224,242,254,0) 32%),radial-gradient(circle at 30% 80%,#e8f1f9 0,rgba(232,241,249,0) 34%),linear-gradient(165deg,#ffffff 0%,#f4f8fc 48%,#eef4fa 100%)}
+html[data-skin="snow"] .ch-hd .st{color:#23405a}html[data-skin="snow"] .ch-hd .st small{color:#7d97ab}html[data-skin="snow"] .ch-hd .st i{background:#0284c7}
+html[data-skin="snow"] .ch-hd .cd{color:#0284c7}html[data-skin="snow"] .ch-hd .tt{color:#0369a1}
+html[data-skin="snow"] .ch-card{background:rgba(255,255,255,.72);border:1px solid #dbe7f3;box-shadow:0 14px 30px rgba(100,140,180,.16),inset 0 1px 0 rgba(255,255,255,.95)}
+html[data-skin="snow"] .ch-card::before{background:linear-gradient(120deg,rgba(255,255,255,0) 0%,rgba(255,255,255,0) 30%,rgba(255,255,255,.8) 44%,rgba(186,230,253,.5) 52%,rgba(255,255,255,.35) 60%,rgba(255,255,255,0) 72%,rgba(255,255,255,0) 100%)}
+html[data-skin="snow"] .ch-dt em{color:#7d97ab}html[data-skin="snow"] .ch-dt u{background:#38bdf8}html[data-skin="snow"] .ch-dt s{color:#0369a1;background:rgba(56,189,248,.16)}
+html[data-skin="snow"] .ch-big>b{color:#0284c7}html[data-skin="snow"] .ch-big>small{color:#7d97ab}
+html[data-skin="snow"] .ch-lao{color:#0369a1;background:rgba(56,189,248,.14)}
+html[data-skin="snow"] .ch-amt{color:#52748c}html[data-skin="snow"] .ch-mini{color:#52748c}html[data-skin="snow"] .ch-mini>b{color:#0284c7}
+html[data-skin="snow"] .ch-mini i{color:#0369a1;background:rgba(56,189,248,.14)}
+html[data-skin="snow"] .ch-bt button{background:rgba(255,255,255,.85);border:1px solid #dbe7f3;color:#0369a1}
+html[data-skin="snow"] .ch-bt .p{background:#0ea5e9;border-color:#0ea5e9;color:#fff;box-shadow:0 8px 18px rgba(14,165,233,.32)}
+html[data-skin="snow"] .ch-bt .m{color:#7d97ab}
+html[data-skin="snow"] .ch-oth input{border:1px solid rgba(14,165,233,.45);background:rgba(255,255,255,.9);color:#1e3a4c}
+html[data-skin="snow"] .ch-oth button{border:1px solid #dbe7f3;background:rgba(255,255,255,.85);color:#7d97ab}
+html[data-skin="snow"] .ch-oth button.ok{background:#0ea5e9;border-color:#0ea5e9;color:#fff}
+html[data-skin="snow"] .ch-hint{color:#0369a1}
+html[data-skin="snow"] .ch-sk button{border:1px solid #dbe7f3;background:rgba(255,255,255,.8);color:#52748c}
+html[data-skin="snow"] .ch-more{color:#0369a1;border:1px solid rgba(14,165,233,.3)}
+html[data-skin="snow"] .ch-rw{border-top:1px solid rgba(100,140,180,.16)}html[data-skin="snow"] .ch-rw:active{background:rgba(56,189,248,.1)}html[data-skin="snow"] .ch-rw.hl{background:rgba(56,189,248,.18)}
+html[data-skin="snow"] .ch-rw .tm{color:#7d97ab}html[data-skin="snow"] .ch-rw .l1 b{color:#1e3a4c}html[data-skin="snow"] .ch-rw u{background:#38bdf8}
+html[data-skin="snow"] .ch-rw .l2{color:#52748c}html[data-skin="snow"] .ch-empty{color:#9db4c6;border-top:1px solid rgba(100,140,180,.16)}
+html[data-skin="snow"] .ch-gb a{background:rgba(255,255,255,.85)!important;border:1px solid rgba(14,165,233,.3)!important}
+html[data-skin="snow"] .ch-pay small{color:#7d97ab}html[data-skin="snow"] .ch-pay b{color:#0284c7}
+html[data-skin="snow"] .ch-kp div{background:rgba(255,255,255,.8);border:1px solid #dbe7f3}html[data-skin="snow"] .ch-kp b{color:#1e3a4c}html[data-skin="snow"] .ch-kp small{color:#7d97ab}
+html[data-skin="snow"] .ch-g2{border-top:1px solid rgba(100,140,180,.2)}
+html[data-skin="snow"] .ch-dc{border-bottom:1px solid rgba(100,140,180,.13)}html[data-skin="snow"] .ch-dc .dn{color:#1e3a4c}
+html[data-skin="snow"] .ch-dc em{color:#9db4c6}html[data-skin="snow"] .ch-dc .un{color:#1e3a4c}html[data-skin="snow"] .ch-dc .un small{color:#7d97ab}
+html[data-skin="snow"] .ch-dc u{color:#0369a1;background:rgba(56,189,248,.13)}html[data-skin="snow"] .ch-dc .off{color:#9db4c6}
+html[data-skin="snow"] .ch-dc.td{background:rgba(56,189,248,.14)}html[data-skin="snow"] .ch-dc.fu .dn{color:#b7c9d8}html[data-skin="snow"] .ch-dc.fu em{color:#c9d9e6}
+html[data-skin="snow"] .ch-yh{color:#7d97ab;border-bottom:1px solid rgba(100,140,180,.25)}
+html[data-skin="snow"] .ch-yr{border-bottom:1px solid rgba(100,140,180,.13)}html[data-skin="snow"] .ch-yr .ym{color:#1e3a4c}
+html[data-skin="snow"] .ch-yr .yp{color:#0284c7}html[data-skin="snow"] .ch-yr .yu{color:#1e3a4c}html[data-skin="snow"] .ch-yr .yu small{color:#7d97ab}
+html[data-skin="snow"] .ch-yr u{color:#0369a1;background:rgba(56,189,248,.13)}html[data-skin="snow"] .ch-yr.td{background:rgba(56,189,248,.14)}
+html[data-skin="snow"] .ch-yr.fu .ym{color:#b7c9d8}html[data-skin="snow"] .ch-yr.fu .yp{color:#b7c9d8}
+html[data-skin="snow"] .ch-fb{color:#075985}html[data-skin="snow"] .ch-fi{background:rgba(255,255,255,.85);border:1px solid #dbe7f3;box-shadow:0 6px 14px rgba(100,140,180,.16);color:#0284c7}
+html[data-skin="snow"] .ch-ft i{background:rgba(2,132,199,.22)}html[data-skin="snow"] .ch-ft i.on{background:#38bdf8}
+html[data-skin="snow"] .ch-back{background:#0ea5e9;box-shadow:0 6px 14px rgba(14,165,233,.32)}
+html[data-skin="snow"] .ch-rx h3{color:#23405a}html[data-skin="snow"] .ch-rxo{color:#6b8aa0}
+html[data-skin="snow"] .ch-rx ul{color:#33566e}html[data-skin="snow"] .ch-rxq{color:#23405a}html[data-skin="snow"] .ch-rxs{color:#23405a}
+html[data-skin="snow"] .ch-rxq b,html[data-skin="snow"] .ch-rxs b{color:#0369a1}html[data-skin="snow"] .ch-rx .script-highlight{color:#0369a1}
+html[data-skin="snow"] .ch-rxw{color:#7d97ab}html[data-skin="snow"] .ch-rxbtn{background:#0ea5e9}
+html[data-skin="snow"] .ch-bkw{color:#0369a1}
 `;
 try {
   if (!document.getElementById('ch-css')) {
