@@ -1,7 +1,8 @@
 // 雲心閣 Worker（第一版，API only）
 // 前置階段：主程式本機資料以編號上傳 D1、搬家窗口編號下載、首次綁定 LINE/信箱、
 // 每 3 小時 TG 通知、手套橫幅與資料檔 fetch-through。靜態資產（CF index）下一階段再掛。
-// Secrets（CF 後台填，不進 repo）：TG_BOT_TOKEN、TG_CHAT_ID、ADMIN_TOKEN
+// Secrets（CF 後台填，不進 repo）：TG_BOT_TOKEN、TG_CHAT_ID、ADMIN_TOKEN、LINE_CHANNEL_ACCESS_TOKEN、GEMINI_API_KEY、S2_ADMIN_IDS
+import { handleAction, glovesBanner } from './gb2n2.js';
 // D1 binding：DB（database_name: yunxinge）
 
 const ALLOWED_ORIGINS = [
@@ -381,8 +382,10 @@ export default {
         }
         return json(req, out);
       }
-      if (path === '/api/gloves/banner' && req.method === 'GET')
-        return fetchThrough(req, env, ctx, 'data/gloves.json', 60);
+      if (path === '/api/gloves/banner' && req.method === 'GET') {
+        try { return json(req, await glovesBanner(env)); }
+        catch (_e) { return fetchThrough(req, env, ctx, 'data/gloves.json', 60); }
+      }
       const dataMatch = path.match(/^\/api\/data\/([a-z0-9._-]+)$/i);
       if (dataMatch && req.method === 'GET') {
         if (!DATA_WHITELIST.has(dataMatch[1])) return json(req, { ok: false, error: 'not_whitelisted' }, 404);
@@ -390,6 +393,7 @@ export default {
       }
       if (req.method === 'POST') {
         const body = await req.json().catch(() => ({}));
+        if (path === '/api/action') return json(req, await handleAction(env, body.action, body));
         if (path === '/api/backup/upload') return backupUpload(req, env, body);
         if (path === '/api/backup/download') return backupDownload(req, env, body);
         if (path === '/api/bind/line') return bindLine(req, env, body);

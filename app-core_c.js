@@ -3809,9 +3809,11 @@ function GloveBanner({
     var pull = async () => {
       if (navigator.onLine === false) return;
       try {
-        var r = await fetch('./data/gloves.json?t=' + Date.now(), {
+        var cfOn = window.MP && window.MP.CF_GB2_N2;
+        var r = await fetch(cfOn ? 'https://app.massage122-tw.workers.dev/api/gloves/banner' : './data/gloves.json?t=' + Date.now(), {
           cache: 'no-store'
         });
+        if (cfOn && !r.ok) r = await fetch('./data/gloves.json?t=' + Date.now(), { cache: 'no-store' });
         if (!r.ok) return;
         var j = await r.json();
         if (dead || !j || !Array.isArray(j.orders)) return;

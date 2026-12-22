@@ -7,8 +7,10 @@
     useRef
   } = React;
   const {
-    gasCallPost
+    gasCallPost,
+    cfAction
   } = window.MP || {};
+  const sendAction = cfAction || gasCallPost;
   const TT = {
     zh: {
       bizT: '我是櫃台公務機',
@@ -475,7 +477,7 @@
       const cs = csGet();
       if (cs) kx.codeSession = cs.session;
     }
-    const raw = await gasCallPost(action, Object.assign({}, params || {}, {
+    const raw = await sendAction(action, Object.assign({}, params || {}, {
       accessToken: tok
     }, kx), S2_TIMEOUT[action] || 20000);
     if (!raw) return {
@@ -514,7 +516,7 @@
       const cs = csGet();
       if (cs) kx.codeSession = cs.session;
     }
-    const r = (await gasCallPost(action, Object.assign({}, params || {}, {
+    const r = (await sendAction(action, Object.assign({}, params || {}, {
       accessToken: tok
     }, kx), S2_TIMEOUT[action] || 20000)) || {
       ok: false,
