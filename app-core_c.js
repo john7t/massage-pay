@@ -4008,6 +4008,10 @@ html[data-skin="snow"] .ch-rx ul{color:#33566e}html[data-skin="snow"] .ch-rxq{co
 html[data-skin="snow"] .ch-rxq b,html[data-skin="snow"] .ch-rxs b{color:#0369a1}html[data-skin="snow"] .ch-rx .script-highlight{color:#0369a1}
 html[data-skin="snow"] .ch-rxw{color:#7d97ab}html[data-skin="snow"] .ch-rxbtn{background:#0ea5e9}
 html[data-skin="snow"] .ch-bkw{color:#0369a1}
+.ch-snowdeco{display:none}
+html[data-skin="snow"] .ch-snowdeco{display:block;position:absolute;left:0;right:0;bottom:0;height:36vh;pointer-events:none;overflow:hidden}
+.ch-snowdeco .drift{position:absolute;left:0;right:0;bottom:0;width:100%;height:24vh;display:block}
+.ch-snowdeco .snowman{position:absolute;right:2%;bottom:6.5vh;width:96px;height:auto;display:block;opacity:.97}
 `;
 try {
   if (!document.getElementById('ch-css')) {
@@ -4017,6 +4021,23 @@ try {
     document.head.appendChild(_s);
   }
 } catch (_e) {}
+var CH_SNOW_SVG = '<svg class="drift" viewBox="0 0 400 160" preserveAspectRatio="none" aria-hidden="true">'
+  + '<path d="M0,96 C60,58 120,84 190,70 C260,56 330,86 400,64 L400,160 L0,160 Z" fill="#e3eff9"/>'
+  + '<path d="M0,124 C70,92 140,116 215,104 C290,92 345,118 400,102 L400,160 L0,160 Z" fill="#ffffff" stroke="#d7e6f5" stroke-width="2"/>'
+  + '<ellipse cx="70" cy="140" rx="52" ry="10" fill="#eef5fc"/><ellipse cx="320" cy="146" rx="64" ry="11" fill="#eef5fc"/></svg>'
+  + '<svg class="snowman" viewBox="0 0 120 150" aria-hidden="true">'
+  + '<path d="M28,92 L6,74 M14,82 L6,88" stroke="#8a5a3b" stroke-width="4" stroke-linecap="round" fill="none"/>'
+  + '<path d="M92,92 L114,72 M106,80 L114,86" stroke="#8a5a3b" stroke-width="4" stroke-linecap="round" fill="none"/>'
+  + '<circle cx="60" cy="110" r="37" fill="#ffffff" stroke="#cfe0f0" stroke-width="2"/>'
+  + '<circle cx="60" cy="54" r="26" fill="#ffffff" stroke="#cfe0f0" stroke-width="2"/>'
+  + '<circle cx="51" cy="50" r="3" fill="#23405a"/><circle cx="69" cy="50" r="3" fill="#23405a"/>'
+  + '<polygon points="60,54 60,61 86,58" fill="#f97316"/>'
+  + '<circle cx="50" cy="64" r="1.8" fill="#23405a"/><circle cx="57" cy="67" r="1.8" fill="#23405a"/><circle cx="65" cy="67" r="1.8" fill="#23405a"/><circle cx="71" cy="64" r="1.8" fill="#23405a"/>'
+  + '<circle cx="43" cy="60" r="5" fill="#fecdd3" opacity=".8"/><circle cx="77" cy="60" r="5" fill="#fecdd3" opacity=".8"/>'
+  + '<rect x="36" y="74" width="48" height="11" rx="5.5" fill="#e11d48"/>'
+  + '<path d="M74,83 L86,83 L82,108 L70,104 Z" fill="#e11d48"/><path d="M71,102 L82,106 L81,112 L70,108 Z" fill="#be123c"/>'
+  + '<circle cx="60" cy="98" r="3.2" fill="#23405a"/><circle cx="60" cy="112" r="3.2" fill="#23405a"/><circle cx="60" cy="126" r="3.2" fill="#23405a"/>'
+  + '</svg>';
 var CH_IC = {
   monthly: React.createElement("path", {
     d: "M4 20V10M10 20V4M16 20v-7M22 20H2"
@@ -4707,7 +4728,13 @@ function ChHome({
   var ed = editDay ? getDay(editDay.Y, editDay.M, editDay.D) : null;
   return React.createElement(React.Fragment, null, React.createElement("div", {
     className: "ch-bg"
-  }), React.createElement("div", {
+  }, React.createElement("div", {
+    className: "ch-snowdeco",
+    "aria-hidden": "true",
+    dangerouslySetInnerHTML: {
+      __html: CH_SNOW_SVG
+    }
+  })), React.createElement("div", {
     className: "ch-hd"
   }, React.createElement("div", {
     className: "st",

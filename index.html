@@ -40,7 +40,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" content="#ffffff">
-<title>薪資追蹤 v1.14-013</title>
+<title>薪資追蹤 v1.14-014</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.3.1/umd/react.production.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.3.1/umd/react-dom.production.min.js"></script>
 <script src="https://cdn.tailwindcss.com"></script>
@@ -275,7 +275,7 @@ input[type=number]{-moz-appearance:textfield}
 <script>/* 首頁 UI 主題:預設=白色下雪(snow,卡片式 app-core.js + data-skin=snow);localStorage app-ui 有值優先(card=粉紅櫻花落葉、classic=舊版首頁)。在「設定 → 外觀 → 主題」切換 */
 (function(){var u='snow';try{u=localStorage.getItem('app-ui')||'snow'}catch(e){}if(u!=='classic'&&u!=='card')u='snow';window.__appUi=u;
 if(u!=='classic'){try{var de=document.documentElement;de.setAttribute('data-ui','card');if(u==='snow')de.setAttribute('data-skin','snow');var mt=document.querySelector('meta[name="theme-color"]');if(mt)mt.setAttribute('content',u==='snow'?'#e8f1f9':'#f8c8dc');var st=document.createElement('style');st.textContent='html[data-ui="card"],html[data-ui="card"] body{background:'+(u==='snow'?'#f4f8fc':'#ffe9f1')+' !important;overscroll-behavior:none}';document.head.appendChild(st);}catch(e){}}
-document.write('<script src="'+(u==='classic'?'./themes/classic/classic-app-core_c.js?v=1.13-081':'./app-core_c.js?v=1.14-015')+'"><\/script>');})();</script>
+document.write('<script src="'+(u==='classic'?'./themes/classic/classic-app-core_c.js?v=1.13-081':'./app-core_c.js?v=1.14-016')+'"><\/script>');})();</script>
 <script>var {
   LS,
   getKeyConfig,
