@@ -1,4 +1,4 @@
-/* petals.js — 粉紅主題卡片效果(v1.0-003:新增 MPSnow 白色下雪;v1.0-002:MPFx 四選一 光影/櫻花/流動背景/關閉;v1.0-001 飄櫻花)
+/* petals.js — 粉紅主題卡片效果(v1.0-004:LINE 落雪修正;v1.0-003:新增 MPSnow 白色下雪;v1.0-002:MPFx 四選一 光影/櫻花/流動背景/關閉;v1.0-001 飄櫻花)
    支數記錄卡片首頁、員工專區「我的」共用。純 JS + CSS,iOS 12 以上可用(不用 cqh / color-mix / translate 屬性)。
    用法:MPPetals.on()  開始;MPPetals.off() 移除;MPPetals.enabled() / MPPetals.setEnabled(bool) 讀寫設定(localStorage mp-petals,'0'=關)。
    省電:花瓣 15 片、無陰影、只動 transform/opacity(交給 GPU);切到背景時暫停;系統「減少動態效果」時不播。
@@ -50,14 +50,11 @@
   var CSS=''+
   '.mp-snow{position:fixed;left:0;top:0;right:0;bottom:0;pointer-events:none;overflow:hidden;z-index:60}'+
   '.mp-snow.mp-pause *{-webkit-animation-play-state:paused!important;animation-play-state:paused!important}'+
-  '.mp-snow b{position:absolute;top:-6vh;display:block;width:var(--sw);'+
-    '-webkit-animation:mp-sn-s var(--s) ease-in-out infinite alternate;animation:mp-sn-s var(--s) ease-in-out infinite alternate;'+
-    '-webkit-animation-delay:var(--dl);animation-delay:var(--dl)}'+
+  '.mp-snow b{position:absolute;top:-6vh;display:block;-webkit-animation-name:mp-sn-s;animation-name:mp-sn-s;-webkit-animation-timing-function:ease-in-out;animation-timing-function:ease-in-out;-webkit-animation-iteration-count:infinite;animation-iteration-count:infinite;-webkit-animation-direction:alternate;animation-direction:alternate}'+
   '.mp-snow i{display:block;width:var(--sz);height:var(--sz);border-radius:50%;will-change:transform;'+
     'background:radial-gradient(circle at 35% 35%,#ffffff 0%,#eaf3fc 45%,rgba(186,214,240,.25) 78%,rgba(186,214,240,0) 100%);'+
     'box-shadow:0 0 7px rgba(125,170,215,.65),0 1px 3px rgba(125,170,215,.45);'+
-    '-webkit-animation:mp-sn-f var(--t) linear infinite;animation:mp-sn-f var(--t) linear infinite;'+
-    '-webkit-animation-delay:var(--dl);animation-delay:var(--dl)}'+
+    '-webkit-animation-name:mp-sn-f;animation-name:mp-sn-f;-webkit-animation-timing-function:linear;animation-timing-function:linear;-webkit-animation-iteration-count:infinite;animation-iteration-count:infinite}'+
   '@-webkit-keyframes mp-sn-f{from{-webkit-transform:translate3d(0,0,0)}to{-webkit-transform:translate3d(0,115vh,0)}}'+
   '@keyframes mp-sn-f{from{transform:translate3d(0,0,0)}to{transform:translate3d(0,115vh,0)}}'+
   '@-webkit-keyframes mp-sn-s{from{-webkit-transform:translate3d(-100%,0,0)}to{-webkit-transform:translate3d(100%,0,0)}}'+
@@ -74,10 +71,10 @@
     if(!css){css=document.createElement('style');css.id='mp-snow-css';css.textContent=CSS;document.head.appendChild(css);}
     var h='';
     for(var i=0;i<P.length;i++){var p=P[i];
-      h+='<b style="left:'+p[0]+'%;--s:'+(p[1]/3.5).toFixed(2)+'s;--dl:'+p[2]+'s;--sw:'+p[4]+'px"><i style="--t:'+p[1]+'s;--sz:'+p[3]+'px;--dl:'+p[2]+'s"></i></b>';}
+      h+='<b style="left:'+p[0]+'%;width:'+p[4]+'px;-webkit-animation-duration:'+(p[1]/3.5).toFixed(2)+'s;animation-duration:'+(p[1]/3.5).toFixed(2)+'s;-webkit-animation-delay:'+p[2]+'s;animation-delay:'+p[2]+'s"><i style="--sz:'+p[3]+'px;-webkit-animation-duration:'+p[1]+'s;animation-duration:'+p[1]+'s;-webkit-animation-delay:'+p[2]+'s;animation-delay:'+p[2]+'s"></i></b>';}
     el=document.createElement('div');el.className='mp-snow';el.setAttribute('aria-hidden','true');el.innerHTML=h;
     document.body.appendChild(el);
-    document.addEventListener('visibilitychange',onVis);onVis();
+    document.addEventListener('visibilitychange',onVis);
   }
   function off(){if(!el)return;document.removeEventListener('visibilitychange',onVis);if(el.parentNode)el.parentNode.removeChild(el);el=null;}
   w.MPSnow={on:on,off:off};
@@ -132,8 +129,10 @@
   function apply(o){o=o||{};clear();var v=get();
     var snow=document.documentElement.getAttribute('data-skin')==='snow'; // 白色下雪主題:櫻花效果改下雪、流動背景改冷色
     if(v==='glow')document.documentElement.classList.add('mp-fx-glow');
-    else if(v==='petals'){if(snow&&w.MPSnow)w.MPSnow.on();else if(w.MPPetals)w.MPPetals.on();}
     else if(v==='mesh'&&w.MPMesh)w.MPMesh.on(snow?{c1:'#bae6fd',c2:'#93c5fd',c3:'#e0f2fe',opacity:.55,parent:o.meshParent}:{c1:'#f9a8d4',c2:'#f472b6',c3:'#fde68a',opacity:.7,parent:o.meshParent});
+    // 白色下雪主題:除非設定明確關閉(off),一律落雪(LINE 與 Safari 儲存分開,舊選擇不該讓雪消失);粉紅主題維持四選一
+    if(snow){if(v!=='off'&&w.MPSnow)w.MPSnow.on();}
+    else if(v==='petals'&&w.MPPetals)w.MPPetals.on();
   }
   function set(v){if(OPTS.indexOf(v)<0)return;try{localStorage.setItem(KEY,v);}catch(e){}try{w.dispatchEvent(new Event('mp-fx'));}catch(e){}}
   w.MPFx={get:get,set:set,apply:apply,clear:clear,options:OPTS};

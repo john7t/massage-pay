@@ -4009,9 +4009,10 @@ html[data-skin="snow"] .ch-rxq b,html[data-skin="snow"] .ch-rxs b{color:#0369a1}
 html[data-skin="snow"] .ch-rxw{color:#7d97ab}html[data-skin="snow"] .ch-rxbtn{background:#0ea5e9}
 html[data-skin="snow"] .ch-bkw{color:#0369a1}
 .ch-snowdeco{display:none}
-html[data-skin="snow"] .ch-snowdeco{display:block;position:absolute;left:0;right:0;bottom:0;height:36vh;pointer-events:none;overflow:hidden}
-.ch-snowdeco .drift{position:absolute;left:0;right:0;bottom:0;width:100%;height:24vh;display:block}
-.ch-snowdeco .snowman{position:absolute;right:2%;bottom:6.5vh;width:96px;height:auto;display:block;opacity:.97}
+html[data-skin="snow"] .ch-snowdeco{display:block;position:absolute;left:0;right:0;bottom:0;height:34vh;z-index:2;pointer-events:none;overflow:hidden}
+html[data-skin="snow"] .ch-hd,html[data-skin="snow"] .ch-ft{z-index:3}
+.ch-snowdeco .drift{position:absolute;left:0;right:0;bottom:0;width:100%;height:20vh;display:block;filter:drop-shadow(0 -3px 8px rgba(120,165,210,.35))}
+.ch-snowdeco .snowman{position:absolute;right:3%;bottom:4.5vh;width:112px;height:auto;display:block;opacity:.98;filter:drop-shadow(0 4px 10px rgba(100,145,190,.35))}
 `;
 try {
   if (!document.getElementById('ch-css')) {
@@ -4022,8 +4023,8 @@ try {
   }
 } catch (_e) {}
 var CH_SNOW_SVG = '<svg class="drift" viewBox="0 0 400 160" preserveAspectRatio="none" aria-hidden="true">'
-  + '<path d="M0,96 C60,58 120,84 190,70 C260,56 330,86 400,64 L400,160 L0,160 Z" fill="#e3eff9"/>'
-  + '<path d="M0,124 C70,92 140,116 215,104 C290,92 345,118 400,102 L400,160 L0,160 Z" fill="#ffffff" stroke="#d7e6f5" stroke-width="2"/>'
+  + '<path d="M0,96 C60,58 120,84 190,70 C260,56 330,86 400,64 L400,160 L0,160 Z" fill="#cfe4f6"/>'
+  + '<path d="M0,124 C70,92 140,116 215,104 C290,92 345,118 400,102 L400,160 L0,160 Z" fill="#ffffff" stroke="#b9d4ee" stroke-width="2.5"/>'
   + '<ellipse cx="70" cy="140" rx="52" ry="10" fill="#eef5fc"/><ellipse cx="320" cy="146" rx="64" ry="11" fill="#eef5fc"/></svg>'
   + '<svg class="snowman" viewBox="0 0 120 150" aria-hidden="true">'
   + '<path d="M28,92 L6,74 M14,82 L6,88" stroke="#8a5a3b" stroke-width="4" stroke-linecap="round" fill="none"/>'
@@ -4728,13 +4729,13 @@ function ChHome({
   var ed = editDay ? getDay(editDay.Y, editDay.M, editDay.D) : null;
   return React.createElement(React.Fragment, null, React.createElement("div", {
     className: "ch-bg"
-  }, React.createElement("div", {
+  }), React.createElement("div", {
     className: "ch-snowdeco",
     "aria-hidden": "true",
     dangerouslySetInnerHTML: {
       __html: CH_SNOW_SVG
     }
-  })), React.createElement("div", {
+  }), React.createElement("div", {
     className: "ch-hd"
   }, React.createElement("div", {
     className: "st",
