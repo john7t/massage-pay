@@ -1074,7 +1074,7 @@ async function gasEmailBackupFetch(code,email){
 // ===== D1 雲端備份（Cloudflare Worker + D1，app.massage122-tw.workers.dev）=====
 // 與 GAS 雙寫：任一邊失敗不擋另一邊。backupUploadAllowed 安全網原樣保留。
 const D1_API_BASE = 'https://app.massage122-tw.workers.dev';
-const CF_GB2_N2 = false; // gloves2/notice2 切 CF 開關:false=打 GAS,true=打 Worker(D1 資料/secrets 就緒後改 true)
+const CF_GB2_N2 = true; // gloves2/notice2 切 CF 開關:false=打 GAS,true=打 Worker(D1 資料/secrets 就緒後改 true)
 async function cfAction(action, params, timeoutMs) {
   if (!CF_GB2_N2 || !/^(gb2|n2)/.test(action)) return gasCallPost(action, params, timeoutMs);
   try {
