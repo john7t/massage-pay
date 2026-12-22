@@ -28,7 +28,7 @@
 //   打卡提醒/分享推播；正規核准（fd2 請假加班/班表/到職日審核、打卡修正）須
 //   經理以上本店（perm.all/admin 跨店），或經理授權的有效代理（delegations，
 //   scope=fd2 或 all、期間內、未收回），代理核准留紀錄（decidedBy/editBy 帶「代理」字樣）。
-//   月薪修改限副理以上（idx>=2 或 admin），組長即使有代理也不行（暫定收回組長月薪權）。
+//   月薪修改限經理以上（idx>=3 或 admin，2026-12-23 Chuan 定案），組長/副理即使有代理也不行。
 //   leave2 審核照 GAS 主管可簽本店，但櫃台組長簽老師預排休須有效代理（scope=leave2/all）。
 //   代理授權/收回走既有 lv2DelegSet/lv2DelegDel（新增 p.scope，預設 leave2；
 //   fd2/all 需前端或手動呼叫），寫入 delegations 表、收回只標 revoked_at 留紀錄。
@@ -1310,9 +1310,9 @@ function fdApprove(w, store) {
   if (w.isSup && activeDeleg(w.D, w, store, 'fd2')) return 'deleg';
   return false;
 }
-// 月薪修改：副理以上（idx>=2）本店或 admin/all；組長即使有代理也不行（暫定收回）
+// 月薪修改：經理以上（idx>=3）本店或 admin/all；組長/副理即使有代理也不行（2026-12-23 定案）
 const fdSalaryOk = (w, store) => !!(w.perm.admin || w.perm.all ||
-  (w.perm.idx >= DEPUTY_IDX && w.perm.store === S(store)));
+  (w.perm.idx >= MGR_IDX && w.perm.store === S(store)));
 function fdSups(w, store, except) {
   const loc = {}, hi = {};
   w.D.mgrs.forEach(m => { const idx = S2_LEVELS.indexOf(S(m.level)), id = S(m.lineUserId);
@@ -1508,7 +1508,7 @@ async function fdApply(env, w, o, now, P) {
       if (w.isSup) { rec.hire = h; rec.hirePend = ''; } else rec.hirePend = h;
     }
     if (f.salary !== undefined) {
-      if (!fdSalaryOk(w, w.store)) return { ok: false, error: '月薪只有副理以上可以修改' };
+      if (!fdSalaryOk(w, w.store)) return { ok: false, error: '月薪只有經理以上可以修改' };
       rec.salary = Math.max(0, parseInt(f.salary, 10) || 0);
     }
     rec.updatedAt = now; rec.updatedBy = w.name;
