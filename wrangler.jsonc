@@ -9,7 +9,6 @@
     {
       "binding": "DB",
       "database_name": "yunxinge",
-      // TODO(Chuan)：填 D1 database_id（後台 Storage & databases → D1 → yunxinge 可見），
       // 或在後台 Worker → Settings → Bindings 手動綁定 DB → yunxinge，二選一。
       "database_id": "391c30d1-c0c0-4dda-8340-6a870c6f2317"
     }
