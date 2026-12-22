@@ -49,7 +49,7 @@
       nameHint: '請輸入你的名稱(例如:小美)',
       next: '下一步',
       saving: '儲存中…',
-      survey: '安全回報',
+      survey: '安全回報 CF',
       by: '發起人',
       end: '截止',
       closed: '這筆回報已截止',
@@ -2547,7 +2547,7 @@
   }
   const TM = {
     zh: {
-      title: '我的安全回報記錄',
+      title: '我的安全回報記錄 CF',
       none: '目前沒有回報記錄',
       ok: '平安',
       help: '需要協助',
@@ -2890,7 +2890,7 @@
         className: "space-y-3"
       }, React.createElement("h1", {
         className: "text-lg font-bold text-white"
-      }, "🛡️ 主管功能"), step === 'ask' && React.createElement("div", null, React.createElement("p", {
+      }, "🛡️ 主管功能 CF"), step === 'ask' && React.createElement("div", null, React.createElement("p", {
         className: "text-gray-300"
       }, "你目前尚未設定為主管，是否要送出設定申請？"), React.createElement("div", {
         className: "grid grid-cols-2 gap-3 mt-3"
@@ -2948,7 +2948,7 @@
       reload();
     }, 'zh'), React.createElement(Card, null, React.createElement("h1", {
       className: "text-lg font-bold text-white"
-    }, "🛡️ 主管功能"), React.createElement("p", {
+    }, "🛡️ 主管功能 CF"), React.createElement("p", {
       className: "text-sm text-gray-400 mt-1"
     }, "你的職級：", d.level, "\u3000", d.all ? '（可看所有店）' : '（僅限本店）')), React.createElement(PendBanner, {
       acct: d.pendAcct,
@@ -3041,7 +3041,7 @@
       className: "text-xs text-gray-500"
     }, "註冊時填的「所屬主管編號」若不是本店主管，一律不推播、不拒絕，帳號顯示「審核中」，由本人當面找主管確認，主管再到人員管理按「通過」。")), React.createElement("p", {
       className: "text-sm font-bold text-violet-300 px-1 pt-3"
-    }, "🛡️ 安全回報"), React.createElement(Card, {
+    }, "🛡️ 安全回報 CF"), React.createElement(Card, {
       className: "space-y-3"
     }, React.createElement(Btn, {
       onClick: () => go('s2=mnew')
@@ -3191,16 +3191,16 @@
     }
     const v = q.get('s2') || '';
     return {
-      mgr: '主管專區',
-      staff: '人員管理',
+      mgr: '主管專區 CF',
+      staff: '人員管理 CF',
       apv: '主管審核',
       mine: '我的通報',
-      my: '我的回報',
+      my: '我的回報 CF',
       new: '發起通報',
       mnew: '發起通報',
       share: '分享通報',
       today: '今日回報',
-      r: '安全回報',
+      r: '安全回報 CF',
       l: '通報名單'
     }[v] || '';
   }
@@ -3278,6 +3278,10 @@
     }
     const p = q.get('s2') || '';
     const sid = q.get('sid') || '';
+    // 舊 sf* 入口併入 safety2（殼層 CF_SAFETY2 開啟時才導來這裡）：?sid=回報頁、?sid&action=share=分享頁、?approveReg=人員管理
+    if (!p && sid && q.get('action') === 'share') return React.createElement(SharePage, { sid: sid });
+    if (!p && sid) return React.createElement(ReportPage, { sid: sid });
+    if (!p && q.get('approveReg')) return React.createElement(StaffPage, null);
     if (p === 'r') return sid ? React.createElement(ReportPage, {
       sid: sid
     }) : React.createElement(Msg, {

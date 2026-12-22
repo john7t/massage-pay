@@ -1,9 +1,11 @@
 // 雲心閣 Worker（第一版，API only）
 // 前置階段：主程式本機資料以編號上傳 D1、搬家窗口編號下載、首次綁定 LINE/信箱、
 // 每 3 小時 TG 通知、手套橫幅與資料檔 fetch-through。靜態資產（CF index）下一階段再掛。
-// Secrets（CF 後台填，不進 repo）：TG_BOT_TOKEN、TG_CHAT_ID、ADMIN_TOKEN、LINE_CHANNEL_ACCESS_TOKEN、GEMINI_API_KEY、S2_ADMIN_IDS
+// Secrets（CF 後台填，不進 repo）：TG_BOT_TOKEN、TG_CHAT_ID、ADMIN_TOKEN、LINE_CHANNEL_ACCESS_TOKEN、GEMINI_API_KEY、S2_ADMIN_IDS、
+// LINE_CHANNEL_SECRET（webhook 簽章，第3批待填）、RM_MENUS/RM_DEFAULT/RM_TEACHER（Rich Menu 對照，第3批待填）
 import { handleAction, glovesBanner } from './gb2n2.js';
 import { handleBatch2 } from './batch2.js';
+import { handleSafety2, handleLineWebhook, verifyLineSignature, syncMenus } from './safety2.js';
 // D1 binding：DB（database_name: yunxinge）
 
 const ALLOWED_ORIGINS = [
@@ -392,9 +394,20 @@ export default {
         if (!DATA_WHITELIST.has(dataMatch[1])) return json(req, { ok: false, error: 'not_whitelisted' }, 404);
         return fetchThrough(req, env, ctx, dataMatch[1], 300);
       }
+      if (req.method === 'POST' && path === '/api/line/webhook') {
+        // LINE webhook（第3批）：先驗簽章再處理；LINE_CHANNEL_SECRET 未填或簽章不符一律擋下。
+        // 未切換前 LINE 後台 webhook URL 仍指 GAS，這裡不接流量；切換/退回見 TODO。
+        const raw = await req.text();
+        if (!(await verifyLineSignature(env, raw, req.headers.get('x-line-signature') || '')))
+          return json(req, { ok: false, error: 'bad_signature' }, 401);
+        let body = {}; try { body = JSON.parse(raw); } catch { return json(req, { ok: false, error: 'bad_json' }, 400); }
+        return json(req, await handleLineWebhook(env, body));
+      }
       if (req.method === 'POST') {
         const body = await req.json().catch(() => ({}));
         if (path === '/api/action') {
+          const s2r = await handleSafety2(env, body.action, body);
+          if (s2r !== null) return json(req, s2r);
           const b2 = await handleBatch2(env, body.action, body);
           return json(req, b2 !== null ? b2 : await handleAction(env, body.action, body));
         }
@@ -412,6 +425,9 @@ export default {
     }
   },
   async scheduled(event, env, ctx) {
+    // UTC 20:00 = 台北 04:00 Rich Menu 同步（s2_settings menuSyncEnabled=1 才跑，預設關）；
+    // 其餘整點為每 3 小時 TG 上傳報告
+    if (event.cron === '0 20 * * *') { ctx.waitUntil(syncMenus(env)); return; }
     ctx.waitUntil((async () => { await sendTelegram(env, await dailyReport(env)); })());
   },
 };

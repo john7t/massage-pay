@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1, viewport-fit=cover">
-<title>員工專區 v1.13-211c</title>
+<title>員工專區 v1.13-212c</title>
 <meta property="og:title" content="員工專區">
 <meta property="og:description" content="公告、安全回報、拒接名單、手套團購、價目表等功能入口與說明">
 <meta property="og:type" content="website">
@@ -68,7 +68,7 @@ setInterval(function(){window.__tmShow&&window.__tmShow();},500);})();
 <script>try{var __p=new URLSearchParams(location.search);if(__p.get('lv2')==='pdf'||__p.has('cn2'))document.documentElement.classList.add('s2-nolight');
 if(__p.has('cn2')){var __c='';try{__c=localStorage.getItem('cn2-ui')||''}catch(e){}if(__c!=='classic'){document.documentElement.classList.add('cn-pink');var __m2=document.querySelector('meta[name="theme-color"]');if(__m2)__m2.setAttribute('content','#f8c8dc');}}
 /* v1.13-182 員工專區粉紅色卡片 UI:主櫃(cn2)與預排休 PDF 不套用;localStorage s2-ui=classic 可回到原本的白底 */
-else if(__p.has('gb2')||__p.has('n2')||__p.has('b2')||__p.has('sb2')||__p.has('my2')){/* CF 化頁面(手套團購/公司公告/拒接名單/計分板/我的勞點)主題跟隨主程式 index:localStorage app-ui,snow=白色下雪(預設)、card=粉紅櫻花;classic 比照預設白雪 */var __au='snow';try{__au=localStorage.getItem('app-ui')||'snow'}catch(e){}if(__au==='card'){document.documentElement.classList.add('s2-pink','cf-pink');var __m3=document.querySelector('meta[name="theme-color"]');if(__m3)__m3.setAttribute('content','#f8c8dc');}else{document.documentElement.classList.add('cf-snow');document.documentElement.setAttribute('data-skin','snow');var __m4=document.querySelector('meta[name="theme-color"]');if(__m4)__m4.setAttribute('content','#e8f1f9');}}
+else if(__p.has('gb2')||__p.has('n2')||__p.has('b2')||__p.has('sb2')||__p.has('my2')||__p.has('s2')||__p.has('sid')){/* CF 化頁面(手套團購/公司公告/拒接名單/計分板/我的勞點)主題跟隨主程式 index:localStorage app-ui,snow=白色下雪(預設)、card=粉紅櫻花;classic 比照預設白雪 */var __au='snow';try{__au=localStorage.getItem('app-ui')||'snow'}catch(e){}if(__au==='card'){document.documentElement.classList.add('s2-pink','cf-pink');var __m3=document.querySelector('meta[name="theme-color"]');if(__m3)__m3.setAttribute('content','#f8c8dc');}else{document.documentElement.classList.add('cf-snow');document.documentElement.setAttribute('data-skin','snow');var __m4=document.querySelector('meta[name="theme-color"]');if(__m4)__m4.setAttribute('content','#e8f1f9');}}
 else{var __u='';try{__u=localStorage.getItem('s2-ui')||''}catch(e){}if(__u!=='classic'){document.documentElement.classList.add('s2-pink');var __m=document.querySelector('meta[name="theme-color"]');if(__m)__m.setAttribute('content','#f8c8dc');}}}catch(e){}</script>
 <style>body{background:#ffffff;color:#111827;margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}#root{min-height:100vh}
 /* 點狀圓環載入圖(AIMRAN Dotted ring loader):12 點如時鐘排列,依序淡出縮小 */
@@ -245,11 +245,11 @@ html.cf-snow [style*="gradient"],html.cf-snow [style*="gradient"] *{color:inheri
 </div>
 
 <script>try{if('serviceWorker' in navigator&&location.protocol==='https:'){window.addEventListener('load',function(){navigator.serviceWorker.register('../sw.js').catch(function(){});});}}catch(_e){}</script>
-<script src="../common.js?v=1.13-050"></script>
+<script src="../common.js?v=1.13-051"></script>
 <script src="../petals.js?v=1.0-004"></script>
 <script>/* CF 頁面飄雪/落葉:跟隨 index 效果設定 mp-fx(off 才關;白雪除 off 一律落雪,比照 index) */try{var __de=document.documentElement;if(__de.classList.contains('cf-snow')||__de.classList.contains('cf-pink')){var __fx='';try{__fx=localStorage.getItem('mp-fx')||''}catch(e){}if(__fx!=='off'){if(__de.classList.contains('cf-snow')&&window.MPSnow)window.MPSnow.on();else if(window.MPPetals&&(__fx==='petals'||__fx===''))window.MPPetals.on();}}}catch(e){}</script>
 <script>window.__tm("common");</script>
-<script src="./safety2.js?v=1.13-054c"></script>
+<script src="./safety2.js?v=1.13-055c"></script>
 <script src="./notice2.js?v=1.0-017c"></script>
 <script src="./blacklist2.js?v=1.0-011c"></script>
 <script src="./gloves2.js?v=1.0-011c"></script>
@@ -277,7 +277,8 @@ html.cf-snow [style*="gradient"],html.cf-snow [style*="gradient"] *{color:inheri
     isValidPin,
     lockPwdCred,
     gasSetInitialPwd,
-    gasLoginPwd
+    gasLoginPwd,
+    CF_SAFETY2
   } = window.MP || {};
   const STORES = ['龍山寺店', '東門店', '古亭店', '公館店', '本部', '教學處'];
   const CITY_PRIORITY = ['桃園市', '新北市', '臺北市', '宜蘭縣'];
@@ -3157,7 +3158,7 @@ html.cf-snow [style*="gradient"],html.cf-snow [style*="gradient"] *{color:inheri
       who: '老師・櫃台・主管'
     }, {
       ic: '🛡️',
-      n: '安全回報',
+      n: '安全回報 CF',
       d: '天然災害等事件發生時,回報自己平安或需要協助;主管可發起並看名單。',
       q: 's2=my',
       who: '老師・櫃台・主管'
@@ -3199,7 +3200,7 @@ html.cf-snow [style*="gradient"],html.cf-snow [style*="gradient"] *{color:inheri
       who: '老師・櫃台・主管'
     }, {
       ic: '👔',
-      n: '主管專區',
+      n: '主管專區 CF',
       d: '人員管理、公告設定、拒接名單設定等(需有主管權限)。',
       q: 's2=mgr',
       who: '主管'
@@ -3322,7 +3323,7 @@ html.cf-snow [style*="gradient"],html.cf-snow [style*="gradient"] *{color:inheri
           if (gb2p !== null && backupCode) { // index 手套入口帶編號:累積 編號↔LINE 對照(失敗無所謂)
             try { fetch('https://app.massage122-tw.workers.dev/api/known/line-hint', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: backupCode, accessToken: liff.getAccessToken(), source: 'index-gloves' }) }).catch(() => {}); } catch (_e) {}
           }
-          if (s2p || spp || n2p !== null || b2p !== null || gb2p !== null || lv2p !== null || my2p !== null || fd2p !== null || sb2p !== null || cn2p !== null) {
+          if (s2p || spp || n2p !== null || b2p !== null || gb2p !== null || lv2p !== null || my2p !== null || fd2p !== null || sb2p !== null || cn2p !== null || (CF_SAFETY2 && (sid || approveReg))) {
             setPhase('s2');
             return;
           }
