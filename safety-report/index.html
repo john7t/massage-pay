@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1, viewport-fit=cover">
-<title>員工專區 v1.13-210c</title>
+<title>員工專區 v1.13-211c</title>
 <meta property="og:title" content="員工專區">
 <meta property="og:description" content="公告、安全回報、拒接名單、手套團購、價目表等功能入口與說明">
 <meta property="og:type" content="website">
@@ -68,6 +68,7 @@ setInterval(function(){window.__tmShow&&window.__tmShow();},500);})();
 <script>try{var __p=new URLSearchParams(location.search);if(__p.get('lv2')==='pdf'||__p.has('cn2'))document.documentElement.classList.add('s2-nolight');
 if(__p.has('cn2')){var __c='';try{__c=localStorage.getItem('cn2-ui')||''}catch(e){}if(__c!=='classic'){document.documentElement.classList.add('cn-pink');var __m2=document.querySelector('meta[name="theme-color"]');if(__m2)__m2.setAttribute('content','#f8c8dc');}}
 /* v1.13-182 員工專區粉紅色卡片 UI:主櫃(cn2)與預排休 PDF 不套用;localStorage s2-ui=classic 可回到原本的白底 */
+else if(__p.has('gb2')||__p.has('n2')){/* CF 化頁面(手套團購/公司公告)主題跟隨主程式 index:localStorage app-ui,snow=白色下雪(預設)、card=粉紅櫻花;classic 比照預設白雪 */var __au='snow';try{__au=localStorage.getItem('app-ui')||'snow'}catch(e){}if(__au==='card'){document.documentElement.classList.add('s2-pink','cf-pink');var __m3=document.querySelector('meta[name="theme-color"]');if(__m3)__m3.setAttribute('content','#f8c8dc');}else{document.documentElement.classList.add('cf-snow');document.documentElement.setAttribute('data-skin','snow');var __m4=document.querySelector('meta[name="theme-color"]');if(__m4)__m4.setAttribute('content','#e8f1f9');}}
 else{var __u='';try{__u=localStorage.getItem('s2-ui')||''}catch(e){}if(__u!=='classic'){document.documentElement.classList.add('s2-pink');var __m=document.querySelector('meta[name="theme-color"]');if(__m)__m.setAttribute('content','#f8c8dc');}}}catch(e){}</script>
 <style>body{background:#ffffff;color:#111827;margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}#root{min-height:100vh}
 /* 點狀圓環載入圖(AIMRAN Dotted ring loader):12 點如時鐘排列,依序淡出縮小 */
@@ -191,6 +192,41 @@ html.s2-pink .bg-amber-500{background-color:#ffd9a0 !important}html.s2-pink .bg-
 html.s2-pink .bg-emerald-500{background-color:#f0619a !important}
 html.s2-pink .from-violet-100,html.s2-pink .from-sky-100{--tw-gradient-from:rgba(255,255,255,.55) !important;--tw-gradient-to:rgba(255,255,255,.4) !important;--tw-gradient-stops:var(--tw-gradient-from),var(--tw-gradient-to) !important}
 html.s2-pink [style*="gradient"],html.s2-pink [style*="gradient"] *{color:inherit}
+/* ══ CF 化頁面白色下雪主題:跟隨 index app-ui=snow,白藍漸層+冰藍強調,疊在白底主題上 ══ */
+html.cf-snow body{background:#f4f8fc !important;color:#1e3a4c !important;overscroll-behavior-y:none}
+html.cf-snow body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background:radial-gradient(circle at 18% 22%,#dbeafe 0,rgba(219,234,254,0) 36%),radial-gradient(circle at 86% 44%,#e0f2fe 0,rgba(224,242,254,0) 32%),radial-gradient(circle at 30% 80%,#e8f1f9 0,rgba(232,241,249,0) 34%),linear-gradient(165deg,#ffffff 0%,#f4f8fc 48%,#eef4fa 100%)}
+html.cf-snow body::after{content:"";position:fixed;left:0;right:0;bottom:0;height:6vh;z-index:0;pointer-events:none;background:radial-gradient(ellipse 70% 100% at 20% 110%,rgba(255,255,255,.85) 60%,rgba(255,255,255,0) 72%),radial-gradient(ellipse 60% 100% at 82% 115%,rgba(255,255,255,.75) 60%,rgba(255,255,255,0) 72%)}
+html.cf-snow #root,html.cf-snow .min-h-screen{background:transparent !important;position:relative;z-index:1}
+html.cf-snow .rounded-2xl.bg-gray-900,html.cf-snow .rounded-3xl,html.cf-snow .bg-gray-900.rounded-xl{background:rgba(255,255,255,.62) !important;-webkit-backdrop-filter:blur(18px) saturate(1.25);backdrop-filter:blur(18px) saturate(1.25);border:1px solid rgba(255,255,255,.9) !important;border-radius:24px !important;box-shadow:0 12px 26px rgba(70,120,165,.16),inset 0 1px 0 rgba(255,255,255,.95) !important}
+html.cf-snow .bg-gray-900{background-color:rgba(255,255,255,.72) !important}
+html.cf-snow .bg-gray-800,html.cf-snow [class*="bg-gray-800/"]{background-color:rgba(255,255,255,.66) !important}
+html.cf-snow .bg-gray-700,html.cf-snow .bg-gray-600,html.cf-snow [class*="bg-gray-700/"],html.cf-snow [class*="bg-gray-600/"]{background-color:rgba(226,238,248,.85) !important;color:#2c4d68 !important}
+html.cf-snow .bg-gray-700 *,html.cf-snow .bg-gray-600 *{color:#2c4d68 !important}
+html.cf-snow [class*="bg-white/"],html.cf-snow .bg-black\/20,html.cf-snow .bg-black\/25,html.cf-snow .bg-black\/30{background-color:rgba(255,255,255,.6) !important}
+html.cf-snow [class*="border-gray-"],html.cf-snow [class*="border-white/"]{border-color:rgba(70,120,165,.22) !important}
+html.cf-snow .border-t{border-top-color:rgba(70,120,165,.18) !important}html.cf-snow .border-b{border-bottom-color:rgba(70,120,165,.18) !important}
+html.cf-snow .text-white{color:#12293d !important}
+html.cf-snow .text-gray-100,html.cf-snow .text-gray-200,html.cf-snow .text-gray-300{color:#1e3a4c !important}
+html.cf-snow .text-gray-400,html.cf-snow .text-gray-500,html.cf-snow [class*='text-gray-'][class*='/']{color:#476a86 !important}
+html.cf-snow .text-gray-600,html.cf-snow .text-gray-700{color:#64849c !important}
+html.cf-snow .text-violet-200,html.cf-snow .text-violet-300,html.cf-snow .text-violet-400,html.cf-snow .text-violet-500,html.cf-snow .text-violet-600,html.cf-snow .text-pink-300,html.cf-snow .text-pink-400,html.cf-snow .text-rose-300,html.cf-snow .text-rose-400{color:#0369a1 !important}
+html.cf-snow [class*="border-violet-"],html.cf-snow [class*="border-pink-"],html.cf-snow [class*="border-rose-"]{border-color:rgba(2,132,199,.5) !important}
+html.cf-snow [class*="bg-violet-9"],html.cf-snow [class*="bg-violet-950"]{background-color:rgba(255,255,255,.6) !important}
+html.cf-snow .bg-violet-600,html.cf-snow .bg-violet-700,html.cf-snow .bg-violet-500,html.cf-snow .bg-pink-500,html.cf-snow .bg-rose-500{background-color:#0284c7 !important;border-color:#0284c7 !important;box-shadow:0 8px 18px rgba(2,132,199,.3)}
+html.cf-snow .bg-violet-600,html.cf-snow .bg-violet-600 *,html.cf-snow .bg-violet-700,html.cf-snow .bg-violet-700 *,html.cf-snow .bg-violet-500,html.cf-snow .bg-violet-500 *,html.cf-snow .bg-pink-500,html.cf-snow .bg-pink-500 *{color:#ffffff !important}
+html.cf-snow .rounded-xl,html.cf-snow .rounded-lg{border-radius:15px !important}
+html.cf-snow button.rounded-full.border:not([class*="bg-"]){background-color:rgba(255,255,255,.66) !important;border-color:rgba(255,255,255,.95) !important;color:#2c4d68 !important}
+html.cf-snow input,html.cf-snow textarea,html.cf-snow select{background:rgba(255,255,255,.8) !important;color:#12293d !important;border-color:rgba(2,132,199,.32) !important;border-radius:15px !important}
+html.cf-snow input:focus,html.cf-snow textarea:focus,html.cf-snow select:focus{outline:2px solid rgba(14,165,233,.5) !important;outline-offset:0}
+html.cf-snow input::placeholder,html.cf-snow textarea::placeholder{color:#87a3b8 !important}
+html.cf-snow .bg-black\/40,html.cf-snow .bg-black\/50,html.cf-snow .bg-black\/60{background-color:rgba(13,34,54,.42) !important}
+html.cf-snow .fixed .bg-gray-900,html.cf-snow .fixed .rounded-2xl.bg-gray-900{background:rgba(248,251,254,.96) !important}
+html.cf-snow .bg-emerald-600,html.cf-snow .bg-green-600{background-color:#e8f6ee !important}html.cf-snow .bg-emerald-600,html.cf-snow .bg-emerald-600 *,html.cf-snow .bg-green-600,html.cf-snow .bg-green-600 *{color:#1f7a4a !important}
+html.cf-snow .bg-red-600,html.cf-snow .bg-red-500{background-color:#e0245e !important}
+html.cf-snow .bg-sky-700,html.cf-snow .bg-sky-600{background-color:#0284c7 !important}html.cf-snow .bg-sky-700,html.cf-snow .bg-sky-700 *{color:#fff !important}
+html.cf-snow .bg-amber-500{background-color:#dbeafe !important}html.cf-snow .bg-amber-500,html.cf-snow .bg-amber-500 *{color:#075985 !important}
+html.cf-snow .bg-emerald-500{background-color:#0284c7 !important}
+html.cf-snow [style*="gradient"],html.cf-snow [style*="gradient"] *{color:inherit}
 </style>
 </head>
 <body>
@@ -210,7 +246,8 @@ html.s2-pink [style*="gradient"],html.s2-pink [style*="gradient"] *{color:inheri
 
 <script>try{if('serviceWorker' in navigator&&location.protocol==='https:'){window.addEventListener('load',function(){navigator.serviceWorker.register('../sw.js').catch(function(){});});}}catch(_e){}</script>
 <script src="../common.js?v=1.13-049"></script>
-<script src="../petals.js?v=1.0-002"></script>
+<script src="../petals.js?v=1.0-004"></script>
+<script>/* CF 頁面飄雪/落葉:跟隨 index 效果設定 mp-fx(off 才關;白雪除 off 一律落雪,比照 index) */try{var __de=document.documentElement;if(__de.classList.contains('cf-snow')||__de.classList.contains('cf-pink')){var __fx='';try{__fx=localStorage.getItem('mp-fx')||''}catch(e){}if(__fx!=='off'){if(__de.classList.contains('cf-snow')&&window.MPSnow)window.MPSnow.on();else if(window.MPPetals&&(__fx==='petals'||__fx===''))window.MPPetals.on();}}}catch(e){}</script>
 <script>window.__tm("common");</script>
 <script src="./safety2.js?v=1.13-053c"></script>
 <script src="./notice2.js?v=1.0-017c"></script>
