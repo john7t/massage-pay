@@ -1,6 +1,6 @@
 // 雲心閣 Worker（第一版，API only）
 // 前置階段：主程式本機資料以編號上傳 D1、搬家窗口編號下載、首次綁定 LINE/信箱、
-// 每日 TG 通知、手套橫幅與資料檔 fetch-through。靜態資產（CF index）下一階段再掛。
+// 每 3 小時 TG 通知、手套橫幅與資料檔 fetch-through。靜態資產（CF index）下一階段再掛。
 // Secrets（CF 後台填，不進 repo）：TG_BOT_TOKEN、TG_CHAT_ID、ADMIN_TOKEN
 // D1 binding：DB（database_name: yunxinge）
 
@@ -322,39 +322,41 @@ async function fetchThrough(req, env, ctx, path, ttl) {
   return resp;
 }
 
-// ---------- 每日 TG 通知 ----------
+// ---------- 每 3 小時 TG 通知（D1 上傳覆蓋，找未讀到新版的人） ----------
 async function dailyReport(env) {
-  const dayAgo = now() - 86400_000;
-  const q = async sql => (await env.DB.prepare(sql).first()) || {};
+  const t = now(), h3 = t - 3 * 3600_000, dayAgo = t - 86400_000;
+  const q = async (sql, ...b) => (await env.DB.prepare(sql).bind(...b).first()) || {};
+  const total = await q('SELECT COUNT(*) AS n FROM staff_codes WHERE active=1');
   const uploaded = await q('SELECT COUNT(DISTINCT code) AS n FROM personal_backups');
   const boundLine = await q('SELECT COUNT(DISTINCT code) AS n FROM personal_backups WHERE bound_line_user_id IS NOT NULL');
   const boundEmail = await q('SELECT COUNT(DISTINCT code) AS n FROM personal_backups WHERE bound_email_hash IS NOT NULL');
   const conflicts = await q('SELECT COUNT(*) AS n FROM known_line_users WHERE conflict=1');
-  const dl = await env.DB.prepare(
-    'SELECT COUNT(*) AS n FROM download_log WHERE created_at>? AND method=? AND success=1'
-  ).bind(dayAgo, 'code').first();
-  const unbound = await env.DB.prepare(
-    `SELECT s.code FROM staff_codes s WHERE s.active=1
-     AND EXISTS (SELECT 1 FROM personal_backups b WHERE b.code=s.code)
-     AND NOT EXISTS
-     (SELECT 1 FROM personal_backups b WHERE b.code=s.code
-        AND (b.bound_line_user_id IS NOT NULL OR b.bound_email_hash IS NOT NULL))
-     ORDER BY s.code LIMIT 100`
-  ).all();
+  const dl3 = await q("SELECT COUNT(*) AS n FROM download_log WHERE created_at>? AND method='code' AND success=1", h3);
+  const dlDay = await q("SELECT COUNT(*) AS n FROM download_log WHERE created_at>? AND method='code' AND success=1", dayAgo);
+  // 近 3 小時首次上傳：該編號最早一版備份在 3 小時內
+  const fresh = await env.DB.prepare(
+    `SELECT code FROM personal_backup_versions GROUP BY code HAVING MIN(created_at)>? ORDER BY code`
+  ).bind(h3).all();
   const notUploaded = await env.DB.prepare(
-    `SELECT s.code FROM staff_codes s WHERE s.active=1 AND NOT EXISTS
-     (SELECT 1 FROM personal_backups b WHERE b.code=s.code) ORDER BY s.code LIMIT 100`
+    `SELECT s.code, s.store FROM staff_codes s WHERE s.active=1 AND NOT EXISTS
+     (SELECT 1 FROM personal_backups b WHERE b.code=s.code) ORDER BY s.store, s.code`
   ).all();
-  const list = rows => rows.results.map(r => r.code).join('、') || '無';
-  return [
-    '【雲心閣搬家每日報告】',
-    `已上傳備份：${uploaded.n} 人`,
+  const byStore = {};
+  for (const r of notUploaded.results) (byStore[r.store || '店別不明'] ||= []).push(r.code);
+  const notLines = Object.entries(byStore).map(([st, cs]) => `${st}（${cs.length}）：${cs.join('、')}`);
+  const freshList = fresh.results.map(r => r.code).join('、') || '無';
+  let text = [
+    '【雲心閣 D1 上傳報告】',
+    `已上傳：${uploaded.n}／${total.n} 人`,
+    `近 3 小時新增上傳：${fresh.results.length} 人（${freshList}）`,
     `已綁 LINE：${boundLine.n} 人／已綁信箱：${boundEmail.n} 人`,
-    `昨日編號下載成功：${dl.n} 次`,
+    `編號下載成功：近 3 小時 ${dl3.n} 次／近 24 小時 ${dlDay.n} 次`,
     `LINE 對照衝突：${conflicts.n} 筆`,
-    `尚未上傳編號：${list(notUploaded)}`,
-    `已上傳未綁定編號：${list(unbound)}`,
+    `尚未上傳（${notUploaded.results.length} 人，未讀到新版或上傳失敗）：`,
+    ...(notLines.length ? notLines : ['無']),
   ].join('\n');
+  if (text.length > 3900) text = text.slice(0, 3900) + `\n…（清單過長截斷，未上傳共 ${notUploaded.results.length} 人）`;
+  return text;
 }
 async function sendTelegram(env, text) {
   if (!env.TG_BOT_TOKEN || !env.TG_CHAT_ID) return false;

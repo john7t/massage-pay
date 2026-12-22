@@ -14,8 +14,8 @@
     }
   ],
   "triggers": {
-    // 每日台北時間 09:00（UTC 01:00）TG 綁定情形通知
-    "crons": ["0 1 * * *"]
+    // 每 3 小時 TG 上傳覆蓋通知（UTC 整點，台北時間同為整點）
+    "crons": ["0 */3 * * *"]
   },
   "observability": { "enabled": true }
   // Secrets（後台填，不進 repo）：TG_BOT_TOKEN、TG_CHAT_ID、ADMIN_TOKEN
