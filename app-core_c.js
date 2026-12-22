@@ -3849,7 +3849,7 @@ function GloveBanner({
     if (!known) return null;
     var vi = settings && settings.lang === 'vi';
     return React.createElement("a", {
-      href: GLOVE_LIFF,
+      href: GLOVE_LIFF + (settings && settings.code ? '&code=' + encodeURIComponent(settings.code) : ''),
       className: "block mt-2 mb-1 bg-white/[0.04] border border-white/[0.08] rounded-2xl px-4 py-3 active:bg-white/[0.08]"
     }, React.createElement("p", {
       className: "text-sm text-gray-300 font-semibold"
@@ -3861,7 +3861,7 @@ function GloveBanner({
     className: "mt-2 mb-1 space-y-2"
   }, show.map(o => React.createElement("a", {
     key: o.id,
-    href: GLOVE_LIFF,
+    href: GLOVE_LIFF + (settings && settings.code ? '&code=' + encodeURIComponent(settings.code) : ''),
     className: "block bg-white/[0.04] border border-white/[0.08] rounded-2xl px-4 py-3 active:bg-white/[0.08]"
   }, (() => {
     var vi = settings && settings.lang === 'vi';
@@ -4815,7 +4815,7 @@ function ChHome({
   }), React.createElement(FB, {
     k: "gb",
     label: t.groupBuyBtn || '團購',
-    href: GLOVE_LIFF
+    href: GLOVE_LIFF + (() => { try { var c = (JSON.parse(localStorage.getItem('app-settings') || '{}') || {}).code; return c ? '&code=' + encodeURIComponent(c) : ''; } catch (_e) { return ''; } })()
   }), React.createElement(FB, {
     k: "backup",
     label: t.tabBackup || '備份',

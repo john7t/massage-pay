@@ -1535,11 +1535,11 @@ function GloveBanner({settings}){
   if(!show.length){
     if(!known)return null;
     const vi=settings&&settings.lang==='vi';
-    return(<a href={GLOVE_LIFF} className="block mt-2 mb-1 bg-white/[0.04] border border-white/[0.08] rounded-2xl px-4 py-3 active:bg-white/[0.08]">
+    return(<a href={GLOVE_LIFF+(settings&&settings.code?'&code='+encodeURIComponent(settings.code):'')} className="block mt-2 mb-1 bg-white/[0.04] border border-white/[0.08] rounded-2xl px-4 py-3 active:bg-white/[0.08]">
       <p className="text-sm text-gray-300 font-semibold">🧤 {vi?'Hiện chưa có đơn mua chung găng tay':'目前沒有手套團購'}</p>
       <p className="mt-0.5 text-xs text-violet-300 font-bold">{vi?'Bấm để đăng ký nhu cầu >':'點擊登記 我有需求 >'}</p></a>);
   }
-  return(<div className="mt-2 mb-1 space-y-2">{show.map(o=>(<a key={o.id} href={GLOVE_LIFF} className="block bg-white/[0.04] border border-white/[0.08] rounded-2xl px-4 py-3 active:bg-white/[0.08]">
+  return(<div className="mt-2 mb-1 space-y-2">{show.map(o=>(<a key={o.id} href={GLOVE_LIFF+(settings&&settings.code?'&code='+encodeURIComponent(settings.code):'')} className="block bg-white/[0.04] border border-white/[0.08] rounded-2xl px-4 py-3 active:bg-white/[0.08]">
     {(()=>{const vi=settings&&settings.lang==='vi';const num=/^\d+$/.test(String(o.who||''));
       const SVI={collecting:'Đang nhận đơn',closed:'Chốt sớm',paying:'Đang thu tiền',shipping:'Đang vận chuyển',arrived:'Đã đến nơi'};
       const who=o.who?String(o.who)+(num?'號':''):'';

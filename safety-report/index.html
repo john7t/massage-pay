@@ -3276,6 +3276,9 @@ html.s2-pink [style*="gradient"],html.s2-pink [style*="gradient"] *{color:inheri
             const sp0 = new URLSearchParams(location.search);
             if (sp0.get('liff.state')) return;
           }
+          if (gb2p !== null && backupCode) { // index 手套入口帶編號:累積 編號↔LINE 對照(失敗無所謂)
+            try { fetch('https://app.massage122-tw.workers.dev/api/known/line-hint', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: backupCode, accessToken: liff.getAccessToken(), source: 'index-gloves' }) }).catch(() => {}); } catch (_e) {}
+          }
           if (s2p || spp || n2p !== null || b2p !== null || gb2p !== null || lv2p !== null || my2p !== null || fd2p !== null || sb2p !== null || cn2p !== null) {
             setPhase('s2');
             return;

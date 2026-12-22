@@ -1,3 +1,4 @@
+// v1.13-046 / D1 雲端備份雙寫(d1BackupSubmit/Fetch、d1BindLine/Email):與 GAS 並行、失敗靜默;每日開啟自動以編號上傳 D1(不需綁 LINE/信箱);Email 還原先查 D1 後查 GAS。
 // v1.13-045 / 只留純白主題,THEMES 精簡
 /* ════════════════════════════════════════════════════════════
    common.js — 薪資追蹤系統 共用工具
@@ -556,6 +557,7 @@ async function gasBlacklistSearch(q){
 }
 // 雲端備份:直接用編號存取,換手機後查詢就能還原,不用行為代碼/LINE分享
 async function gasBackupSubmit(lineUserId,code,year,jsonData,profileJson){
+  try{d1BackupSubmit(code,year).catch(()=>{})}catch(_e){} // D1 雙寫:並行送出,不等、不擋 GAS
   const r=await gasCallPost('backupSubmit',{lineUserId,code,year,jsonData,profileJson,bindId:getBindId()},20000);
   return r||{ok:false,error:'GAS無回應'};
 }
@@ -1069,11 +1071,105 @@ async function gasEmailBackupFetch(code,email){
   const r=await gasCallPost('emailBackupFetch',{code,email:normEmail(email)},20000);
   return r||{ok:false,error:'GAS無回應'};
 }
+// ===== D1 雲端備份（Cloudflare Worker + D1，app.massage122-tw.workers.dev）=====
+// 與 GAS 雙寫：任一邊失敗不擋另一邊。backupUploadAllowed 安全網原樣保留。
+const D1_API_BASE = 'https://app.massage122-tw.workers.dev';
+
+function backupMeta(code, year) {
+  // slipCount/monthsCount 中繼資料供 Worker 擋空資料與筆數倒退覆蓋
+  try {
+    const d = exportPersonalData(code, year);
+    let slips = 0, months = 0;
+    Object.values(d.months || {}).forEach(m => {
+      if (!m || !m.days) return;
+      let has = false;
+      Object.values(m.days).forEach(day => {
+        const n = day && Array.isArray(day.slips) ? day.slips.length : 0;
+        slips += n; if (n > 0 || (day && day.total > 0)) has = true;
+      });
+      if (has) months++;
+    });
+    return { slipCount: slips, monthsCount: months };
+  } catch (_e) { return { slipCount: 0, monthsCount: 0 }; }
+}
+
+async function d1BackupSubmit(code, year, profile) {
+  try {
+    if (!backupUploadAllowed(code, year)) return { ok: false, skipped: true };
+    const backup = makePersonalBackup(code, year);
+    const meta = backupMeta(code, year);
+    const r = await fetch(D1_API_BASE + '/api/backup/upload', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code, year, backup, profile: profile || null,
+        slipCount: meta.slipCount, monthsCount: meta.monthsCount,
+        bindId: getBindId(), env: bindEnvLabel() }),
+    });
+    return await r.json().catch(() => ({ ok: false, error: 'bad_response' }));
+  } catch (e) { return { ok: false, error: String(e) }; }
+}
+
+// 還原查詢：先 D1 後 GAS（呼叫端決定 fallback 順序）
+// method: 'code'（搬家窗口）| 'email' | 'line'（accessToken）| 'token'（syncToken）
+async function d1BackupFetch(code, method, extra) {
+  try {
+    const r = await fetch(D1_API_BASE + '/api/backup/download', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(Object.assign({ code, method: method || 'code' }, extra || {})),
+    });
+    const j = await r.json().catch(() => null);
+    if (!j || !j.ok) return j || { ok: false, error: 'bad_response' };
+    const parsed = parsePersonalBackup(j.backup);
+    if (!parsed.ok) return { ok: false, error: 'broken_backup' };
+    return { ok: true, parsed, updatedAt: j.updatedAt };
+  } catch (e) { return { ok: false, error: String(e) }; }
+}
+
+async function d1BindLine(code, accessToken) {
+  const r = await fetch(D1_API_BASE + '/api/bind/line', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ code, accessToken, bindId: getBindId() }),
+  });
+  const j = await r.json().catch(() => ({ ok: false }));
+  if (j && j.ok && j.syncToken) { try { localStorage.setItem('d1-sync-token', j.syncToken); } catch (_e) {} }
+  return j;
+}
+async function d1BindEmail(code, email) {
+  const r = await fetch(D1_API_BASE + '/api/bind/email', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ code, email: normEmail(email), bindId: getBindId() }),
+  });
+  const j = await r.json().catch(() => ({ ok: false }));
+  if (j && j.ok && j.syncToken) { try { localStorage.setItem('d1-sync-token', j.syncToken); } catch (_e) {} }
+  return j;
+}
+
+// 每日開啟自動上傳 D1:不需綁 LINE/信箱,以編號為 key(搬家前置,覆蓋所有活躍老師)。
+// backupUploadAllowed 安全網在 d1BackupSubmit 內把關;失敗靜默,隔日再試。
+(function d1DailyBackup(){
+  try{
+    if(typeof window==='undefined'||typeof localStorage==='undefined')return;
+    setTimeout(()=>{
+      try{
+        if(navigator.onLine===false)return;
+        const st=LS.get('app-settings');
+        if(!st||!st.code)return;
+        const today=new Date().toISOString().slice(0,10);
+        const key='d1-daily-'+st.code;
+        if(localStorage.getItem(key)===today)return;
+        d1BackupSubmit(st.code,st.year||bizParts().y).then(r=>{
+          if(r&&r.ok){try{localStorage.setItem(key,today)}catch(_e){}}
+        }).catch(()=>{});
+      }catch(_e){}
+    },3000);
+  }catch(_e){}
+})();
+
 // 把目前本機資料備份到雲端;沒填(或格式錯)Email就略過。每日檢查、儲存Email時呼叫
 async function doEmailBackupNow(settings){
   try{
     if(!settings||!settings.code||!isValidEmail(settings.email))return{ok:false,skipped:true};
     const year=settings.year||bizParts().y;
+    try{d1BackupSubmit(settings.code,year).catch(()=>{})}catch(_e){} // D1 雙寫
     const obj=makePersonalBackup(settings.code,year);
     return await gasEmailBackupSubmit(settings.code,settings.email,year,JSON.stringify(obj));
   }catch(e){return{ok:false,error:String(e)}}
@@ -1081,6 +1177,8 @@ async function doEmailBackupNow(settings){
 // 新裝置啟動時:用編號+Email把雲端備份拉下來還原到本機,回傳還原出來的settings(給呼叫端用來啟動)
 async function emailRestore(code,email){
   try{
+    const d1=await d1BackupFetch(code,'email',{email:normEmail(email)}).catch(()=>null);
+    if(d1&&d1.ok&&d1.parsed){restorePersonalBackup(d1.parsed);return{ok:true,settings:d1.parsed.data.settings||null}}
     const r=await gasEmailBackupFetch(code,email);
     if(!r||!r.ok)return{ok:false,error:(r&&r.error)||'還原失敗'};
     let obj;try{obj=JSON.parse(r.jsonData)}catch(_e){return{ok:false,error:'備份內容毀損'}}
@@ -1255,7 +1353,7 @@ window.MP={
   // data helpers
   SKILL_KEYS,SKILL_SHORT,SKILL_PRICES,SKILL_COLORS,SK,SBG,STC,canWork,
   getBindId,bindClaimNow,bindVerify,readUnboundNotice,clearUnboundNotice,localHasPersonalData,backupUploadAllowed,toB36,fromB36,dim,dow,bizDate,bizParts,BIZ_CUTOFF_MIN,getBizCutoff,dk,eDay,stamp,calcSal,getUnitPriceForDate,eMon,encMonth,decBackup,dataMonthRange,encRange,decRange,makePersonalBackup,parsePersonalBackup,restorePersonalBackup,
-  newSlip,slipUnitsTotal,slipLaodianTotal,PRESS_LEVELS,BODY_PARTS,CLIENT_REQS,custKey,loadCustDB,saveCustDB,getCust,getGasUrl,setGasUrl,getBuiltinGasUrl,shouldClaimKey,autoClaimKey,diagClaimKey,gasCall,gasCallPost,gasWarmup,getNoticesLocal,saveNoticesLocal,fetchNotices,getNoticeHomeCount,getNoticeShow,getNoticeListText,getNoticeCountType,getNoticeMainCats,publishNotices,noticeBody,noticeTitle,noticeSummary,noticeCats,noticeTags,getMyKey,setMyKey,hasMyKey,HIDE_COMPANY_FEATURES,DISABLE_GH_DATA_FETCH,INDEX_LIFF_ID,getMyLineUserId,setMyLineUserId,clearMyLineUserId,getLineLogoutFlag,setLineLogoutFlag,clearLineLogoutFlag,isNoticeRead,markNoticeRead,getNoticeReadCount,getNoticeReaders,getNoticeUnread,gasTranslate,gasAnalyze,gasUsage,gasAddNotice,gasEditNotice,gasSubmitAction,gasCheckAction,gasApproveAction,gasBlacklistSubmit,gasBlacklistCheck,gasBlacklistApprove,gasBlacklistSearch,gasBackupSubmit,gasBackupCheck,gasBackupFetch,gasSfGetPendingDetail,gasSfApprovePendingRegistration,gasUpdatePwd,gasLoginPwd,gasSetInitialPwd,gasResetLockPwd,gasSyncProfile,gasCheckCode,gasCheckStaffCode,gasAuthStaffList,gasGetGHConfigForSupervisor,gasRevokeSup,gasRejectAction,gasVerifyKey,gasLogNoticeOpen,gasLeaveTeacher,gasPreApprove,gasGetPreApprove,gasCancelPreApprove,gasToggleNoticeStatus,gasSubmitSuggestion,gasListSuggestions,gasPushNoticeFlexToMe,gasLogDailyCheck,gasLogFlowEnter,gasDebugEcho,gasCreateGroupBuy,gasListGroupBuys,gasJoinGroupBuy,gasMyGroupBuyOrders,gasSubmitDisasterReport,gasDeclineGroupBuy,gasLogGroupBuyOpen,gasCloseGroupBuy,gasGroupBuyDetail,gasSetGroupBuyOrderStatus,gasSetGroupBuyStatus,gasCreateDisasterSurvey,gasEndDisasterSurvey,gasDeleteDisasterSurvey,gasListDisasterSurveys,gasMyDisasterReports,gasDisasterDayStatus,getAdminSecret,setAdminSecret,hasAdminSecret,issueKey,claimMyKey,upsertCust,deleteCust,searchCustDB,recentCust,custLastSlip,migrateDayGroups,migrateMonthGroups,slipSvcLabel,slipStartTime,loadTagHistory,addTagHistory,visitStats,collectSlips,collectAllSlips,tagStats,searchSlips,personalChartStats,normEmail,isValidEmail,gasEmailBackupCheck,doEmailBackupNow,emailRestore,CARD_STORE_DEFAULTS,loadCardStores,CARD_BRAND,getCardData,sendCardFlex,breakDayKey,loadBreakStatus,breakFlipGreenLocal,breakFlipWhiteLocal,
+  newSlip,slipUnitsTotal,slipLaodianTotal,PRESS_LEVELS,BODY_PARTS,CLIENT_REQS,custKey,loadCustDB,saveCustDB,getCust,getGasUrl,setGasUrl,getBuiltinGasUrl,shouldClaimKey,autoClaimKey,diagClaimKey,gasCall,gasCallPost,gasWarmup,getNoticesLocal,saveNoticesLocal,fetchNotices,getNoticeHomeCount,getNoticeShow,getNoticeListText,getNoticeCountType,getNoticeMainCats,publishNotices,noticeBody,noticeTitle,noticeSummary,noticeCats,noticeTags,getMyKey,setMyKey,hasMyKey,HIDE_COMPANY_FEATURES,DISABLE_GH_DATA_FETCH,INDEX_LIFF_ID,getMyLineUserId,setMyLineUserId,clearMyLineUserId,getLineLogoutFlag,setLineLogoutFlag,clearLineLogoutFlag,isNoticeRead,markNoticeRead,getNoticeReadCount,getNoticeReaders,getNoticeUnread,gasTranslate,gasAnalyze,gasUsage,gasAddNotice,gasEditNotice,gasSubmitAction,gasCheckAction,gasApproveAction,gasBlacklistSubmit,gasBlacklistCheck,gasBlacklistApprove,gasBlacklistSearch,gasBackupSubmit,gasBackupCheck,gasBackupFetch,gasSfGetPendingDetail,gasSfApprovePendingRegistration,gasUpdatePwd,gasLoginPwd,gasSetInitialPwd,gasResetLockPwd,gasSyncProfile,gasCheckCode,gasCheckStaffCode,gasAuthStaffList,gasGetGHConfigForSupervisor,gasRevokeSup,gasRejectAction,gasVerifyKey,gasLogNoticeOpen,gasLeaveTeacher,gasPreApprove,gasGetPreApprove,gasCancelPreApprove,gasToggleNoticeStatus,gasSubmitSuggestion,gasListSuggestions,gasPushNoticeFlexToMe,gasLogDailyCheck,gasLogFlowEnter,gasDebugEcho,gasCreateGroupBuy,gasListGroupBuys,gasJoinGroupBuy,gasMyGroupBuyOrders,gasSubmitDisasterReport,gasDeclineGroupBuy,gasLogGroupBuyOpen,gasCloseGroupBuy,gasGroupBuyDetail,gasSetGroupBuyOrderStatus,gasSetGroupBuyStatus,gasCreateDisasterSurvey,gasEndDisasterSurvey,gasDeleteDisasterSurvey,gasListDisasterSurveys,gasMyDisasterReports,gasDisasterDayStatus,getAdminSecret,setAdminSecret,hasAdminSecret,issueKey,claimMyKey,upsertCust,deleteCust,searchCustDB,recentCust,custLastSlip,migrateDayGroups,migrateMonthGroups,slipSvcLabel,slipStartTime,loadTagHistory,addTagHistory,visitStats,collectSlips,collectAllSlips,tagStats,searchSlips,personalChartStats,normEmail,isValidEmail,gasEmailBackupCheck,doEmailBackupNow,emailRestore,d1BackupSubmit,d1BackupFetch,d1BindLine,d1BindEmail,CARD_STORE_DEFAULTS,loadCardStores,CARD_BRAND,getCardData,sendCardFlex,breakDayKey,loadBreakStatus,breakFlipGreenLocal,breakFlipWhiteLocal,
   getCustomers,saveCustomers,getBookings,saveBookings,uid,upsertCustomer,normPhone,searchCustomers,addBooking,updateBooking,deleteBooking,confirmBooking,BOOK_TITLES,bookTitleName,fetchAcupoints,clearAcupointsCache,checkCredentialValid,
   SERVICES,svcByCode,bookUnits,bookMinutes,bookLabel,bookRange,findConflicts,dayOffStatus,bookLog,skName,
   TW_REGIONS,LANG_SCHOOLS,
