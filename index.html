@@ -40,7 +40,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" content="#ffffff">
-<title>薪資追蹤 v1.14-015</title>
+<title>薪資追蹤 v1.14-016</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.3.1/umd/react.production.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.3.1/umd/react-dom.production.min.js"></script>
 <script src="https://cdn.tailwindcss.com"></script>
@@ -212,6 +212,43 @@ input[type=number]{-moz-appearance:textfield}
 
 
 
+
+
+/* ══════ 白色下雪主題:彈窗/設定頁/選單白藍冬日配色(蓋掉上方粉紫 [data-light];粉紅主題不套用) ══════ */
+html[data-skin="snow"] [data-light]{--sk-base:rgba(30,80,120,0.07);--sk-shine:rgba(255,255,255,0.85)}
+html[data-skin="snow"] [data-light] select option{background:#eef5fb;color:#1e3a4c}
+html[data-skin="snow"] [data-light] [class*="border-white"]{border-color:rgba(70,120,165,0.18)!important}
+html[data-skin="snow"] [data-light] [class*="bg-white/[0.0"]{background-color:rgba(30,90,140,0.04)!important}
+html[data-skin="snow"] [data-light] [class*="bg-white/[0.02"]{background-color:rgba(30,90,140,0.03)!important}
+html[data-skin="snow"] [data-light] [class*="bg-white/[0.03"]{background-color:rgba(30,90,140,0.04)!important}
+html[data-skin="snow"] [data-light] [class*="bg-white/[0.04"]{background-color:rgba(30,90,140,0.05)!important}
+html[data-skin="snow"] [data-light] [class*="bg-white/[0.05"]{background-color:rgba(30,90,140,0.06)!important}
+html[data-skin="snow"] [data-light] [class*="bg-white/[0.06"]{background-color:rgba(30,90,140,0.07)!important}
+html[data-skin="snow"] [data-light] [class*="bg-white/[0.08"]{background-color:rgba(30,90,140,0.08)!important}
+html[data-skin="snow"] [data-light] [class*="bg-white/[0.1"]{background-color:rgba(30,90,140,0.09)!important}
+html[data-skin="snow"] [data-light] [class*="bg-white/10"]{background-color:rgba(30,90,140,0.10)!important}
+html[data-skin="snow"] [data-light] [class*="bg-gray-900"]{background-color:#ffffff!important}
+html[data-skin="snow"] [data-light] [class*="bg-gray-950"]{background-color:#f2f7fc!important}
+html[data-skin="snow"] [data-light] [class*="bg-black/80"]{background-color:rgba(13,34,54,0.82)!important}
+html[data-skin="snow"] [data-light] [class*="bg-gray-800"]{background-color:rgba(30,90,140,0.12)!important}
+html[data-skin="snow"] [data-light] .text-gray-100{color:#12293d!important}
+html[data-skin="snow"] [data-light] .text-gray-200{color:#1e3a4c!important}
+html[data-skin="snow"] [data-light] .text-gray-300{color:#2c4d68!important}
+html[data-skin="snow"] [data-light] .text-gray-400{color:#476a86!important}
+html[data-skin="snow"] [data-light] .text-gray-500{color:#64849c!important}
+html[data-skin="snow"] [data-light] .text-gray-600{color:#87a3b8!important}
+html[data-skin="snow"] [data-light] .text-gray-700{color:#a9bfd1!important}
+html[data-skin="snow"] [data-light] input,html[data-skin="snow"] [data-light] textarea,html[data-skin="snow"] [data-light] select{color:#12293d!important;background-color:rgba(30,90,140,0.06)!important}
+html[data-skin="snow"] [data-light] input::placeholder,html[data-skin="snow"] [data-light] textarea::placeholder{color:#87a3b8!important}
+html[data-skin="snow"] [data-light] input:disabled,html[data-skin="snow"] [data-light] textarea:disabled{color:#87a3b8!important;background-color:rgba(30,90,140,0.03)!important}
+/* 選中/強調:琥珀橘、粉、紫一律改冰藍 */
+html[data-skin="snow"] [data-light] [class*="text-amber-"],html[data-skin="snow"] [data-light] [class*="text-orange-"],html[data-skin="snow"] [data-light] [class*="text-pink-"],html[data-skin="snow"] [data-light] [class*="text-purple-"],html[data-skin="snow"] [data-light] [class*="text-violet-"],html[data-skin="snow"] [data-light] [class*="text-fuchsia-"],html[data-skin="snow"] [data-light] [class*="text-rose-"]{color:#0369a1!important}
+html[data-skin="snow"] [data-light] [class*="bg-amber-600"],html[data-skin="snow"] [data-light] [class*="bg-amber-500"]:not([class*="/"]),html[data-skin="snow"] [data-light] [class*="bg-amber-400"]:not([class*="/"]),html[data-skin="snow"] [data-light] [class*="bg-orange-500"]:not([class*="/"]),html[data-skin="snow"] [data-light] [class*="bg-pink-500"]:not([class*="/"]),html[data-skin="snow"] [data-light] [class*="bg-purple-500"]:not([class*="/"]),html[data-skin="snow"] [data-light] [class*="bg-violet-500"]:not([class*="/"]){background-color:#0284c7!important}
+html[data-skin="snow"] [data-light] [class*="bg-amber-500/"],html[data-skin="snow"] [data-light] [class*="bg-amber-600/"],html[data-skin="snow"] [data-light] [class*="bg-orange-500/"],html[data-skin="snow"] [data-light] [class*="bg-pink-500/"],html[data-skin="snow"] [data-light] [class*="bg-purple-500/"],html[data-skin="snow"] [data-light] [class*="bg-violet-500/"],html[data-skin="snow"] [data-light] [class*="bg-rose-500/"]{background-color:rgba(14,165,233,0.12)!important}
+html[data-skin="snow"] [data-light] [class*="border-amber-"],html[data-skin="snow"] [data-light] [class*="border-orange-"],html[data-skin="snow"] [data-light] [class*="border-pink-"],html[data-skin="snow"] [data-light] [class*="border-purple-"],html[data-skin="snow"] [data-light] [class*="border-violet-"],html[data-skin="snow"] [data-light] [class*="border-rose-"]{border-color:rgba(2,132,199,0.55)!important}
+html[data-skin="snow"] [data-light] [class*="ring-amber-"],html[data-skin="snow"] [data-light] [class*="ring-orange-"],html[data-skin="snow"] [data-light] [class*="ring-pink-"],html[data-skin="snow"] [data-light] [class*="ring-purple-"]{--tw-ring-color:rgba(14,165,233,0.55)!important}
+html[data-skin="snow"] [data-light] [class*="text-[#aab2c0]"]{color:#64849c!important}
+html[data-skin="snow"] [data-light] nav{border-top-color:rgba(70,120,165,0.18)!important}
 
 /* 這個主題也是淺色系,沿用[data-light]的基礎邏輯,但用更高specificity的組合選擇器覆蓋掉預設的紫色調,改成中性灰階 */
 </style>
