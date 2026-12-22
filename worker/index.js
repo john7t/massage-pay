@@ -374,6 +374,13 @@ export default {
     if (req.method === 'OPTIONS') return new Response(null, { headers: corsHeaders(req) });
     try {
       if (path === '/api/health') return json(req, { ok: true, service: 'yunxinge-app', ts: now() });
+      if (path === '/api/health/tg') {
+        const out = { hasToken: !!env.TG_BOT_TOKEN, hasChat: !!env.TG_CHAT_ID, botOk: false };
+        if (env.TG_BOT_TOKEN) {
+          try { const r = await fetch(`https://api.telegram.org/bot${env.TG_BOT_TOKEN}/getMe`); const j = await r.json().catch(() => ({})); out.botOk = !!j.ok; out.bot = j.result && j.result.username || null; out.err = j.description || null; } catch (e) { out.err = String(e); }
+        }
+        return json(req, out);
+      }
       if (path === '/api/gloves/banner' && req.method === 'GET')
         return fetchThrough(req, env, ctx, 'data/gloves.json', 60);
       const dataMatch = path.match(/^\/api\/data\/([a-z0-9._-]+)$/i);
