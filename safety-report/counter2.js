@@ -7130,7 +7130,7 @@ html.cn-pink .cn-light input,html.cn-pink .cn-light select,html.cn-pink .cn-ligh
         fontSize: 22,
         fontWeight: 800
       }
-    }, 主櫃 CF · ", CN_HOME_STORE), React.createElement("div", {
+    }, "主櫃 CF · ", CN_HOME_STORE), React.createElement("div", {
       style: {
         fontSize: 44,
         fontWeight: 800,
