@@ -2767,7 +2767,7 @@
       className: "space-y-2"
     }, React.createElement("p", {
       className: "font-bold text-white"
-    }, "🏅 勞點匯入"), React.createElement("p", {
+    }, "🏅 勞點匯入 CF"), React.createElement("p", {
       className: "text-xs text-gray-500"
     }, "勞點記錄為店內公開:老師在「我的」頁面可看自己的勞點、達標與否、同班別名次,點月份可查看該月全店名單。標準:早班 15、晚班 8;新進前三個月不列入。同一人同月重複匯入會覆蓋。"), stores.length > 1 && React.createElement("div", {
       className: "flex gap-2 flex-wrap"
@@ -3092,10 +3092,10 @@
     }, "⚙ 公告設定（測試模式、推播、LINE 額度）"), React.createElement(Btn, {
       color: "bg-gray-800 text-white border border-gray-600",
       onClick: () => go('b2=l')
-    }, "🚫 拒接名單（查詢／核准）"), React.createElement(Btn, {
+    }, "🚫 拒接名單 CF（查詢／核准）"), React.createElement(Btn, {
       color: "bg-gray-800 text-gray-200 border border-gray-600",
       onClick: () => go('b2=set')
-    }, "⚙ 拒接名單設定（直接錄入模式、顯示）")), React.createElement("p", {
+    }, "⚙ 拒接名單設定 CF（直接錄入模式、顯示）")), React.createElement("p", {
       className: "text-sm font-bold text-violet-300 px-1 pt-3"
     }, "📤 分享工具"), React.createElement(Card, {
       className: "space-y-3"
@@ -3176,8 +3176,9 @@
     if (q.has('fd2')) return '櫃台人員';
     if (q.has('b2')) {
       const v = q.get('b2') || 'l';
-      return v === 'new' ? '新增拒接' : v === 'set' ? '拒接名單設定' : '拒接名單';
+      return v === 'new' ? '新增拒接 CF' : v === 'set' ? '拒接名單設定 CF' : '拒接名單 CF';
     }
+    if (q.has('sb2')) return '計分板 CF';
     if (q.has('n2')) {
       const v = q.get('n2') || 'l';
       return {
@@ -3267,6 +3268,10 @@
       const B2 = window.Blacklist2Routes;
       return React.createElement(B2, null);
     }
+    if (q.has('sb2') && window.Sb2Routes) {
+      const SB2 = window.Sb2Routes;
+      return React.createElement(SB2, null);
+    }
     if (q.has('n2') && window.Notice2Routes) {
       const N2 = window.Notice2Routes;
       return React.createElement(N2, null);
@@ -3301,7 +3306,7 @@
     if (p === 'apv') return React.createElement(ApvPage, {
       rid: q.get('rid') || ''
     });
-    const mods = [['safety2.js', true], ['notice2.js', !!window.Notice2Routes], ['blacklist2.js', !!window.Blacklist2Routes], ['gloves2.js', !!window.Gloves2Routes], ['leave2.js', !!window.Leave2Routes], ['my2.js', !!window.My2Routes], ['shop2.js', !!window.ShopRoutes], ['counter2.js', !!window.Counter2Routes], ['fd2.js', !!window.Fd2Routes]];
+    const mods = [['safety2.js', true], ['notice2.js', !!window.Notice2Routes], ['blacklist2.js', !!window.Blacklist2Routes], ['gloves2.js', !!window.Gloves2Routes], ['leave2.js', !!window.Leave2Routes], ['my2.js', !!window.My2Routes], ['shop2.js', !!window.ShopRoutes], ['counter2.js', !!window.Counter2Routes], ['fd2.js', !!window.Fd2Routes], ['sb2.js', !!window.Sb2Routes]];
     const vers = mods.map(([n, ok]) => {
       let v = '未引入';
       try {

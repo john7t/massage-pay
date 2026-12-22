@@ -3,6 +3,7 @@
 // 每 3 小時 TG 通知、手套橫幅與資料檔 fetch-through。靜態資產（CF index）下一階段再掛。
 // Secrets（CF 後台填，不進 repo）：TG_BOT_TOKEN、TG_CHAT_ID、ADMIN_TOKEN、LINE_CHANNEL_ACCESS_TOKEN、GEMINI_API_KEY、S2_ADMIN_IDS
 import { handleAction, glovesBanner } from './gb2n2.js';
+import { handleBatch2 } from './batch2.js';
 // D1 binding：DB（database_name: yunxinge）
 
 const ALLOWED_ORIGINS = [
@@ -393,7 +394,10 @@ export default {
       }
       if (req.method === 'POST') {
         const body = await req.json().catch(() => ({}));
-        if (path === '/api/action') return json(req, await handleAction(env, body.action, body));
+        if (path === '/api/action') {
+          const b2 = await handleBatch2(env, body.action, body);
+          return json(req, b2 !== null ? b2 : await handleAction(env, body.action, body));
+        }
         if (path === '/api/backup/upload') return backupUpload(req, env, body);
         if (path === '/api/backup/download') return backupDownload(req, env, body);
         if (path === '/api/bind/line') return bindLine(req, env, body);

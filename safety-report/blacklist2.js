@@ -473,7 +473,7 @@
       className: "flex items-center justify-between"
     }, React.createElement("h1", {
       className: "text-lg font-bold text-white"
-    }, "🚫 拒接名單"), React.createElement("button", {
+    }, "🚫 拒接名單 CF"), React.createElement("button", {
       className: "text-xs text-gray-400 border border-gray-700 rounded-full px-3 py-1",
       onClick: () => go('b2=set')
     }, "⚙ 設定")), d.isTeacher ? React.createElement("p", {
@@ -484,7 +484,7 @@
       className: "rounded-xl border border-amber-700 bg-amber-950/40 px-3 py-2 text-xs text-amber-300"
     }, "⚡ 直接錄入模式開啟中（到 ", fmtUntil(d.directUntil), " 自動關閉）：櫃台新增只需輸入手機。"), d.canAdd && React.createElement(Btn, {
       onClick: () => go('b2=new')
-    }, "＋ 新增拒接"), React.createElement("div", {
+    }, "＋ 新增拒接 CF"), React.createElement("div", {
       className: "flex gap-2 flex-wrap"
     }, React.createElement(Chip, {
       on: tab === 'approved',
@@ -659,7 +659,7 @@
       className: "flex items-center justify-between"
     }, React.createElement("h1", {
       className: "text-lg font-bold text-white"
-    }, "＋ 新增拒接"), React.createElement("button", {
+    }, "＋ 新增拒接 CF"), React.createElement("button", {
       className: "text-xs text-gray-400 border border-gray-700 rounded-full px-3 py-1",
       onClick: () => go('b2=set')
     }, "⚙ 設定")), d.isTeacher && React.createElement("div", {
@@ -772,7 +772,7 @@
       className: "flex items-center justify-between"
     }, React.createElement("h1", {
       className: "text-lg font-bold text-white"
-    }, "⚙ 拒接名單設定"), React.createElement("button", {
+    }, "⚙ 拒接名單設定 CF"), React.createElement("button", {
       className: "text-xs text-gray-400 border border-gray-700 rounded-full px-3 py-1",
       onClick: () => go('b2=l')
     }, "← 回名單")), React.createElement(MaskBlock, null), React.createElement(B2SettingsBlock, null));

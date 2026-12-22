@@ -577,6 +577,8 @@ async function nGetDone(env,p,done){ const c=await nAuth(env,p); if(c.err) retur
     canReaders:(poster&&nCanManage(n,c.perm,c.mgrs))||(cfg.readersOpen&&!!c.reg),canPost:poster,cfg}; }
 
 const ACTIONS = {...gb, ...n2};
+// 共用給 batch2.js（point2/blacklist2/sb2）：身分/權限與 D1 小工具同一套，不重複實作
+export { S, tpStr, rows, ins, upd, who, ctx, label, multicast, S2_LEVELS, S2_STORES };
 export async function handleAction(env, action, p) {
   const fn = ACTIONS[action];
   if (!fn) return {ok:false,error:'unknown_action'};
