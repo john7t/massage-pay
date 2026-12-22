@@ -16,7 +16,7 @@
   "triggers": {
     // 每 3 小時 TG 上傳覆蓋通知（UTC 1,4,... = 台北 9,12,... 整點）；
     // UTC 20:00 = 台北 04:00 Rich Menu 同步（第3批，s2_settings menuSyncEnabled=1 才跑，預設關）
-    "crons": ["0 1,4,7,10,13,16,19,22 * * *", "0 20 * * *"]
+    "crons": ["0 1,4,7,10,13,16,19,22 * * *", "0 20 * * *", "10 16 * * *"]
   },
   "observability": { "enabled": true }
   // Secrets（後台填，不進 repo）：TG_BOT_TOKEN、TG_CHAT_ID、ADMIN_TOKEN、LINE_CHANNEL_ACCESS_TOKEN、GEMINI_API_KEY、S2_ADMIN_IDS、LINE_CHANNEL_SECRET、RM_MENUS、RM_DEFAULT、RM_TEACHER

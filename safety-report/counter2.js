@@ -5689,7 +5689,7 @@ html.cn-pink .cn-light input,html.cn-pink .cn-light select,html.cn-pink .cn-ligh
         className: "cn-wrap"
       }, React.createElement("div", {
         className: "cn-hd"
-      }, React.createElement("div", null, React.createElement("h1", null, "主櫃"), React.createElement("div", {
+      }, React.createElement("div", null, React.createElement("h1", null, "主櫃 CF"), React.createElement("div", {
         className: "cn-tm"
       }, React.createElement("span", null, hmFull(Date.now())), React.createElement("span", {
         className: 'cn-sync' + (err ? ' w' : '')
@@ -6128,7 +6128,7 @@ html.cn-pink .cn-light input,html.cn-pink .cn-light select,html.cn-pink .cn-ligh
         }
       }, React.createElement("div", {
         className: "tb-bar"
-      }, React.createElement("div", null, React.createElement("h1", null, "主櫃 · ", D.store, " ", React.createElement("small", null, CN_VER)), kiosk && React.createElement("small", {
+      }, React.createElement("div", null, React.createElement("h1", null, 主櫃 CF · ", D.store, " ", React.createElement("small", null, CN_VER)), kiosk && React.createElement("small", {
         className: "tb-op"
       }, "操作人 ", who, " ", React.createElement("button", {
         onClick: onSwitch
@@ -6358,7 +6358,7 @@ html.cn-pink .cn-light input,html.cn-pink .cn-light select,html.cn-pink .cn-ligh
       className: "cn-wrap"
     }, React.createElement("div", {
       className: "cn-hd"
-    }, React.createElement("div", null, React.createElement("h1", null, "主櫃 · ", D.store, " ", React.createElement("small", {
+    }, React.createElement("div", null, React.createElement("h1", null, 主櫃 CF · ", D.store, " ", React.createElement("small", {
       style: {
         fontSize: 11,
         fontWeight: 500,
@@ -7130,7 +7130,7 @@ html.cn-pink .cn-light input,html.cn-pink .cn-light select,html.cn-pink .cn-ligh
         fontSize: 22,
         fontWeight: 800
       }
-    }, "主櫃 · ", CN_HOME_STORE), React.createElement("div", {
+    }, 主櫃 CF · ", CN_HOME_STORE), React.createElement("div", {
       style: {
         fontSize: 44,
         fontWeight: 800,

@@ -6,6 +6,8 @@
 import { handleAction, glovesBanner } from './gb2n2.js';
 import { handleBatch2 } from './batch2.js';
 import { handleSafety2, handleLineWebhook, verifyLineSignature, syncMenus } from './safety2.js';
+import { handleLeaveFd, lv2AutoAdjustCron } from './leavefd.js';
+import { handleCounter2 } from './counter2.js';
 // D1 binding：DB（database_name: yunxinge）
 
 const ALLOWED_ORIGINS = [
@@ -406,6 +408,10 @@ export default {
       if (req.method === 'POST') {
         const body = await req.json().catch(() => ({}));
         if (path === '/api/action') {
+          const cnr = await handleCounter2(env, body.action, body);
+          if (cnr !== null) return json(req, cnr);
+          const lfr = await handleLeaveFd(env, body.action, body);
+          if (lfr !== null) return json(req, lfr);
           const s2r = await handleSafety2(env, body.action, body);
           if (s2r !== null) return json(req, s2r);
           const b2 = await handleBatch2(env, body.action, body);
@@ -428,6 +434,7 @@ export default {
     // UTC 20:00 = 台北 04:00 Rich Menu 同步（s2_settings menuSyncEnabled=1 才跑，預設關）；
     // 其餘整點為每 3 小時 TG 上傳報告
     if (event.cron === '0 20 * * *') { ctx.waitUntil(syncMenus(env)); return; }
+    if (event.cron === '10 16 * * *') { ctx.waitUntil(lv2AutoAdjustCron(env)); return; }
     ctx.waitUntil((async () => { await sendTelegram(env, await dailyReport(env)); })());
   },
 };

@@ -41,7 +41,7 @@
   }, children));
   const L = {
     zh: {
-      title: '預排休假',
+      title: '預排休假 CF',
       early: '早班',
       late: '晚班',
       shift: '登記班別',

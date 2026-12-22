@@ -3201,7 +3201,7 @@
           align: 'center'
         }, {
           type: 'text',
-          text: '櫃台人員頁',
+          text: '櫃台人員頁 CF',
           weight: 'bold',
           size: 'xl',
           color: '#FFFFFF',
