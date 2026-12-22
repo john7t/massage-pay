@@ -1075,8 +1075,8 @@ async function gasEmailBackupFetch(code,email){
 // 與 GAS 雙寫：任一邊失敗不擋另一邊。backupUploadAllowed 安全網原樣保留。
 const D1_API_BASE = 'https://app.massage122-tw.workers.dev';
 const CF_GB2_N2 = true; // gloves2/notice2 切 CF 開關:false=打 GAS,true=打 Worker(D1 資料/secrets 就緒後改 true)
-const CF_BATCH2 = false; // 第2批 point2/blacklist2/sb2 切 CF 開關:false=打 GAS,true=打 Worker(D1 schema+匯入就緒後改 true,可切回)
-const CF_SAFETY2 = false; // 第3批 safety2(人員/審核/通報)+舊 sf* 相容層切 CF 開關:false=打 GAS,true=打 Worker(D1 schema+匯入+secrets 就緒後改 true,可切回 GAS;人員正本移 D1 後 leave2/fd2/counter2 仍讀 GAS 人員表,切換前注意分叉)
+const CF_BATCH2 = true; // 第2批 point2/blacklist2/sb2 切 CF 開關:false=打 GAS,true=打 Worker(D1 schema+匯入就緒後改 true,可切回)
+const CF_SAFETY2 = true; // 第3批 safety2(人員/審核/通報)+舊 sf* 相容層切 CF 開關:false=打 GAS,true=打 Worker(D1 schema+匯入+secrets 就緒後改 true,可切回 GAS;人員正本移 D1 後 leave2/fd2/counter2 仍讀 GAS 人員表,切換前注意分叉)
 async function cfAction(action, params, timeoutMs) {
   const toWorker = (/^(gb2|n2)/.test(action) && CF_GB2_N2) || (/^(b2|sb2|s2Pts)/.test(action) && CF_BATCH2) || ((/^s2(?!Pts)/.test(action) || /^sf[A-Z]/.test(action)) && CF_SAFETY2);
   if (!toWorker) return gasCallPost(action, params, timeoutMs);
