@@ -4675,7 +4675,7 @@ function ChHome({
     }
   }, "#", settings.code)), React.createElement("span", {
     className: "tt"
-  }, zh ? '支數記錄' : 'Ghi số ca')), React.createElement("div", {
+  }, zh ? '支數記錄 CF' : 'Ghi số ca CF')), React.createElement("div", {
     className: "ch-deck",
     ref: deckRef,
     onScroll: onScroll

@@ -275,7 +275,7 @@ input[type=number]{-moz-appearance:textfield}
 <script>/* 首頁 UI 主題:預設=卡片式(app-core.js);localStorage app-ui=classic 時載入舊版首頁(themes/classic/app-core.js)。在「設定 → 主題」切換 */
 (function(){var u='card';try{u=localStorage.getItem('app-ui')||'card'}catch(e){}if(u!=='classic')u='card';window.__appUi=u;
 if(u==='card'){try{document.documentElement.setAttribute('data-ui','card');var mt=document.querySelector('meta[name="theme-color"]');if(mt)mt.setAttribute('content','#f8c8dc');var st=document.createElement('style');st.textContent='html[data-ui="card"],html[data-ui="card"] body{background:#ffe9f1 !important;overscroll-behavior:none}';document.head.appendChild(st);}catch(e){}}
-document.write('<script src="'+(u==='classic'?'./themes/classic/classic-app-core_c.js?v=1.13-081':'./app-core_c.js?v=1.14-013')+'"><\/script>');})();</script>
+document.write('<script src="'+(u==='classic'?'./themes/classic/classic-app-core_c.js?v=1.13-081':'./app-core_c.js?v=1.14-014')+'"><\/script>');})();</script>
 <script>var {
   LS,
   getKeyConfig,
