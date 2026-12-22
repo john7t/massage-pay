@@ -6128,7 +6128,7 @@ html.cn-pink .cn-light input,html.cn-pink .cn-light select,html.cn-pink .cn-ligh
         }
       }, React.createElement("div", {
         className: "tb-bar"
-      }, React.createElement("div", null, React.createElement("h1", null, 主櫃 CF · ", D.store, " ", React.createElement("small", null, CN_VER)), kiosk && React.createElement("small", {
+      }, React.createElement("div", null, React.createElement("h1", null, "主櫃 CF · ", D.store, " ", React.createElement("small", null, CN_VER)), kiosk && React.createElement("small", {
         className: "tb-op"
       }, "操作人 ", who, " ", React.createElement("button", {
         onClick: onSwitch
@@ -6358,7 +6358,7 @@ html.cn-pink .cn-light input,html.cn-pink .cn-light select,html.cn-pink .cn-ligh
       className: "cn-wrap"
     }, React.createElement("div", {
       className: "cn-hd"
-    }, React.createElement("div", null, React.createElement("h1", null, 主櫃 CF · ", D.store, " ", React.createElement("small", {
+    }, React.createElement("div", null, React.createElement("h1", null, "主櫃 CF · ", D.store, " ", React.createElement("small", {
       style: {
         fontSize: 11,
         fontWeight: 500,
