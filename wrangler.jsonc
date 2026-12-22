@@ -1,0 +1,23 @@
+{
+  // 雲心閣 Worker（app.massage122-tw.workers.dev）
+  // 第一版 API only：不掛靜態資產。CF index 上線時再加 "assets" 並配合 .assetsignore。
+  "name": "app",
+  "main": "worker/index.js",
+  "compatibility_date": "2026-12-22",
+  "workers_dev": true,
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "yunxinge",
+      // TODO(Chuan)：填 D1 database_id（後台 Storage & databases → D1 → yunxinge 可見），
+      // 或在後台 Worker → Settings → Bindings 手動綁定 DB → yunxinge，二選一。
+      "database_id": "391c30d1-c0c0-4dda-8340-6a870c6f2317"
+    }
+  ],
+  "triggers": {
+    // 每日台北時間 09:00（UTC 01:00）TG 綁定情形通知
+    "crons": ["0 1 * * *"]
+  },
+  "observability": { "enabled": true }
+  // Secrets（後台填，不進 repo）：TG_BOT_TOKEN、TG_CHAT_ID、ADMIN_TOKEN
+}

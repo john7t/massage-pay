@@ -1,0 +1,400 @@
+// 雲心閣 Worker（第一版，API only）
+// 前置階段：主程式本機資料以編號上傳 D1、搬家窗口編號下載、首次綁定 LINE/信箱、
+// 每日 TG 通知、手套橫幅與資料檔 fetch-through。靜態資產（CF index）下一階段再掛。
+// Secrets（CF 後台填，不進 repo）：TG_BOT_TOKEN、TG_CHAT_ID、ADMIN_TOKEN
+// D1 binding：DB（database_name: yunxinge）
+
+const ALLOWED_ORIGINS = [
+  'https://john7t.github.io',
+  'https://app.massage122-tw.workers.dev',
+];
+const PAGES_BASE = 'https://john7t.github.io/massage-pay';
+const DATA_WHITELIST = new Set([
+  'staff.json', 'notices.json', 'cardstores.json', 'backup-index.json', 'actions.json',
+]);
+const VERSION_KEEP = 10;
+const DOWNLOAD_LIMIT_PER_CODE_HOUR = 10;
+const DOWNLOAD_LIMIT_PER_IP_HOUR = 30;
+const MAX_PAYLOAD_BYTES = 1_500_000; // D1 單列上限保守值，超過回 413（待量測實際備份大小）
+
+function corsHeaders(req) {
+  const origin = req.headers.get('Origin') || '';
+  const allow = ALLOWED_ORIGINS.includes(origin) || /\.workers\.dev$/.test(new URL(origin || 'https://x.invalid').hostname)
+    ? origin : ALLOWED_ORIGINS[0];
+  return {
+    'Access-Control-Allow-Origin': allow,
+    'Access-Control-Allow-Methods': 'GET,POST,OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type,Authorization',
+    'Vary': 'Origin',
+  };
+}
+function json(req, data, status = 200) {
+  return new Response(JSON.stringify(data), {
+    status, headers: { 'Content-Type': 'application/json; charset=utf-8', ...corsHeaders(req) },
+  });
+}
+async function sha256Hex(s) {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(s)));
+  return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+const normEmail = s => String(s || '').trim().toLowerCase();
+const emailHash = async s => sha256Hex('email:' + normEmail(s));
+const now = () => Date.now();
+
+async function getSetting(env, key, dflt) {
+  const row = await env.DB.prepare('SELECT value FROM settings WHERE key=?').bind(key).first();
+  return row ? row.value : dflt;
+}
+async function staffOk(env, code) {
+  const row = await env.DB.prepare('SELECT code FROM staff_codes WHERE code=? AND active=1').bind(code).first();
+  return !!row;
+}
+async function verifyLine(accessToken) {
+  if (!accessToken) return null;
+  const r = await fetch('https://api.line.me/v2/profile', {
+    headers: { Authorization: 'Bearer ' + accessToken },
+  });
+  if (!r.ok) return null;
+  const p = await r.json().catch(() => null);
+  return p && p.userId ? p.userId : null;
+}
+async function issueSyncToken(env, code, lineUserId, bindId) {
+  const raw = [...crypto.getRandomValues(new Uint8Array(32))].map(b => b.toString(16).padStart(2, '0')).join('');
+  await env.DB.prepare(
+    'INSERT INTO sync_tokens (token_hash,code,line_user_id,bind_id,created_at,last_used_at) VALUES (?,?,?,?,?,?)'
+  ).bind(await sha256Hex(raw), code, lineUserId || null, bindId || null, now(), now()).run();
+  return raw;
+}
+async function checkSyncToken(env, code, token) {
+  if (!token) return false;
+  const row = await env.DB.prepare('SELECT code FROM sync_tokens WHERE token_hash=?')
+    .bind(await sha256Hex(token)).first();
+  if (!row || row.code !== code) return false;
+  await env.DB.prepare('UPDATE sync_tokens SET last_used_at=? WHERE token_hash=?')
+    .bind(now(), await sha256Hex(token)).run();
+  return true;
+}
+
+// ---------- 備份上傳（無差別信任，編號為 key） ----------
+async function backupUpload(req, env, body) {
+  if ((await getSetting(env, 'backup_upload_open', '1')) !== '1')
+    return json(req, { ok: false, error: 'upload_closed' }, 403);
+  const code = String(body.code || '').trim();
+  const year = parseInt(body.year, 10);
+  if (!code || !year) return json(req, { ok: false, error: 'bad_params' }, 400);
+  if (!(await staffOk(env, code))) return json(req, { ok: false, error: 'unknown_code' }, 403);
+
+  let backup = body.backup;
+  if (typeof backup === 'string') { try { backup = JSON.parse(backup); } catch { backup = null; } }
+  if (!backup || backup._type !== 'personal-backup' || !backup.payload)
+    return json(req, { ok: false, error: 'bad_backup' }, 400);
+  if (String(backup._code || '') !== code || parseInt(backup._year, 10) !== year)
+    return json(req, { ok: false, error: 'backup_mismatch' }, 400);
+
+  const payload = JSON.stringify(backup);
+  const size = new TextEncoder().encode(payload).length;
+  if (size > MAX_PAYLOAD_BYTES) return json(req, { ok: false, error: 'too_large', size }, 413);
+  const slipCount = Math.max(0, parseInt(body.slipCount, 10) || 0);
+  const monthsCount = Math.max(0, parseInt(body.monthsCount, 10) || 0);
+  if (slipCount === 0 && monthsCount === 0)
+    return json(req, { ok: false, error: 'empty_backup' }, 400);
+
+  const existing = await env.DB.prepare(
+    'SELECT slip_count, months_count FROM personal_backups WHERE code=? AND year=?'
+  ).bind(code, year).first();
+  if (existing && !body.force) {
+    const slipRegress = existing.slip_count > 0 && slipCount < existing.slip_count * 0.5;
+    const monthRegress = existing.months_count > 0 && monthsCount < existing.months_count;
+    if (slipRegress || monthRegress)
+      return json(req, { ok: false, error: 'regression_rejected',
+        existing: { slipCount: existing.slip_count, monthsCount: existing.months_count } }, 409);
+  }
+
+  const t = now();
+  await env.DB.batch([
+    env.DB.prepare(`INSERT INTO personal_backups
+      (code,year,profile_json,payload,checksum,size,slip_count,months_count,bind_id,env,updated_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?)
+      ON CONFLICT(code,year) DO UPDATE SET profile_json=excluded.profile_json,
+        payload=excluded.payload, checksum=excluded.checksum, size=excluded.size,
+        slip_count=excluded.slip_count, months_count=excluded.months_count,
+        bind_id=excluded.bind_id, env=excluded.env, updated_at=excluded.updated_at`)
+      .bind(code, year, body.profile ? JSON.stringify(body.profile) : null, payload,
+        backup._checksum || null, size, slipCount, monthsCount,
+        body.bindId || null, body.env || null, t),
+    env.DB.prepare(`INSERT INTO personal_backup_versions
+      (code,year,payload,checksum,size,slip_count,months_count,bind_id,env,created_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?)`)
+      .bind(code, year, payload, backup._checksum || null, size, slipCount, monthsCount,
+        body.bindId || null, body.env || null, t),
+    env.DB.prepare(`DELETE FROM personal_backup_versions WHERE code=? AND year=? AND id NOT IN
+      (SELECT id FROM personal_backup_versions WHERE code=? AND year=? ORDER BY created_at DESC LIMIT ?)`)
+      .bind(code, year, code, year, VERSION_KEEP),
+  ]);
+  return json(req, { ok: true, size, slipCount, monthsCount, updatedAt: t });
+}
+
+// ---------- 備份下載（編號/信箱/LINE/token） ----------
+async function backupDownload(req, env, body) {
+  const code = String(body.code || '').trim();
+  const method = String(body.method || 'code');
+  const ipHash = await sha256Hex(req.headers.get('CF-Connecting-IP') || '');
+  const log = async success => {
+    try {
+      await env.DB.prepare('INSERT INTO download_log (code,method,ip_hash,success,created_at) VALUES (?,?,?,?,?)')
+        .bind(code || '?', method, ipHash, success ? 1 : 0, now()).run();
+    } catch { /* log 失敗不擋下載 */ }
+  };
+  if (!code) { await log(false); return json(req, { ok: false, error: 'bad_params' }, 400); }
+
+  const hourAgo = now() - 3600_000;
+  const cnt = await env.DB.prepare(
+    `SELECT (SELECT COUNT(*) FROM download_log WHERE code=? AND created_at>?) AS by_code,
+            (SELECT COUNT(*) FROM download_log WHERE ip_hash=? AND created_at>?) AS by_ip`
+  ).bind(code, hourAgo, ipHash, hourAgo).first();
+  if (cnt.by_code >= DOWNLOAD_LIMIT_PER_CODE_HOUR || cnt.by_ip >= DOWNLOAD_LIMIT_PER_IP_HOUR) {
+    await log(false); return json(req, { ok: false, error: 'rate_limited' }, 429);
+  }
+  if (!(await staffOk(env, code))) { await log(false); return json(req, { ok: false, error: 'unknown_code' }, 403); }
+
+  const year = parseInt(body.year, 10) || new Date().getFullYear();
+  const row = await env.DB.prepare('SELECT * FROM personal_backups WHERE code=? AND year=?')
+    .bind(code, year).first();
+  if (!row) { await log(false); return json(req, { ok: false, error: 'not_found' }, 404); }
+
+  const claimed = !!(row.bound_line_user_id || row.bound_email_hash);
+  let allowed = false;
+  if (method === 'code') {
+    allowed = !claimed && (await getSetting(env, 'code_download_open', '1')) === '1';
+  } else if (method === 'email') {
+    allowed = !!row.bound_email_hash && row.bound_email_hash === (await emailHash(body.email));
+  } else if (method === 'line') {
+    const uid = await verifyLine(body.accessToken);
+    if (uid && row.bound_line_user_id === uid) allowed = true;
+    else if (uid && !claimed) {
+      const known = await env.DB.prepare('SELECT code FROM known_line_users WHERE line_user_id=?')
+        .bind(uid).first();
+      allowed = !!known && known.code === code;
+    }
+  } else if (method === 'token') {
+    allowed = await checkSyncToken(env, code, body.syncToken);
+  }
+  if (!allowed) {
+    await log(false);
+    return json(req, { ok: false, error: claimed ? 'already_bound' : 'forbidden' }, 403);
+  }
+  await log(true);
+  return json(req, { ok: true, code, year, backup: JSON.parse(row.payload),
+    profile: row.profile_json ? JSON.parse(row.profile_json) : null, updatedAt: row.updated_at });
+}
+
+// ---------- 綁定 ----------
+async function bindLine(req, env, body) {
+  const code = String(body.code || '').trim();
+  const uid = await verifyLine(body.accessToken);
+  if (!code || !uid) return json(req, { ok: false, error: 'line_verify_failed' }, 401);
+  if (!(await staffOk(env, code))) return json(req, { ok: false, error: 'unknown_code' }, 403);
+
+  const known = await env.DB.prepare('SELECT code, verified FROM known_line_users WHERE line_user_id=?')
+    .bind(uid).first();
+  if (known && known.code && known.code !== code) {
+    await env.DB.prepare('UPDATE known_line_users SET conflict=1, last_seen_at=? WHERE line_user_id=?')
+      .bind(now(), uid).run();
+    return json(req, { ok: false, error: 'known_conflict' }, 409);
+  }
+  const other = await env.DB.prepare(
+    'SELECT code FROM personal_backups WHERE bound_line_user_id=? AND code<>? LIMIT 1'
+  ).bind(uid, code).first();
+  if (other) return json(req, { ok: false, error: 'line_bound_other_code' }, 409);
+  const mine = await env.DB.prepare(
+    'SELECT bound_line_user_id FROM personal_backups WHERE code=? AND bound_line_user_id IS NOT NULL LIMIT 1'
+  ).bind(code).first();
+  if (mine && mine.bound_line_user_id !== uid)
+    return json(req, { ok: false, error: 'code_bound_other_line' }, 409);
+  const hasBackup = await env.DB.prepare(
+    'SELECT code FROM personal_backups WHERE code=? LIMIT 1'
+  ).bind(code).first();
+  if (!hasBackup) return json(req, { ok: false, error: 'no_backup' }, 404);
+
+  const t = now();
+  await env.DB.batch([
+    env.DB.prepare(`UPDATE personal_backups SET bound_line_user_id=?, claimed_at=COALESCE(claimed_at,?)
+      WHERE code=?`).bind(uid, t, code),
+    env.DB.prepare(`INSERT INTO known_line_users
+      (line_user_id,code,source,verified,conflict,first_seen_at,last_seen_at) VALUES (?,?,?,?,0,?,?)
+      ON CONFLICT(line_user_id) DO UPDATE SET code=excluded.code, verified=1, conflict=0,
+        last_seen_at=excluded.last_seen_at`)
+      .bind(uid, code, 'bind-line', known && known.code === code ? 1 : 0, t, t),
+  ]);
+  const syncToken = await issueSyncToken(env, code, uid, body.bindId);
+  return json(req, { ok: true, syncToken });
+}
+
+async function bindEmail(req, env, body) {
+  const code = String(body.code || '').trim();
+  const email = normEmail(body.email);
+  if (!code || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email))
+    return json(req, { ok: false, error: 'bad_email' }, 400);
+  if (!(await staffOk(env, code))) return json(req, { ok: false, error: 'unknown_code' }, 403);
+  const hash = await emailHash(email);
+  const other = await env.DB.prepare(
+    'SELECT code FROM personal_backups WHERE bound_email_hash=? AND code<>? LIMIT 1'
+  ).bind(hash, code).first();
+  if (other) return json(req, { ok: false, error: 'email_bound_other_code' }, 409);
+  const mine = await env.DB.prepare(
+    'SELECT bound_email_hash FROM personal_backups WHERE code=? AND bound_email_hash IS NOT NULL LIMIT 1'
+  ).bind(code).first();
+  if (mine && mine.bound_email_hash !== hash)
+    return json(req, { ok: false, error: 'code_bound_other_email' }, 409);
+  const hasBackup = await env.DB.prepare(
+    'SELECT code FROM personal_backups WHERE code=? LIMIT 1'
+  ).bind(code).first();
+  if (!hasBackup) return json(req, { ok: false, error: 'no_backup' }, 404);
+  const t = now();
+  await env.DB.prepare(`UPDATE personal_backups SET bound_email_hash=?, claimed_at=COALESCE(claimed_at,?)
+    WHERE code=?`).bind(hash, t, code).run();
+  const syncToken = await issueSyncToken(env, code, null, body.bindId);
+  return json(req, { ok: true, syncToken });
+}
+
+// index 開手套頁帶編號：只累積對照，不當正式綁定
+async function knownLineHint(req, env, body) {
+  const code = String(body.code || '').trim();
+  const uid = await verifyLine(body.accessToken);
+  if (!code || !uid) return json(req, { ok: false, error: 'line_verify_failed' }, 401);
+  if (!(await staffOk(env, code))) return json(req, { ok: false, error: 'unknown_code' }, 403);
+  const known = await env.DB.prepare('SELECT code FROM known_line_users WHERE line_user_id=?')
+    .bind(uid).first();
+  const t = now();
+  if (known && known.code && known.code !== code) {
+    await env.DB.prepare('UPDATE known_line_users SET conflict=1, last_seen_at=? WHERE line_user_id=?')
+      .bind(t, uid).run();
+    return json(req, { ok: true, conflict: true });
+  }
+  await env.DB.prepare(`INSERT INTO known_line_users
+    (line_user_id,code,source,verified,conflict,first_seen_at,last_seen_at) VALUES (?,?,?,0,0,?,?)
+    ON CONFLICT(line_user_id) DO UPDATE SET code=COALESCE(known_line_users.code, excluded.code),
+      last_seen_at=excluded.last_seen_at`)
+    .bind(uid, code, String(body.source || 'index-gloves'), t, t).run();
+  return json(req, { ok: true, conflict: false });
+}
+
+// ---------- 管理（主管重置綁定 / staff_codes 維護） ----------
+function adminOk(req, env) {
+  return !!env.ADMIN_TOKEN && req.headers.get('Authorization') === 'Bearer ' + env.ADMIN_TOKEN;
+}
+async function adminResetBinding(req, env, body) {
+  if (!adminOk(req, env)) return json(req, { ok: false, error: 'unauthorized' }, 401);
+  const code = String(body.code || '').trim();
+  if (!code) return json(req, { ok: false, error: 'bad_params' }, 400);
+  await env.DB.batch([
+    env.DB.prepare('UPDATE personal_backups SET bound_line_user_id=NULL, bound_email_hash=NULL, claimed_at=NULL WHERE code=?').bind(code),
+    env.DB.prepare('DELETE FROM sync_tokens WHERE code=?').bind(code),
+  ]);
+  return json(req, { ok: true });
+}
+async function adminStaffCodes(req, env, body) {
+  if (!adminOk(req, env)) return json(req, { ok: false, error: 'unauthorized' }, 401);
+  const list = Array.isArray(body.codes) ? body.codes : [];
+  const t = now();
+  const stmts = list.filter(x => x && x.code).map(x =>
+    env.DB.prepare(`INSERT INTO staff_codes (code,store,active,updated_at) VALUES (?,?,1,?)
+      ON CONFLICT(code) DO UPDATE SET store=excluded.store, active=1, updated_at=excluded.updated_at`)
+      .bind(String(x.code), x.store || null, t));
+  if (stmts.length) await env.DB.batch(stmts);
+  return json(req, { ok: true, count: stmts.length });
+}
+
+// ---------- fetch-through（手套橫幅 / 資料檔） ----------
+async function fetchThrough(req, env, ctx, path, ttl) {
+  const cache = caches.default;
+  const cacheKey = new Request(new URL(req.url).origin + '/__ft/' + path);
+  const hit = await cache.match(cacheKey);
+  if (hit) return new Response(hit.body, { headers: { ...Object.fromEntries(hit.headers), ...corsHeaders(req) } });
+  const upstream = await fetch(PAGES_BASE + '/' + path, { cf: { cacheTtl: ttl } });
+  if (!upstream.ok) return json(req, { ok: false, error: 'upstream_' + upstream.status }, 502);
+  const body = await upstream.text();
+  const resp = new Response(body, {
+    headers: { 'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'public, max-age=' + ttl, ...corsHeaders(req) },
+  });
+  ctx.waitUntil(cache.put(cacheKey, resp.clone()));
+  return resp;
+}
+
+// ---------- 每日 TG 通知 ----------
+async function dailyReport(env) {
+  const dayAgo = now() - 86400_000;
+  const q = async sql => (await env.DB.prepare(sql).first()) || {};
+  const uploaded = await q('SELECT COUNT(DISTINCT code) AS n FROM personal_backups');
+  const boundLine = await q('SELECT COUNT(DISTINCT code) AS n FROM personal_backups WHERE bound_line_user_id IS NOT NULL');
+  const boundEmail = await q('SELECT COUNT(DISTINCT code) AS n FROM personal_backups WHERE bound_email_hash IS NOT NULL');
+  const conflicts = await q('SELECT COUNT(*) AS n FROM known_line_users WHERE conflict=1');
+  const dl = await env.DB.prepare(
+    'SELECT COUNT(*) AS n FROM download_log WHERE created_at>? AND method=? AND success=1'
+  ).bind(dayAgo, 'code').first();
+  const unbound = await env.DB.prepare(
+    `SELECT s.code FROM staff_codes s WHERE s.active=1
+     AND EXISTS (SELECT 1 FROM personal_backups b WHERE b.code=s.code)
+     AND NOT EXISTS
+     (SELECT 1 FROM personal_backups b WHERE b.code=s.code
+        AND (b.bound_line_user_id IS NOT NULL OR b.bound_email_hash IS NOT NULL))
+     ORDER BY s.code LIMIT 100`
+  ).all();
+  const notUploaded = await env.DB.prepare(
+    `SELECT s.code FROM staff_codes s WHERE s.active=1 AND NOT EXISTS
+     (SELECT 1 FROM personal_backups b WHERE b.code=s.code) ORDER BY s.code LIMIT 100`
+  ).all();
+  const list = rows => rows.results.map(r => r.code).join('、') || '無';
+  return [
+    '【雲心閣搬家每日報告】',
+    `已上傳備份：${uploaded.n} 人`,
+    `已綁 LINE：${boundLine.n} 人／已綁信箱：${boundEmail.n} 人`,
+    `昨日編號下載成功：${dl.n} 次`,
+    `LINE 對照衝突：${conflicts.n} 筆`,
+    `尚未上傳編號：${list(notUploaded)}`,
+    `已上傳未綁定編號：${list(unbound)}`,
+  ].join('\n');
+}
+async function sendTelegram(env, text) {
+  if (!env.TG_BOT_TOKEN || !env.TG_CHAT_ID) return false;
+  const r = await fetch(`https://api.telegram.org/bot${env.TG_BOT_TOKEN}/sendMessage`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ chat_id: env.TG_CHAT_ID, text }),
+  });
+  return r.ok;
+}
+
+export default {
+  async fetch(req, env, ctx) {
+    const url = new URL(req.url);
+    const path = url.pathname;
+    if (req.method === 'OPTIONS') return new Response(null, { headers: corsHeaders(req) });
+    try {
+      if (path === '/api/health') return json(req, { ok: true, service: 'yunxinge-app', ts: now() });
+      if (path === '/api/gloves/banner' && req.method === 'GET')
+        return fetchThrough(req, env, ctx, 'data/gloves.json', 60);
+      const dataMatch = path.match(/^\/api\/data\/([a-z0-9._-]+)$/i);
+      if (dataMatch && req.method === 'GET') {
+        if (!DATA_WHITELIST.has(dataMatch[1])) return json(req, { ok: false, error: 'not_whitelisted' }, 404);
+        return fetchThrough(req, env, ctx, dataMatch[1], 300);
+      }
+      if (req.method === 'POST') {
+        const body = await req.json().catch(() => ({}));
+        if (path === '/api/backup/upload') return backupUpload(req, env, body);
+        if (path === '/api/backup/download') return backupDownload(req, env, body);
+        if (path === '/api/bind/line') return bindLine(req, env, body);
+        if (path === '/api/bind/email') return bindEmail(req, env, body);
+        if (path === '/api/known/line-hint') return knownLineHint(req, env, body);
+        if (path === '/api/admin/reset-binding') return adminResetBinding(req, env, body);
+        if (path === '/api/admin/staff-codes') return adminStaffCodes(req, env, body);
+      }
+      return json(req, { ok: false, error: 'not_found' }, 404);
+    } catch (e) {
+      return json(req, { ok: false, error: 'internal', detail: String(e && e.message || e) }, 500);
+    }
+  },
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil((async () => { await sendTelegram(env, await dailyReport(env)); })());
+  },
+};

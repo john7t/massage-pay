@@ -1,0 +1,18 @@
+# .assetsignore 草案（CF index 掛靜態資產時啟用，資產目錄為 repo 根目錄時）
+# 原則：只公開前端需要的檔案；cfg 與資料 json 不進資產，改走 Worker API 白名單。
+# 注意：.assetsignore 是排除清單不是白名單，啟用前須逐項驗證下列路徑回 404。
+*.cfg
+staff.json
+notices.json
+actions.json
+backup-index.json
+cardstores.json
+preapprove.json
+stats.json
+data/
+worker/
+test/
+debug.html
+ls-check.html
+wg-test.js
+wg-test_c.js
