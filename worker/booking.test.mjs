@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { handleBooking, handleBookingLineEvent, handleTgUpdate,
-  normPairCode, effectiveStatus, verifyTgInitData } from './booking.js';
+  normPairCode, effectiveStatus, verifyTgInitData, parseLineCodeText } from './booking.js';
 
 let pass = 0, fail = 0;
 const ok = (name, cond, extra = '') => {
@@ -95,8 +95,10 @@ ok('讀取時逾時回灰', r.data.status.busy === false);
 console.log('== 綁定碼（LINE）產生/驗證/重用擋/過期 ==');
 r = await call('/api/booking/bind/line-code', { accessToken: 'tok-teacher' });
 const bindCode = r.data.bindCode;
-ok('產生 6 位綁定碼', /^\d{6}$/.test(bindCode));
-ok('LINE 貼碼驗證成功', await handleBookingLineEvent(env, lineEv('Uteacher122', bindCode)) === true
+ok('產生 6 位綁定碼含前綴貼上文字', /^\d{6}$/.test(bindCode)
+  && r.data.codeKind === 'bind' && r.data.codeLabel === '綁定碼'
+  && r.data.pasteText === '綁定碼 ' + bindCode, JSON.stringify(r.data));
+ok('LINE 貼「綁定碼 XXXXXX」驗證成功', await handleBookingLineEvent(env, lineEv('Uteacher122', r.data.pasteText)) === true
   && !!db.prepare('SELECT * FROM teacher_line WHERE teacher_code=?').get('122'));
 ok('成功回覆含 TG 邀請', JSON.stringify(sent.line.at(-1)).includes('t.me/yunxinge_bot?start=bind_122_'));
 ok('重用被擋', await handleBookingLineEvent(env, lineEv('Uteacher122', bindCode)) === true
@@ -147,10 +149,15 @@ console.log('== 設備綁定狀態 / 認領 ==');
 r = await call('/api/booking/bind/status', { code: '122' });
 ok('無 token 顯示未綁定設備', r.data.ok && r.data.lineBound === true
   && r.data.deviceBound === false && r.data.deviceLabel === '未綁定設備', JSON.stringify(r.data));
+ok('從未綁設備 everDeviceBound=false（LINE 來自 s2 登記不算）',
+  r.data.everDeviceBound === false, JSON.stringify(r.data));
+r = await call('/api/booking/bind/status', { code: '124' });
+ok('未綁 LINE 也 everDeviceBound=false', r.data.everDeviceBound === false);
 r = await call('/api/booking/bind/status', { code: '122', syncToken: 'bogus-token' });
 ok('token 無效顯示未綁定設備', r.data.deviceBound === false);
 r = await call('/api/booking/bind/line-code', { code: '122' });
-ok('已綁 LINE 未綁設備可產生認領碼', r.data.ok && r.data.reclaim === true && !!r.data.claimToken,
+ok('已綁 LINE 從未綁設備產生綁定碼 6 碼', r.data.ok && r.data.codeKind === 'bind'
+  && /^\d{6}$/.test(r.data.bindCode) && r.data.reclaim === false && !!r.data.claimToken,
   JSON.stringify(r.data));
 const claimCode = r.data.bindCode, claimTok = r.data.claimToken;
 ok('不同 userId 貼碼被擋不覆寫',
@@ -169,7 +176,11 @@ const devTok = r.data.syncToken;
 r = await call('/api/booking/bind/status', { code: '122', claimToken: claimTok2 });
 ok('claimToken 一次性（重領不發）', !r.data.syncToken && r.data.deviceBound === false);
 r = await call('/api/booking/bind/status', { code: '122', syncToken: devTok });
-ok('token 有效顯示已綁定設備', r.data.deviceBound === true && r.data.deviceLabel === '已綁定設備');
+ok('token 有效顯示已綁定設備', r.data.deviceBound === true && r.data.deviceLabel === '已綁定設備'
+  && r.data.everDeviceBound === true);
+r = await call('/api/booking/bind/status', { code: '122' });
+ok('曾綁設備後無 token everDeviceBound=true（才顯示五點說明）',
+  r.data.deviceBound === false && r.data.everDeviceBound === true);
 r = await call('/api/booking/bind/status', { code: '124', syncToken: devTok });
 ok('token 不符編號顯示未綁定設備', r.data.code === '124' && r.data.deviceBound === false);
 r = await call('/api/booking/pair-code', { code: '124', regenerate: true });
@@ -248,6 +259,32 @@ ok('未填不切', sent.menu.length === 0);
 env.RM_GUEST = 'richmenu-guest-test';
 r = await call('/api/booking/guest/pair', { accessToken: 'tok-guest2', pairCode: pair });
 ok('有填配對後切選單', r.data.ok && sent.menu.some(u => u.includes('Uguest2') && u.includes('richmenu-guest-test')));
+
+console.log('== 確認碼 5 碼/前綴解析/舊碼相容/錯前綴 ==');
+ok('parseLineCodeText 前綴與純數字',
+  parseLineCodeText('確認碼 67996').kind === 'confirm' && parseLineCodeText('確認碼 67996').digits === '67996'
+  && parseLineCodeText('綁定碼 678543').kind === 'bind' && parseLineCodeText('678543').kind === null
+  && parseLineCodeText('確認碼６７９９６').digits === '67996');
+r = await call('/api/booking/bind/line-code', { code: '122' });
+ok('已綁其他設備產生確認碼 5 碼含前綴', r.data.ok && r.data.codeKind === 'confirm'
+  && /^\d{5}$/.test(r.data.bindCode) && r.data.codeLabel === '確認碼'
+  && r.data.pasteText === '確認碼 ' + r.data.bindCode && r.data.reclaim === true,
+  JSON.stringify(r.data));
+const confirmCode = r.data.bindCode;
+ok('打錯前綴給人話提示且不消耗',
+  await handleBookingLineEvent(env, lineEv('Uteacher122', '綁定碼 ' + confirmCode)) === true
+  && JSON.stringify(sent.line.at(-1)).includes('這組是確認碼')
+  && !db.prepare('SELECT used_at FROM bind_codes WHERE value=?').get(confirmCode).used_at);
+ok('貼「確認碼 XXXXX」本人確認成功',
+  await handleBookingLineEvent(env, lineEv('Uteacher122', '確認碼 ' + confirmCode)) === true
+  && JSON.stringify(sent.line.at(-1)).includes('確認碼正確'));
+ok('帶前綴查無回提示（不走 safety2）',
+  await handleBookingLineEvent(env, lineEv('Uteacher122', '確認碼 00000')) === true
+  && JSON.stringify(sent.line.at(-1)).includes('查無這組確認碼'));
+db.prepare(`INSERT INTO bind_codes (value,alt_value,teacher_code,purpose,expires_at,used_at,created_at)
+  VALUES ('654321',NULL,'124','line',?,NULL,?)`).run(Date.now() + 600000, Date.now());
+ok('舊純數字 6 碼相容', await handleBookingLineEvent(env, lineEv('Uteacher124', '654321')) === true
+  && db.prepare('SELECT line_uid FROM teacher_line WHERE teacher_code=?').get('124').line_uid === 'Uteacher124');
 
 console.log(`\n結果：${pass} 通過 / ${fail} 失敗`);
 process.exit(fail ? 1 : 0);

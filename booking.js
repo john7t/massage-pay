@@ -1,6 +1,9 @@
-/* booking.js v1.0-015 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
+/* booking.js v1.0-016 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
    功能：頂部 #編號 旁「做事中（紅）/沒做事（灰）」切換、自約按鈕小紅點、
-         預約設定入口（綁自己步驟1/2/3、給客人綁定、官方帳號 QR、TG 邀請、客人配對碼）。
+         預約設定入口（綁自己全白卡片開始綁定、步驟導航 1綁定此設備 2貼上送出 3綁TG、
+         完成後收合並顯示給客人綁定、官方帳號 QR、TG 邀請、客人配對碼）。
+   碼格式：綁定碼 6 碼（首次綁定）/確認碼 5 碼（已綁其他設備本人確認），
+         複製含前綴完整文字（例：確認碼 67996）；客人配對碼 8 位 4+4 不變。
    後端介面（worker/booking.js 實際路徑，POST JSON；身分帶 code + LINE accessToken
    （若有）+ syncToken（localStorage d1-sync-token，若有））：
      /api/booking/teacher/status     {code} -> {ok,code,store,status:{busy,sinceText},unhandledCount}
@@ -33,7 +36,11 @@
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function accessToken() { try { return (window.liff && liff.getAccessToken && liff.getAccessToken()) || ''; } catch (e) { return ''; } }
 
+  var mockKind = (location.search.match(/[?&]state=(\w+)/) || [])[1] || '';
   var mockState = { busy: true, since: '14:20', pending: 2, lineBound: true, tgBound: false, pairedGuests: 18, deviceBound: false, everDeviceBound: /[?&]ever=1/.test(location.search) };
+  if (mockKind === 'start') { mockState.lineBound = false; }
+  if (mockKind === 'existing') { mockState.everDeviceBound = true; }
+  if (mockKind === 'done') { mockState.deviceBound = true; mockState.tgBound = true; mockState.everDeviceBound = true; }
   function api(path, body) {
     body = body || {}; body.code = body.code || code();
     var tk = accessToken(); if (tk) body.accessToken = tk;
@@ -48,7 +55,14 @@
     var st = { busy: mockState.busy, since: mockState.busy ? Date.now() - 3600000 : null, sinceText: mockState.busy ? mockState.since : null };
     if (path === '/api/booking/teacher/status') return { ok: true, code: code() || '122', store: '龍山寺店', status: st, unhandledCount: mockState.pending };
     if (path === '/api/booking/teacher/status/set') { mockState.busy = !!body.busy; st.busy = mockState.busy; st.sinceText = mockState.busy ? '14:20' : null; return { ok: true, code: code() || '122', status: st }; }
-    if (path === '/api/booking/bind/line-code') return { ok: true, code: code() || '122', bindCode: '483920', claimToken: 'mock-claim', reclaim: true, expiresAt: Date.now() + 582000, ttlSec: 600 };
+    if (path === '/api/booking/bind/line-code') {
+      var confirm = mockState.everDeviceBound && !mockState.deviceBound;
+      var bc = confirm ? '67996' : '678543';
+      return { ok: true, code: code() || '122', bindCode: bc, claimToken: 'mock-claim',
+        codeKind: confirm ? 'confirm' : 'bind', codeLabel: confirm ? '確認碼' : '綁定碼',
+        pasteText: (confirm ? '確認碼 ' : '綁定碼 ') + bc,
+        reclaim: confirm, expiresAt: Date.now() + 582000, ttlSec: 600 };
+    }
     if (path === '/api/booking/bind/status') return { ok: true, code: code() || '122', lineBound: mockState.lineBound, tgBound: mockState.tgBound, deviceBound: mockState.deviceBound, everDeviceBound: mockState.everDeviceBound, deviceLabel: mockState.deviceBound ? '已綁定設備' : '未綁定設備', guestCount: mockState.pairedGuests, pairCode: '01224839', status: st, unhandledCount: mockState.pending };
     if (path === '/api/booking/bind/tg-invite') return { ok: true, code: code() || '122', param: 'bind_122_7K2P9xQwEr', manualCode: 'TG-7K2P9X', url: 'https://t.me/messaget_tw_bot?start=bind_122_7K2P9xQwEr', expiresAt: Date.now() + 582000, ttlSec: 600 };
     if (path === '/api/booking/pair-code') return { ok: true, code: code() || '122', pairCode: '01224839', formatted: '0122 4839' };
@@ -91,7 +105,21 @@
     '#bkOverlay .tag{display:inline-block;background:' + TH.soft + ';color:' + TH.accent + ';font-size:12px;font-weight:700;border-radius:99px;padding:3px 10px}',
     '#bkOverlay .linkbox{background:' + TH.soft + ';border:1.5px dashed ' + TH.line + ';border-radius:14px;padding:12px;font-size:13.5px;word-break:break-all;color:' + TH.accent + ';font-weight:600;margin-top:10px}',
     '#bkOverlay .note{background:#fff8e1;border:1px solid #ffe082;color:#6b5410;border-radius:14px;padding:11px 13px;font-size:13px;line-height:1.5;margin:12px auto 0;max-width:460px}',
-    '#bkOverlay .err{color:#c81e2b;font-size:13px;text-align:center;margin-top:10px;min-height:16px}'
+    '#bkOverlay .err{color:#c81e2b;font-size:13px;text-align:center;margin-top:10px;min-height:16px}',
+    '#bkOverlay .card.white{background:#fff}',
+    '#bkOverlay .nav{display:flex;align-items:flex-start;margin:14px 2px 4px}',
+    '#bkOverlay .nav .n{flex:1;text-align:center;position:relative}',
+    '#bkOverlay .nav .n:before{content:"";position:absolute;top:13px;left:-50%;width:100%;height:3px;background:#c7d8e6;z-index:0}',
+    '#bkOverlay .nav .n:first-child:before{display:none}',
+    '#bkOverlay .nav .n.done:before{background:#06c755}#bkOverlay .nav .n.cur:before{background:' + TH.accent + '}',
+    '#bkOverlay .nav .dot{position:relative;z-index:1;width:26px;height:26px;margin:0 auto;border-radius:50%;background:#c7d8e6;color:#5b7d94;font-weight:800;font-size:14px;display:flex;align-items:center;justify-content:center}',
+    '#bkOverlay .nav .n.cur .dot{background:' + TH.accent + ';color:#fff;box-shadow:0 0 0 5px ' + TH.soft + '}',
+    '#bkOverlay .nav .n.done .dot{background:#06c755;color:#fff}',
+    '#bkOverlay .nav .lab{font-size:12px;color:' + TH.sub + ';margin-top:5px;font-weight:600}',
+    '#bkOverlay .nav .n.cur .lab{color:' + TH.accent + ';font-weight:800}#bkOverlay .nav .n.done .lab{color:#06a34a}',
+    '#bkOverlay .collapse{display:flex;justify-content:space-between;align-items:center;cursor:pointer;background:none;border:0;width:100%;padding:0;color:' + TH.text + ';font:inherit;text-align:left}',
+    '#bkOverlay .collapse .ok{color:#06a34a;font-weight:800;font-size:14px}',
+    '#bkOverlay .collapse .chev{color:' + TH.sub + ';font-size:18px;margin-left:8px}'
   ].join('');
   document.head.appendChild(style);
 
@@ -151,6 +179,7 @@
 
   /* ── 預約設定 overlay（p10 入口 / p11 步驟1-2 / p12 步驟3 / p13 給客人綁定）── */
   var overlay = null, pollTimer = null, countTimer = null, bind = {}, pair = {}, claimToken = '';
+  var selfStarted = false, selfExpanded = false, pendingCode = null, codeGenerating = false;
   function fmtPair(c) { c = String(c || '').replace(/\s/g, ''); return c.length === 8 ? c.slice(0, 4) + ' ' + c.slice(4) : c; }
   function copyText(t, btn) {
     function done() { if (btn) { var o = btn.textContent; btn.textContent = '已複製 ✓'; setTimeout(function () { btn.textContent = o; }, 1500); } }
@@ -164,14 +193,15 @@
   }
   function openSettings() {
     if (overlay) return;
+    selfStarted = false; selfExpanded = false; pendingCode = null; codeGenerating = false;
     overlay = document.createElement('div'); overlay.id = 'bkOverlay';
     overlay.innerHTML =
       '<div class="top"><div class="brand">雲心閣 <span>養生會館</span></div>' +
       '<div style="display:flex;align-items:center;gap:10px"><b style="color:' + TH.accent + '">#' + esc(code() || '—') + '</b>' +
       '<button class="x" id="bkClose" aria-label="關閉">✕</button></div></div>' +
       '<div class="card"><h1>老點預約設定（測試版）</h1><div class="sub">客人透過 LINE 官方帳號預約，<b>不用加老師私人 LINE</b>。</div></div>' +
-      '<div class="card"><span class="tag">綁定自己</span><div id="bkSelf"></div></div>' +
-      '<div class="card"><span class="tag">給客人綁定</span><div id="bkPair"></div></div>' +
+      '<div class="card white" id="bkSelfCard"><div id="bkSelf"></div></div>' +
+      '<div class="card" id="bkPairCard" style="display:none"><span class="tag">給客人綁定</span><div id="bkPair"></div></div>' +
       '<div class="err" id="bkErr"></div>';
     document.body.appendChild(overlay);
     document.getElementById('bkClose').addEventListener('click', closeSettings);
@@ -199,8 +229,25 @@
       bind.tgInviteUrl = j.url || ''; bind.tgManualCode = j.manualCode || ''; bind.tgInviteExpiresAt = j.expiresAt || 0;
     }).catch(function () { bind.tgManualCode = ''; }).then(function () { tgInviteFetching = false; renderSelf(true); });
   }
+  function selfDone() { return !!(bind.deviceBound && bind.tgBound); }
+  function selfHasProgress() {
+    return !!(bind.lineBound || bind.deviceBound || bind.tgBound || bind.everDeviceBound);
+  }
+  function navHtml() {
+    // 步驟導航：1 綁定此設備 2 貼上送出 3 綁 TG；完成打勾、目前高亮、未到灰色
+    var done = selfDone();
+    var cur = done ? 4 : bind.deviceBound ? 3 : pendingCode ? 2 : 1;
+    var labs = ['綁定此設備', '貼上送出', '綁 TG'];
+    var h = '<div class="nav">';
+    for (var i = 1; i <= 3; i++) {
+      var cls = i < cur ? 'done' : i === cur ? 'cur' : '';
+      h += '<div class="n ' + cls + '"><div class="dot">' + (i < cur ? '✓' : i) +
+        '</div><div class="lab">' + labs[i - 1] + '</div></div>';
+    }
+    return h + '</div>';
+  }
   function step1Html() {
-    // 步驟 1＝綁定此設備（產生綁定碼貼官方帳號完成綁定）；完成才打勾
+    // 步驟 1＝綁定此設備（產生綁定碼/確認碼貼官方帳號）；完成才打勾
     if (bind.deviceBound) return '<div class="step"><div class="num done">✓</div><div><b>綁定此設備</b><span>已綁定設備' +
       (bind.lineName ? '・' + esc(bind.lineName) : '') + '，客人配對碼已可使用</span></div></div>';
     return '<div class="step"><div class="num">1</div><div><b>綁定此設備</b><span>' +
@@ -218,25 +265,86 @@
   function step2DoneHtml() {
     return '<div class="step"><div class="num done">✓</div><div><b>到官方帳號貼上送出</b><span>已驗證完成</span></div></div>';
   }
+  function codeBoxHtml() {
+    if (codeGenerating) return '<div class="sub" style="text-align:center;margin-top:12px">產生中…</div>';
+    if (!pendingCode) return '';
+    var p = pendingCode;
+    return '<div class="lbl" style="margin-top:14px">' + esc(p.label) + '</div>' +
+      '<div class="code">' + esc(p.value) + '</div>' +
+      '<div class="sub" style="text-align:center">貼上文字：<b>' + esc(p.pasteText) + '</b></div>' +
+      '<div class="count" id="bkCount"></div>' +
+      '<button class="btn ghost" id="bkCopyBind">複製' + esc(p.label) + '</button>' +
+      '<div class="step"><div class="num">2</div><div><b>到官方帳號貼上送出</b><span>' +
+      (p.kind === 'confirm' ? '驗證正確即完成本人確認與設備認領' : '驗證正確即完成綁定，自動跳步驟 3') +
+      '</span></div></div>' +
+      '<a class="btn green" target="_blank" rel="noopener" href="' + esc(OA_FALLBACK) + '">開啟 LINE 官方帳號</a>';
+  }
+  function startCountTimer() {
+    if (countTimer) clearInterval(countTimer);
+    if (!pendingCode) return;
+    var exp = pendingCode.expiresAt, label = pendingCode.label;
+    function tick() {
+      var el = document.getElementById('bkCount'); if (!el) { clearInterval(countTimer); return; }
+      var s = Math.max(0, Math.round((exp - Date.now()) / 1000));
+      el.textContent = s > 0 ? '有效時間 ' + String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0') + ' · 一次性' : label + '已過期，請重新產生';
+      if (s <= 0) clearInterval(countTimer);
+    }
+    tick(); countTimer = setInterval(tick, 1000);
+  }
   function renderSelf(force) {
     var el = document.getElementById('bkSelf'); if (!el) return;
-    if (bind.lineBound) el.dataset.busy = '';
-    if (el.dataset.busy === '1') return;
-    var sig = [bind.lineBound ? 1 : 0, bind.tgBound ? 1 : 0, bind.deviceBound ? 1 : 0, bind.everDeviceBound ? 1 : 0, bind.tgInviteUrl || '', bind.tgManualCode || ''].join('|');
+    if (bind.deviceBound) pendingCode = null;
+    var done = selfDone();
+    var pairCard = document.getElementById('bkPairCard');
+    if (pairCard) pairCard.style.display = done ? '' : 'none';
+    var started = selfStarted || selfHasProgress() || done;
+    var sig = [bind.lineBound ? 1 : 0, bind.tgBound ? 1 : 0, bind.deviceBound ? 1 : 0,
+      bind.everDeviceBound ? 1 : 0, started ? 1 : 0, selfExpanded ? 1 : 0,
+      pendingCode ? pendingCode.pasteText : '', codeGenerating ? 1 : 0,
+      bind.tgInviteUrl || '', bind.tgManualCode || ''].join('|');
     if (!force && el.dataset.sig === sig) return;
     el.dataset.sig = sig;
-    if (!bind.lineBound) {
-      el.innerHTML = step1Html() +
-        '<button class="btn" id="bkStartBind">開始綁定自己</button><div id="bkStep1"></div>' + step3WaitHtml();
-      document.getElementById('bkStartBind').addEventListener('click', startStep1);
+    if (!started) {
+      // 一開始全白卡片，只有開始綁定按鈕
+      el.innerHTML = '<span class="tag">綁定自己</span>' +
+        '<button class="btn" id="bkStartBind">開始綁定</button>';
+      document.getElementById('bkStartBind').addEventListener('click', function () {
+        selfStarted = true; renderSelf(true);
+      });
+      return;
+    }
+    if (done && !selfExpanded) {
+      // 完成後預設收合，點開展開
+      el.innerHTML = '<button class="collapse" id="bkSelfToggle"><span class="tag">綁定自己</span>' +
+        '<span><span class="ok">✓ 已完成</span><span class="chev">▾</span></span></button>';
+      document.getElementById('bkSelfToggle').addEventListener('click', function () {
+        selfExpanded = true; renderSelf(true);
+      });
+      return;
+    }
+    var head = '<span class="tag">綁定自己</span>' + navHtml();
+    if (done) {
+      el.innerHTML = head + step1Html() + step2DoneHtml() +
+        '<div class="step"><div class="num done">✓</div><div><b>TG 綁定完成</b><span>客人送預約會通知你的 TG</span></div></div>' +
+        '<a class="btn ghost" href="./booking2.html?teacher=1&amp;code=' + encodeURIComponent(code()) + '">開啟我的預約頁</a>' +
+        '<button class="btn ghost" id="bkSelfCollapse">收合</button>';
+      document.getElementById('bkSelfCollapse').addEventListener('click', function () {
+        selfExpanded = false; renderSelf(true);
+      });
     } else if (!bind.deviceBound) {
-      // 設備未認領＝步驟 1、2 未完成：不打勾，步驟 3 也不顯示完成/開啟
-      el.innerHTML = step1Html() +
-        '<button class="btn" id="bkClaimDevice">' + (bind.everDeviceBound ? '產生確認碼' : '認領此設備') + '</button><div id="bkStep1"></div>' + step3WaitHtml();
-      document.getElementById('bkClaimDevice').addEventListener('click', startStep1);
-    } else if (!bind.tgBound) {
+      var confirm = !!bind.everDeviceBound;
+      el.innerHTML = head + step1Html() +
+        (pendingCode || codeGenerating ? '' :
+          '<button class="btn" id="bkClaimDevice">' + (confirm ? '產生確認碼' : '認領此設備') + '</button>') +
+        '<div id="bkStep1">' + codeBoxHtml() + '</div>' + step3WaitHtml();
+      var cb = document.getElementById('bkClaimDevice');
+      if (cb) cb.addEventListener('click', startStep1);
+      var cp = document.getElementById('bkCopyBind');
+      if (cp && pendingCode) cp.addEventListener('click', function () { copyText(pendingCode.pasteText, cp); });
+      startCountTimer();
+    } else {
       ensureTgInvite();
-      el.innerHTML = step1Html() + step2DoneHtml() +
+      el.innerHTML = head + step1Html() + step2DoneHtml() +
         '<div class="step"><div class="num">3</div><div><b>綁定 TG 收預約通知</b><span>點邀請連結加入，自動帶入你的個人參數，不用再輸入代碼</span></div></div>' +
         (bind.tgInviteUrl ? '<div class="linkbox">' + esc(bind.tgInviteUrl) + '</div>' +
           '<a class="btn" target="_blank" rel="noopener" href="' + esc(bind.tgInviteUrl) + '">開啟 Telegram 加入</a>' +
@@ -247,37 +355,22 @@
         '<div class="note">連結含你的個人參數，一次性、10 分鐘有效。加入後 bot 會回「綁定完成」，之後客人送預約就通知你的 TG，並可從 Mini App 看預約頁。</div>';
       var b = document.getElementById('bkCopyTg');
       if (b) b.addEventListener('click', function () { copyText(bind.tgInviteUrl, b); });
-    } else {
-      el.innerHTML = step1Html() + step2DoneHtml() +
-        '<div class="step"><div class="num done">✓</div><div><b>TG 綁定完成</b><span>客人送預約會通知你的 TG</span></div></div>' +
-        '<a class="btn ghost" href="./booking2.html?teacher=1&amp;code=' + encodeURIComponent(code()) + '">開啟我的預約頁</a>';
     }
   }
   function startStep1() {
-    var box = document.getElementById('bkStep1'); if (!box) return;
-    var self = document.getElementById('bkSelf'); if (self) self.dataset.busy = '1';
-    var reclaim = !!bind.everDeviceBound; var codeName = reclaim ? '確認碼' : '綁定碼';
-    box.innerHTML = '<div class="sub" style="text-align:center;margin-top:12px">產生' + codeName + '中…</div>';
+    if (codeGenerating) return;
+    codeGenerating = true; renderSelf(true);
     api('/api/booking/bind/line-code', {}).then(function (j) {
       if (j.claimToken) claimToken = j.claimToken;
       bind = Object.assign({}, bind, j);
-      box.innerHTML =
-        '<div class="lbl" style="margin-top:14px">' + (reclaim ? '確 認 碼' : '綁 定 碼') + '</div><div class="code">' + esc(j.bindCode || '') + '</div>' +
-        '<div class="count" id="bkCount"></div>' +
-        '<button class="btn ghost" id="bkCopyBind">複製' + codeName + '</button>' +
-        '<div class="step"><div class="num">2</div><div><b>到官方帳號貼上送出</b><span>' + (j.reclaim ? '驗證正確即完成設備認領' : '驗證正確即完成綁定，自動跳步驟 3') + '</span></div></div>' +
-        '<a class="btn green" target="_blank" rel="noopener" href="' + esc(OA_FALLBACK) + '">開啟 LINE 官方帳號</a>';
-      document.getElementById('bkCopyBind').addEventListener('click', function () { copyText(String(j.bindCode || ''), this); });
-      var exp = Number(j.expiresAt) || (Date.now() + 600000);
-      if (countTimer) clearInterval(countTimer);
-      function tick() {
-        var el = document.getElementById('bkCount'); if (!el) { clearInterval(countTimer); return; }
-        var s = Math.max(0, Math.round((exp - Date.now()) / 1000));
-        el.textContent = s > 0 ? '有效時間 ' + String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0') + ' · 一次性' : codeName + '已過期，請重新產生';
-        if (s <= 0) clearInterval(countTimer);
-      }
-      tick(); countTimer = setInterval(tick, 1000);
-    }).catch(function (e) { var self2 = document.getElementById('bkSelf'); if (self2) self2.dataset.busy = ''; box.innerHTML = '<div class="err">' + codeName + '產生失敗：' + esc(e && e.message || '請稍後再試') + '</div>'; });
+      var label = j.codeLabel || (j.codeKind === 'confirm' ? '確認碼' : '綁定碼');
+      pendingCode = { value: String(j.bindCode || ''), label: label,
+        kind: j.codeKind || (label === '確認碼' ? 'confirm' : 'bind'),
+        pasteText: j.pasteText || (label + ' ' + String(j.bindCode || '')),
+        expiresAt: Number(j.expiresAt) || (Date.now() + 600000) };
+    }).catch(function (e) {
+      setErr((bind.everDeviceBound ? '確認碼' : '綁定碼') + '產生失敗：' + (e && e.message || '請稍後再試'));
+    }).then(function () { codeGenerating = false; renderSelf(true); });
   }
   function renderGuestCount() {
     var el = document.getElementById('bkGuestCount'); if (!el) return;

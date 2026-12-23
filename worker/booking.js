@@ -318,21 +318,47 @@ async function applyGuestMenu(env, uid) {
 }
 
 // ---------- 綁定碼 / 配對碼 ----------
-async function createBindCode(env, code, purpose) {
-  await env.DB.prepare('DELETE FROM bind_codes WHERE teacher_code=? AND purpose=? AND used_at IS NULL')
-    .bind(code, purpose).run();
+// 貼到官方帳號的文字帶前綴分用途（Chuan 2026-12-23）：
+//   綁定碼 6 碼＝首次綁定此設備；確認碼 5 碼＝已綁其他設備的本人確認/認領。
+// purpose 存 'line'（綁定碼）/ 'line-confirm'（確認碼），webhook 依前綴對應。
+export const LINE_CODE_KINDS = {
+  bind: { purpose: 'line', label: '綁定碼', digits: 6 },
+  confirm: { purpose: 'line-confirm', label: '確認碼', digits: 5 },
+};
+// 解析貼上文字：帶前綴（確認碼 67996 / 綁定碼 678543）或舊純數字皆可。
+// 回 {kind:'bind'|'confirm'|null, digits}；kind null＝未帶前綴（舊碼相容，依查到的碼用途判斷）
+export function parseLineCodeText(text) {
+  const t = S(text).trim();
+  const m = t.match(/^(確認碼|綁定碼)\s*[:：]?\s*([0-9０-９][0-9０-９\s\-－—]*)$/);
+  if (m) return { kind: m[1] === '確認碼' ? 'confirm' : 'bind', digits: normPairCode(m[2]) };
+  const digits = normPairCode(t);
+  if (/^\d+$/.test(digits) && digits === t.replace(/[\s\-－—]/g, '').replace(/[０-９]/g,
+    c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0))) return { kind: null, digits };
+  return { kind: null, digits: '' };
+}
+async function createBindCode(env, code, purpose, kind = 'bind') {
+  if (purpose === 'line') {
+    await env.DB.prepare(
+      `DELETE FROM bind_codes WHERE teacher_code=? AND purpose IN ('line','line-confirm') AND used_at IS NULL`)
+      .bind(code).run();
+  } else {
+    await env.DB.prepare('DELETE FROM bind_codes WHERE teacher_code=? AND purpose=? AND used_at IS NULL')
+      .bind(code, purpose).run();
+  }
   const expiresAt = now() + BIND_TTL_MS;
   if (purpose === 'line') {
     // claimToken：產生綁定碼的這個瀏覽器專屬認領憑證（只存雜湊於 alt_value）。
     // 貼碼驗證通過後，瀏覽器憑 claimToken 向 bind/status 領 syncToken 綁定設備，一次性。
+    const spec = LINE_CODE_KINDS[kind] || LINE_CODE_KINDS.bind;
     const claimToken = randAlnum(32);
     const claimHash = 'claim:' + await sha256Hex(claimToken);
-    for (let i = 0; i < 10; i++) {
-      const value = randDigits(6);
+    for (let i = 0; i < 20; i++) {
+      const value = randDigits(spec.digits);
       try {
         await env.DB.prepare('INSERT INTO bind_codes (value,alt_value,teacher_code,purpose,expires_at,used_at,created_at) VALUES (?,?,?,?,?,NULL,?)')
-          .bind(value, claimHash, code, purpose, expiresAt, now()).run();
-        return { value, expiresAt, claimToken };
+          .bind(value, claimHash, code, spec.purpose, expiresAt, now()).run();
+        return { value, expiresAt, claimToken, kind, label: spec.label,
+          pasteText: spec.label + ' ' + value };
       } catch (_e) { /* 撞碼重試 */ }
     }
     throw new Error('bind_code_collision');
@@ -559,8 +585,9 @@ export async function handleBooking(req, env, ctx, url) {
       if (!devBound && body.claimToken) {
         const claimHash = 'claim:' + await sha256Hex(S(body.claimToken));
         const row = await q1(env,
-          'SELECT value, used_at FROM bind_codes WHERE alt_value=? AND teacher_code=? AND purpose=?',
-          claimHash, code, 'line');
+          `SELECT value, used_at FROM bind_codes WHERE alt_value=? AND teacher_code=?
+             AND purpose IN ('line','line-confirm')`,
+          claimHash, code);
         if (row && row.used_at) {
           await env.DB.prepare('UPDATE bind_codes SET alt_value=NULL WHERE value=? AND alt_value=?')
             .bind(row.value, claimHash).run();
@@ -605,11 +632,21 @@ export async function handleBooking(req, env, ctx, url) {
     const method = isLine ? 'bk-bind' : 'bk-tg';
     const rl = await bindGenRateLimit(req, env, code, method);
     if (rl.error) return err(req, rl.error, rl.message, rl.status);
-    const r = await createBindCode(env, code, isLine ? 'line' : 'tg');
+    // 已綁其他設備（後端發過設備 token）且這台未綁 → 確認碼 5 碼本人確認；
+    // 從未綁設備 → 綁定碼 6 碼首次綁定。
+    let kind = 'bind';
+    if (isLine && !deviceBound) {
+      const cv = codeVariants(code);
+      const everRow = await q1(env,
+        `SELECT code FROM sync_tokens WHERE code IN (${cv.map(() => '?').join(',')}) LIMIT 1`, ...cv);
+      if (everRow) kind = 'confirm';
+    }
+    const r = await createBindCode(env, code, isLine ? 'line' : 'tg', kind);
     await logBindGen(env, code, method, rl.ipHash);
     if (isLine)
       return json(req, { ok: true, code, bindCode: r.value, claimToken: r.claimToken,
-        reclaim: lineBound && !deviceBound, deviceBound,
+        codeKind: r.kind, codeLabel: r.label, pasteText: r.pasteText,
+        reclaim: r.kind === 'confirm', deviceBound,
         expiresAt: r.expiresAt, ttlSec: BIND_TTL_MS / 1000 });
     return json(req, { ok: true, code, param: r.value, manualCode: r.alt, url: r.url,
       expiresAt: r.expiresAt, ttlSec: BIND_TTL_MS / 1000 });
@@ -741,15 +778,32 @@ export async function handleBookingLineEvent(env, ev) {
   const text = S(ev.message.text).trim();
   const digits = normPairCode(text);
 
-  // 6 位綁定碼（查有此碼才接手，含過期/已用也要回覆；查無不接手）
-  if (/^\d{6}$/.test(digits)) {
-    const row = await q1(env, 'SELECT * FROM bind_codes WHERE value=? AND purpose=?', digits, 'line');
-    if (!row) return false;
-    const r = await consumeBindCode(env, digits, 'line');
+  // 綁定碼 6 碼/確認碼 5 碼（帶前綴「綁定碼 678543」「確認碼 67996」或舊純數字）。
+  // 帶前綴＝確定是預約綁定，查無/打錯前綴也回人話提示；純數字查有此碼才接手。
+  const parsed = parseLineCodeText(text);
+  if (parsed.digits && /^\d{5,6}$/.test(parsed.digits)) {
+    const row = await q1(env,
+      `SELECT * FROM bind_codes WHERE value=? AND purpose IN ('line','line-confirm')`, parsed.digits);
+    if (!row) {
+      if (!parsed.kind) return false;
+      const spec = LINE_CODE_KINDS[parsed.kind];
+      await replyText(env, ev.replyToken, parsed.digits.length !== spec.digits
+        ? `${spec.label}是 ${spec.digits} 碼，請回預約設定頁重新產生，整段複製貼上（例：${spec.label} ${'1'.repeat(spec.digits)}）。`
+        : `查無這組${spec.label}，可能已失效，請回預約設定頁重新產生，整段複製貼上。`);
+      return true;
+    }
+    const rowKind = row.purpose === 'line-confirm' ? 'confirm' : 'bind';
+    const rowSpec = LINE_CODE_KINDS[rowKind];
+    if (parsed.kind && parsed.kind !== rowKind) {
+      await replyText(env, ev.replyToken,
+        `這組是${rowSpec.label}，請改貼「${rowSpec.label} ${row.value}」整段送出。`);
+      return true;
+    }
+    const r = await consumeBindCode(env, parsed.digits, row.purpose);
     if (r.state !== 'ok') {
       await replyText(env, ev.replyToken, r.state === 'used'
-        ? '這組綁定碼已使用過，請回預約設定頁重新產生。'
-        : '這組綁定碼已過期（10 分鐘），請回預約設定頁重新產生。');
+        ? `這組${rowSpec.label}已使用過，請回預約設定頁重新產生。`
+        : `這組${rowSpec.label}已過期（10 分鐘），請回預約設定頁重新產生。`);
       return true;
     }
     const code = normCode(r.row.teacher_code);
@@ -759,7 +813,7 @@ export async function handleBookingLineEvent(env, ev) {
     const boundUid = (exLine && S(exLine.line_uid)) || (infoB && infoB.lineUid) || '';
     if (boundUid && boundUid !== uid) {
       await replyText(env, ev.replyToken,
-        `這組綁定碼屬於 ${code} 號老師，但你的 LINE 與已綁定的帳號不同，無法認領。如需換綁請聯絡主管重置。`);
+        `這組${rowSpec.label}屬於 ${code} 號老師，但你的 LINE 與已綁定的帳號不同，無法認領。如需換綁請聯絡主管重置。`);
       return true;
     }
     const reclaim = !!exLine; // 已有 teacher_line 才是設備認領；僅 s2 有 uid 視為首次綁定（附 TG 邀請）
@@ -775,8 +829,8 @@ export async function handleBookingLineEvent(env, ev) {
         : `\n✈️ 加入 Telegram 預約通知 bot 後，輸入個人唯一碼完成綁定（10 分鐘內有效）：${inv.alt}`;
     } catch (_e) {}
     await replyText(env, ev.replyToken, reclaim
-      ? `✅ ${code} 號老師，確認碼正確！這個設備已認領綁定，請回預約設定頁查看。`
-      : `✅ ${code} 號老師，確認碼正確！LINE 官方帳號已綁定，客人配對碼已可使用。${tgLine}`);
+      ? `✅ ${code} 號老師，${rowSpec.label}正確！這個設備已認領綁定，請回預約設定頁查看。`
+      : `✅ ${code} 號老師，${rowSpec.label}正確！LINE 官方帳號已綁定，客人配對碼已可使用。${tgLine}`);
     return true;
   }
 
