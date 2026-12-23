@@ -68,7 +68,7 @@ setInterval(function(){window.__tmShow&&window.__tmShow();},500);})();
 <script>try{var __p=new URLSearchParams(location.search);if(__p.get('lv2')==='pdf'||__p.has('cn2'))document.documentElement.classList.add('s2-nolight');
 if(__p.has('cn2')){var __c='';try{__c=localStorage.getItem('cn2-ui')||''}catch(e){}if(__c!=='classic'){document.documentElement.classList.add('cn-pink');var __m2=document.querySelector('meta[name="theme-color"]');if(__m2)__m2.setAttribute('content','#f8c8dc');}}
 /* v1.13-182 員工專區粉紅色卡片 UI:主櫃(cn2)與預排休 PDF 不套用;localStorage s2-ui=classic 可回到原本的白底 */
-else if(__p.has('gb2')||__p.has('n2')||__p.has('b2')||__p.has('sb2')||__p.has('my2')||__p.has('s2')||__p.has('sid')||__p.has('lv2')||__p.has('fd2')){/* CF 化頁面(手套團購/公司公告/拒接名單/計分板/我的勞點)主題跟隨主程式 index:localStorage app-ui,snow=白色下雪(預設)、card=粉紅櫻花;classic 比照預設白雪 */var __au='snow';try{__au=localStorage.getItem('app-ui')||'snow'}catch(e){}if(__au==='card'){document.documentElement.classList.add('s2-pink','cf-pink');var __m3=document.querySelector('meta[name="theme-color"]');if(__m3)__m3.setAttribute('content','#f8c8dc');}else{document.documentElement.classList.add('cf-snow');document.documentElement.setAttribute('data-skin','snow');var __m4=document.querySelector('meta[name="theme-color"]');if(__m4)__m4.setAttribute('content','#e8f1f9');}}
+else if(__p.has('gb2')||__p.has('n2')||__p.has('b2')||__p.has('sb2')||__p.has('my2')||__p.has('s2')||__p.has('sid')||__p.has('lv2')||__p.has('fd2')){/* CF 化頁面(手套團購/公司公告/拒接名單/計分板/我的勞點)主題跟隨主程式 index:localStorage app-ui,snow=白色下雪(預設)、card=粉紅櫻花;classic 比照預設白雪 */var __au='snow';try{__au=localStorage.getItem('app-ui')||'snow'}catch(e){}if(__au==='card'){document.documentElement.classList.add('s2-pink','cf-pink');var __m3=document.querySelector('meta[name="theme-color"]');if(__m3)__m3.setAttribute('content','#f8c8dc');}else if(!(__au==='classic'&&__p.has('my2'))){document.documentElement.classList.add('cf-snow');document.documentElement.setAttribute('data-skin','snow');var __m4=document.querySelector('meta[name="theme-color"]');if(__m4)__m4.setAttribute('content','#e8f1f9');}}
 else{var __u='';try{__u=localStorage.getItem('s2-ui')||''}catch(e){}if(__u!=='classic'){document.documentElement.classList.add('s2-pink');var __m=document.querySelector('meta[name="theme-color"]');if(__m)__m.setAttribute('content','#f8c8dc');}}}catch(e){}</script>
 <style>body{background:#ffffff;color:#111827;margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}#root{min-height:100vh}
 /* 點狀圓環載入圖(AIMRAN Dotted ring loader):12 點如時鐘排列,依序淡出縮小 */
@@ -263,7 +263,7 @@ html.cf-snow [style*="gradient"],html.cf-snow [style*="gradient"] *{color:inheri
 <script src="./blacklist2.js?v=1.0-011c"></script>
 <script src="./gloves2.js?v=1.0-011c"></script>
 <script src="./leave2.js?v=1.0-071c"></script>
-<script src="./my2.js?v=1.0-025c"></script>
+<script src="./my2.js?v=1.0-026c"></script>
 <script src="./shop2.js?v=1.0-001c"></script>
 <script src="./fd2.js?v=1.0-019c"></script>
 <script src="./sb2.js?v=1.0-002c"></script>
