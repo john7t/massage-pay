@@ -107,7 +107,7 @@ async function backupUpload(req, env, body) {
     return json(req, { ok: false, error: 'empty_backup' }, 400);
 
   const existing = await env.DB.prepare(
-    'SELECT slip_count, months_count FROM personal_backups WHERE code=? AND year=?'
+    'SELECT slip_count, months_count, profile_json FROM personal_backups WHERE code=? AND year=?'
   ).bind(code, year).first();
   if (existing && !body.force) {
     const slipRegress = existing.slip_count > 0 && slipCount < existing.slip_count * 0.5;
@@ -117,6 +117,14 @@ async function backupUpload(req, env, body) {
         existing: { slipCount: existing.slip_count, monthsCount: existing.months_count } }, 409);
   }
 
+  // profile 合併：新值非空才覆蓋舊值，空 profile 不洗掉已存上下工
+  let mergedProfile = null;
+  try { mergedProfile = existing && existing.profile_json ? JSON.parse(existing.profile_json) : null; } catch (_e) {}
+  if (body.profile && typeof body.profile === 'object') {
+    mergedProfile = mergedProfile || {};
+    for (const k of Object.keys(body.profile))
+      if (body.profile[k] !== '' && body.profile[k] != null) mergedProfile[k] = body.profile[k];
+  }
   const t = now();
   await env.DB.batch([
     env.DB.prepare(`INSERT INTO personal_backups
@@ -126,7 +134,7 @@ async function backupUpload(req, env, body) {
         payload=excluded.payload, checksum=excluded.checksum, size=excluded.size,
         slip_count=excluded.slip_count, months_count=excluded.months_count,
         bind_id=excluded.bind_id, env=excluded.env, updated_at=excluded.updated_at`)
-      .bind(code, year, body.profile ? JSON.stringify(body.profile) : null, payload,
+      .bind(code, year, mergedProfile ? JSON.stringify(mergedProfile) : null, payload,
         backup._checksum || null, size, slipCount, monthsCount,
         body.bindId || null, body.env || null, t),
     env.DB.prepare(`INSERT INTO personal_backup_versions

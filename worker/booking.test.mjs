@@ -342,6 +342,11 @@ r = await call('/api/booking/guest?code=124&days=2', null, 'GET');
 ok('無在店資訊 fallback 09~21', r.data.ok && r.data.workHours.source === 'fallback'
   && r.data.days[0].slots[0].label === '09:00' && r.data.days[0].slots.at(-1).label === '21:00',
   JSON.stringify(r.data.workHours));
+await env.DB.prepare("INSERT INTO personal_backups VALUES ('124',2026,'{\"workStart\":\"\",\"workEnd\":\"\"}',2)").run();
+await env.DB.prepare("INSERT INTO personal_backups VALUES ('124',2025,'{\"workStart\":\"17:00\",\"workEnd\":\"05:00\"}',1)").run();
+r = await call('/api/booking/guest?code=124&days=2', null, 'GET');
+ok('最新 profile 空上下工時往舊筆找有效值', r.data.workHours.source === 'profile'
+  && r.data.workHours.workStart === '17:00', JSON.stringify(r.data.workHours));
 r = await call('/api/booking/guest?code=122&days=2', null, 'GET');
 const todaySlots = r.data.days[0].slots;
 ok('已過時間灰（past 且不可選）', todaySlots.filter(x => x.past).every(x => x.available === false)

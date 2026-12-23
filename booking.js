@@ -1,4 +1,4 @@
-/* booking.js v1.0-022 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
+/* booking.js v1.0-023 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
    功能：頂部 #編號 旁「做事中（紅）/沒做事（灰）」切換、自約按鈕小紅點、
          預約設定入口（老師端 TG-only：1綁TG 2認領此設備，完成後收合並顯示給客人綁定；
          LINE 綁定保留為備份認證次要入口：方式一 LINE 登入按鈕、方式二主動式認證貼碼）。
@@ -87,10 +87,11 @@
 
   var style = document.createElement('style');
   style.textContent = [
+    '.ch-hd .st{flex:1 1 auto;min-width:0}',
     '#bkPill{display:inline-flex;align-items:center;gap:4px;margin-left:5px;border:0;cursor:pointer;font:700 12px/1 -apple-system,sans-serif;border-radius:99px;padding:5px 9px;white-space:nowrap;vertical-align:middle}',
     '#bkPill.busy{background:#e63946;color:#fff}#bkPill.idle{background:#d7dee4;color:#7d8b96}',
     '#bkPill .d{width:8px;height:8px;border-radius:50%;background:#fff}#bkPill.idle .d{background:#9aa7b1}',
-    '#bkGear{display:inline-flex;align-items:center;margin-left:3px;border:0;cursor:pointer;font-size:13px;line-height:1;border-radius:99px;padding:5px 6px;background:' + TH.soft + ';color:' + TH.accent + ';vertical-align:middle}',
+    '#bkGear{display:inline-flex;align-items:center;margin-left:auto;border:0;cursor:pointer;font-size:13px;line-height:1;border-radius:99px;padding:5px 6px;background:' + TH.soft + ';color:' + TH.accent + ';vertical-align:middle}',
     '.bkDot{position:absolute;top:6px;right:10px;width:11px;height:11px;border-radius:50%;background:#e63946;border:2px solid #fff;pointer-events:none;z-index:2}',
     '#bkOverlay{position:fixed;inset:0;z-index:99995;overflow-y:auto;background:' + TH.bg + ';color:' + TH.text + ';font-family:-apple-system,BlinkMacSystemFont,sans-serif;padding:16px 18px calc(env(safe-area-inset-bottom,0px) + 28px)}',
     '#bkOverlay .top{display:flex;justify-content:space-between;align-items:center;max-width:460px;margin:0 auto}',
@@ -170,11 +171,9 @@
       '<button class="x" id="bkClose" aria-label="關閉">✕</button></div>' +
       '<div class="card"><h1>有 ' + state.pending + ' 筆客人預約待處理</h1>' +
       '<div class="sub">紅點是客人從名片送出的老點預約，不在本機自約清單裡，所以點自約會看到空白。' +
-      (state.ready ? '開啟我的預約頁即可確認或取消。'
-        : '查看客人姓名電話需先完成綁定（綁通知APP＋認領此設備），完成後就能在我的預約頁確認或取消。') + '</div>' +
-      (state.ready
-        ? '<a class="btn" href="./booking2.html?teacher=1&amp;code=' + encodeURIComponent(code()) + '">開啟我的預約頁</a>'
-        : '<button class="btn" id="bkGoBind">完成綁定查看預約</button>') +
+      (state.ready ? '到老點預約設定區塊開啟我的預約頁即可確認或取消。'
+        : '查看客人姓名電話需先完成綁定（綁通知APP＋認領此設備），完成後就能在老點預約設定區塊開啟我的預約頁確認或取消。') + '</div>' +
+      '<button class="btn" id="bkGoBind">' + (state.ready ? '到老點預約設定開啟' : '完成綁定查看預約') + '</button>' +
       '<button class="btn ghost" id="bkGoSelf">先看本機自約</button></div>';
     document.body.appendChild(overlay);
     document.getElementById('bkClose').addEventListener('click', closeSettings);
@@ -352,7 +351,8 @@
     }
     if (done && !selfExpanded) {
       el.innerHTML = '<button class="collapse" id="bkSelfToggle"><span class="tag">綁定自己</span>' +
-        '<span><span class="ok">✓ 已完成</span><span class="chev">▾</span></span></button>';
+        '<span><span class="ok">✓ 已完成</span><span class="chev">▾</span></span></button>' +
+        '<a class="btn ghost" href="./booking2.html?teacher=1&amp;code=' + encodeURIComponent(code()) + '">開啟我的預約頁</a>';
       document.getElementById('bkSelfToggle').addEventListener('click', function () {
         selfExpanded = true; renderSelf(true);
       });

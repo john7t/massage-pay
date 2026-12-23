@@ -1118,6 +1118,16 @@ function backupMeta(code, year) {
 async function d1BackupSubmit(code, year, profile) {
   try {
     if (!backupUploadAllowed(code, year)) return { ok: false, skipped: true };
+    // profile 缺欄位時從本機在店資訊補齊，避免空值把 D1 已存上下工洗掉
+    try {
+      const st = LS.get('app-settings') || {};
+      profile = Object.assign({}, profile || {});
+      if (!profile.store) profile.store = st.store || st.storeSel || '';
+      if (!profile.gender) profile.gender = st.gender || '';
+      if (!profile.shift) profile.shift = st.shift || '';
+      if (!profile.workStart) profile.workStart = st.workStart || '';
+      if (!profile.workEnd) profile.workEnd = st.workEnd || '';
+    } catch (_e) {}
     const backup = makePersonalBackup(code, year);
     const meta = backupMeta(code, year);
     const r = await fetch(D1_API_BASE + '/api/backup/upload', {
@@ -1175,11 +1185,12 @@ async function d1BindEmail(code, email) {
         if(navigator.onLine===false)return;
         const st=LS.get('app-settings');
         if(!st||!st.code)return;
-        const today=new Date().toISOString().slice(0,10);
-        const key='d1-daily-'+st.code;
-        if(localStorage.getItem(key)===today)return;
+        const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Taipei'}).format(new Date());
+        const sig=[st.store||st.storeSel||'',st.shift||'',st.workStart||'',st.workEnd||''].join('|');
+        const key='d1-daily2-'+st.code;
+        if(localStorage.getItem(key)===today+'|'+sig)return;
         d1BackupSubmit(st.code,st.year||bizParts().y,{store:st.store||st.storeSel||'',gender:st.gender||'',shift:st.shift||'',workStart:st.workStart||'',workEnd:st.workEnd||''}).then(r=>{
-          if(r&&r.ok){try{localStorage.setItem(key,today)}catch(_e){}}
+          if(r&&r.ok){try{localStorage.setItem(key,today+'|'+sig)}catch(_e){}}
         }).catch(()=>{});
       }catch(_e){}
     },3000);

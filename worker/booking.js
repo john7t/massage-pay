@@ -142,14 +142,16 @@ async function teacherInfo(env, codeRaw) {
 // 在店資訊填寫）；取最新年度一筆。無資料 fallback 名片預設 09:00~21:00 並標 source。
 async function workHours(env, code) {
   const vs = codeVariants(code);
-  const row = await q1(env,
+  const rows = await qAll(env,
     `SELECT profile_json FROM personal_backups WHERE code IN (${inPh(vs)})
-       AND profile_json IS NOT NULL ORDER BY year DESC, updated_at DESC LIMIT 1`, ...vs);
-  try {
-    const pr = row && row.profile_json ? JSON.parse(row.profile_json) : null;
-    if (pr && isTime(pr.workStart) && isTime(pr.workEnd))
-      return { workStart: pr.workStart, workEnd: pr.workEnd, source: 'profile' };
-  } catch (_e) {}
+       AND profile_json IS NOT NULL ORDER BY year DESC, updated_at DESC LIMIT 5`, ...vs);
+  for (const row of rows) {
+    try {
+      const pr = row && row.profile_json ? JSON.parse(row.profile_json) : null;
+      if (pr && isTime(pr.workStart) && isTime(pr.workEnd))
+        return { workStart: pr.workStart, workEnd: pr.workEnd, source: 'profile' };
+    } catch (_e) {}
+  }
   return { ...FALLBACK_WORK, source: 'fallback' };
 }
 

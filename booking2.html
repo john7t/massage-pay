@@ -62,7 +62,7 @@ input,select{flex:1;border:1.5px solid var(--line);border-radius:12px;padding:11
 <div class="wrap" id="app"><div class="card"><h1>老點預約</h1><div class="sub">載入中…</div></div></div>
 <div class="snowman" id="snowman">⛄</div>
 <script>
-/* booking2.html v1.0-005 — 老點預約（客人頁 + 老師頁 + TG Mini App 同檔）
+/* booking2.html v1.0-006 — 老點預約（客人頁 + 老師頁 + TG Mini App 同檔）
    舊 booking.html 為老師自約舊頁（已整合進 index、隱藏保留不刪），故新頁用 2 系列命名。
    用法：客人 booking2.html?code=122 或 LIFF ?bk=122 ／ 老師 booking2.html?teacher=1&code=122 ／ TG Mini App 直接開啟（自動偵測）。
    後端介面（worker/booking.js 實際路徑；身分帶 code + LINE accessToken（若有）/
@@ -206,7 +206,7 @@ input,select{flex:1;border:1.5px solid var(--line);border-radius:12px;padding:11
         '<div class="card"><label>選擇時間</label><div class="times">' +
         (day().slots || []).map(function (s) {
           return '<button type="button" class="t' + (!s.available ? ' off' : '') + (s.time === sel.time ? ' on' : '') + '" data-time="' + esc(s.time) + '"' + (!s.available ? ' disabled' : '') + '>' + esc(s.label || s.time) + (s.past ? '<small>已過</small>' : '') + '</button>';
-        }).join('') + '</div><div class="sub" style="margin-top:8px">灰色時段已過、已預約或鎖定，無法選擇；24:00 後為隔日凌晨，歸屬當日班別</div></div>' +
+        }).join('') + '</div><div class="sub" style="margin-top:8px">' + ((data.workHours && data.workHours.source === 'fallback') ? '上下工未設定，暫用 09:00~21:00；' : '') + '灰色時段已過、已預約或鎖定，無法選擇；24:00 後為隔日凌晨，歸屬當日班別</div></div>' +
         '<div class="card"><label>服務項目</label><div class="items">' +
         (data.items || []).map(function (it) {
           return '<button type="button" class="it' + (it.name === sel.item ? ' on' : '') + '" data-item="' + esc(it.name) + '">' + esc(it.name) + '</button>';
@@ -368,7 +368,7 @@ input,select{flex:1;border:1.5px solid var(--line);border-radius:12px;padding:11
           var cls = s.past ? ' off' : (s.locked ? ' lock' : (s.booked ? ' off' : ''));
           var cap = s.past ? '<small>已過</small>' : (s.locked ? '<small>已鎖定</small>' : (s.booked ? '<small>已預約</small>' : ''));
           return '<button type="button" class="t' + cls + '" data-lock="' + esc(s.time) + '"' + (s.past ? ' disabled' : '') + '>' + esc(s.label || s.time) + cap + '</button>';
-        }).join('') + '</div><div class="sub" style="margin-top:8px">依在店資訊上下工每 1 小時列出，24:00 後為隔日凌晨歸屬當日班別；已過時間變灰，鎖定後客人端變灰不可點；排休日自動全灰</div></div>' +
+        }).join('') + '</div><div class="sub" style="margin-top:8px">' + ((data.workHours && data.workHours.source === 'fallback') ? '上下工未設定，暫用 09:00~21:00；' : '依在店資訊上下工') + '每 1 小時列出，24:00 後為隔日凌晨歸屬當日班別；已過時間變灰，鎖定後客人端變灰不可點；排休日自動全灰</div></div>' +
         (showAdd
           ? '<div class="card"><label>輸入櫃台拿到的預約</label>' +
             '<div class="row" style="margin-bottom:8px"><input id="aName" placeholder="客人稱呼"><input id="aPhone" placeholder="電話（可空）" inputmode="tel"></div>' +
