@@ -3787,7 +3787,7 @@ function NameCardModal({
   }, t.cardShare || '分享給 LINE 好友')))));
 }
 var HIDE_BREAK = true;
-var GLOVE_LIFF = 'https://liff.line.me/2010673151-kemVP4Pi/?gb2=l';
+var GLOVE_LIFF = './safety-report/index.html?gb2=l';
 function GloveBanner({
   settings
 }) {

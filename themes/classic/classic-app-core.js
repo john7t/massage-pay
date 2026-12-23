@@ -1510,7 +1510,7 @@ function NameCardModal({t,settings,onClose,onUpdateSettings}){
 
 const HIDE_BREAK=true; // 翻綠(休息)計時區塊:使用者要求移除(隱藏不刪:BreakTimerSection 與 common.js 的翻綠函式保留,只是首頁不再顯示)
 // ───────── 手套團購橫幅:讀 GitHub 上的 data/gloves.json(GAS 在團購變動時同步寫入),不用連 GAS ─────────
-const GLOVE_LIFF='https://liff.line.me/2010673151-kemVP4Pi/?gb2=l';
+const GLOVE_LIFF='./safety-report/index.html?gb2=l';
 function GloveBanner({settings}){
   // v1.13-067 離線優先:一律先用本機上次存的內容(最久保留 30 天)把橫幅畫出來,首頁畫完 400ms 後才去抓 GitHub 最新檔;
   // 抓到且內容有變才更新畫面並存回本機;離線時不送請求,恢復連線(online 事件)時再補抓一次

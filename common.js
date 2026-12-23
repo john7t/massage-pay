@@ -144,8 +144,12 @@ const AUTH_LIFF_BASE='https://liff.line.me/2010673151-78xtxXg9';
 function buildReqLink(base,code,seg,prefix){const S=seg||500;const P=prefix||'req';const parts=[];for(let i=0;i<code.length;i+=S)parts.push(code.slice(i,i+S));let url=base+'#'+P+'='+encodeURIComponent(parts[0]);for(let i=1;i<parts.length;i++)url+='&'+P+(i+1)+'='+encodeURIComponent(parts[i]);return url}
 // 通用行為代碼Flex分享:導去safety-report.html的LIFF正式網址代發Flex卡片(shareTargetPicker一定要透過liff.line.me網址正式啟動LIFF才能用)
 const TICKET_FLEX_LIFF_ID='2010673151-kemVP4Pi';
+// LIFF 啟動後網址 hash 帶 access_token/context_token/id_token;從 index 點其他 LIFF 連結時 LINE 會把整串網址塞進 liff.referrer 巢狀編碼,爆 URI Too Long。跳轉前先清掉 hash token(SDK 已存本機,不影響登入)
+function stripLiffHashTokens(){try{if(/access_token=|context_token=|id_token=/.test(location.hash))history.replaceState(null,'',location.pathname+location.search)}catch(_e){}}
+try{document.addEventListener('click',function(e){var a=e.target&&e.target.closest?e.target.closest('a[href]'):null;if(a&&/liff\.line\.me/.test(a.href))stripLiffHashTokens()},true)}catch(_e){}
 function sendTicketFlex(title,body,link,viBody){
   const fullBody=viBody?(body+'\n\n'+viBody):body;
+  stripLiffHashTokens();
   const uri='https://liff.line.me/'+TICKET_FLEX_LIFF_ID+'?flexTitle='+encodeURIComponent(title)+'&flexBody='+encodeURIComponent(fullBody||'')+'&flexLink='+encodeURIComponent(link);
   location.href=uri;
 }
@@ -184,6 +188,7 @@ function getCardData(settings){
 // 導去safety-report.html的LIFF網址代發名片Flex(同sendTicketFlex機制)
 function sendCardFlex(card){
   const o={bm:card.brandMain,bs:card.brandSub,c:card.code,ws:card.workStart,we:card.workEnd,p:card.phone,a:card.addr,n:card.addrNote,m:card.mapUrl,am:card.appleUrl||'',st:card.store||''};
+  stripLiffHashTokens();
   location.href='https://liff.line.me/'+TICKET_FLEX_LIFF_ID+'?cardShare='+encodeURIComponent(JSON.stringify(o));
 }
 // 從 hash 還原完整碼：依序接回 req,req2,req3...
