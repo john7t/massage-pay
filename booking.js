@@ -33,7 +33,7 @@
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function accessToken() { try { return (window.liff && liff.getAccessToken && liff.getAccessToken()) || ''; } catch (e) { return ''; } }
 
-  var mockState = { busy: true, since: '14:20', pending: 2, lineBound: true, tgBound: false, pairedGuests: 18, deviceBound: false };
+  var mockState = { busy: true, since: '14:20', pending: 2, lineBound: true, tgBound: false, pairedGuests: 18, deviceBound: false, everDeviceBound: false };
   function api(path, body) {
     body = body || {}; body.code = body.code || code();
     var tk = accessToken(); if (tk) body.accessToken = tk;
@@ -49,7 +49,7 @@
     if (path === '/api/booking/teacher/status') return { ok: true, code: code() || '122', store: '龍山寺店', status: st, unhandledCount: mockState.pending };
     if (path === '/api/booking/teacher/status/set') { mockState.busy = !!body.busy; st.busy = mockState.busy; st.sinceText = mockState.busy ? '14:20' : null; return { ok: true, code: code() || '122', status: st }; }
     if (path === '/api/booking/bind/line-code') return { ok: true, code: code() || '122', bindCode: '483920', claimToken: 'mock-claim', reclaim: true, expiresAt: Date.now() + 582000, ttlSec: 600 };
-    if (path === '/api/booking/bind/status') return { ok: true, code: code() || '122', lineBound: mockState.lineBound, tgBound: mockState.tgBound, deviceBound: mockState.deviceBound, deviceLabel: mockState.deviceBound ? '已綁定設備' : '未綁定設備', guestCount: mockState.pairedGuests, pairCode: '01224839', status: st, unhandledCount: mockState.pending };
+    if (path === '/api/booking/bind/status') return { ok: true, code: code() || '122', lineBound: mockState.lineBound, tgBound: mockState.tgBound, deviceBound: mockState.deviceBound, everDeviceBound: mockState.everDeviceBound, deviceLabel: mockState.deviceBound ? '已綁定設備' : '未綁定設備', guestCount: mockState.pairedGuests, pairCode: '01224839', status: st, unhandledCount: mockState.pending };
     if (path === '/api/booking/bind/tg-invite') return { ok: true, code: code() || '122', param: 'bind_122_7K2P9xQwEr', manualCode: 'TG-7K2P9X', url: 'https://t.me/messaget_tw_bot?start=bind_122_7K2P9xQwEr', expiresAt: Date.now() + 582000, ttlSec: 600 };
     if (path === '/api/booking/pair-code') return { ok: true, code: code() || '122', pairCode: '01224839', formatted: '0122 4839' };
     return { ok: true };
@@ -209,19 +209,21 @@
     if (bind.deviceBound) return '<div class="step"><div class="num done">✓</div><div><b>已綁定設備</b>' +
       (bind.lineName ? '<span>' + esc(bind.lineName) + '</span>' : '') + '</div></div>';
     return '<div class="step"><div class="num wait">!</div><div><b>未綁定設備</b><span>' +
-      (bind.lineBound
+      (bind.everDeviceBound
         ? '記錄顯示你有綁定設備過，之所以會產生未綁定設備，可能是：<br>' +
           '1. 你用不同的手機<br>2. 你用不同的瀏覽器<br>3. 你重置過<br>' +
           '4. 你清除過瀏覽器暫存／快取<br>5. 你用無痕模式開啟<br>' +
           '產生綁定碼到官方帳號貼上，重新認領即可。'
-        : '完成下方綁定後，這個設備會一併綁定') +
+        : bind.lineBound
+          ? '這個設備還沒綁定，產生綁定碼到官方帳號貼上即可綁定。'
+          : '完成下方綁定後，這個設備會一併綁定') +
       '</span></div></div>';
   }
   function renderSelf(force) {
     var el = document.getElementById('bkSelf'); if (!el) return;
     if (bind.lineBound) el.dataset.busy = '';
     if (el.dataset.busy === '1') return;
-    var sig = [bind.lineBound ? 1 : 0, bind.tgBound ? 1 : 0, bind.deviceBound ? 1 : 0, bind.tgInviteUrl || '', bind.tgManualCode || ''].join('|');
+    var sig = [bind.lineBound ? 1 : 0, bind.tgBound ? 1 : 0, bind.deviceBound ? 1 : 0, bind.everDeviceBound ? 1 : 0, bind.tgInviteUrl || '', bind.tgManualCode || ''].join('|');
     if (!force && el.dataset.sig === sig) return;
     el.dataset.sig = sig;
     if (!bind.lineBound) {

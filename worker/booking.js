@@ -574,8 +574,14 @@ export async function handleBooking(req, env, ctx, url) {
         const nm = await q1(env, 'SELECT displayName FROM s2_users WHERE code=? LIMIT 1', code);
         if (nm) lineName = S(nm.displayName);
       }
+      // 曾綁定設備＝後端真的發過設備 token（sync_tokens 有紀錄）。
+      // 不能用 lineBound 推斷：LINE userId 可能來自既有 s2_users 登記，從未綁過設備。
+      const cv = codeVariants(code);
+      const everRow = await q1(env,
+        `SELECT code FROM sync_tokens WHERE code IN (${cv.map(() => '?').join(',')}) LIMIT 1`, ...cv);
       return json(req, { ok: true, code, store, lineBound, tgBound: !!tgRow,
-        deviceBound: devBound, deviceLabel: devBound ? '已綁定設備' : '未綁定設備',
+        deviceBound: devBound, everDeviceBound: !!everRow,
+        deviceLabel: devBound ? '已綁定設備' : '未綁定設備',
         lineName, syncToken,
         guestCount: guests ? Number(guests.n) || 0 : 0,
         pairCode: pc ? S(pc.pair_code) : null,
