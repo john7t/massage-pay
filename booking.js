@@ -1,4 +1,4 @@
-/* booking.js v1.0-021 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
+/* booking.js v1.0-022 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
    功能：頂部 #編號 旁「做事中（紅）/沒做事（灰）」切換、自約按鈕小紅點、
          預約設定入口（老師端 TG-only：1綁TG 2認領此設備，完成後收合並顯示給客人綁定；
          LINE 綁定保留為備份認證次要入口：方式一 LINE 登入按鈕、方式二主動式認證貼碼）。
@@ -55,7 +55,7 @@
   }
   function mockApi(path, body) {
     var st = { busy: mockState.busy, since: mockState.busy ? Date.now() - 3600000 : null, sinceText: mockState.busy ? mockState.since : null };
-    if (path === '/api/booking/teacher/status') return { ok: true, code: code() || '122', store: '龍山寺店', status: st, unhandledCount: mockState.pending };
+    if (path === '/api/booking/teacher/status') return { ok: true, code: code() || '122', store: '龍山寺店', status: st, unhandledCount: mockState.pending, bookingReady: !!(mockState.tgBound && mockState.everDeviceBound) };
     if (path === '/api/booking/teacher/status/set') { mockState.busy = !!body.busy; st.busy = mockState.busy; st.sinceText = mockState.busy ? '14:20' : null; return { ok: true, code: code() || '122', status: st }; }
     if (path === '/api/booking/bind/line-code') {
       var confirm = mockState.everDeviceBound && !mockState.deviceBound;
@@ -132,7 +132,7 @@
   ].join('');
   document.head.appendChild(style);
 
-  var state = { busy: null, since: '', pending: 0 };
+  var state = { busy: null, since: '', pending: 0, ready: false }; var bypassSelf = false;
   var pill = null, gear = null;
 
   function renderPill() {
@@ -151,12 +151,43 @@
       var dot = btns[i].querySelector('.bkDot');
       if (state.pending > 0 && !dot) { dot = document.createElement('span'); dot.className = 'bkDot'; btns[i].appendChild(dot); }
       if (!(state.pending > 0) && dot) dot.remove();
+      if (!btns[i].dataset.bkPendingHook) {
+        btns[i].dataset.bkPendingHook = '1';
+        btns[i].addEventListener('click', function (e) {
+          if (bypassSelf) { bypassSelf = false; return; }
+          if (!(state.pending > 0)) return;
+          e.preventDefault(); e.stopPropagation();
+          openPendingNotice(this);
+        }, true);
+      }
     }
+  }
+  function openPendingNotice(selfBtn) {
+    if (overlay) return;
+    overlay = document.createElement('div'); overlay.id = 'bkOverlay';
+    overlay.innerHTML =
+      '<div class="top"><div class="brand">雲心閣 <span>養生會館</span></div>' +
+      '<button class="x" id="bkClose" aria-label="關閉">✕</button></div>' +
+      '<div class="card"><h1>有 ' + state.pending + ' 筆客人預約待處理</h1>' +
+      '<div class="sub">紅點是客人從名片送出的老點預約，不在本機自約清單裡，所以點自約會看到空白。' +
+      (state.ready ? '開啟我的預約頁即可確認或取消。'
+        : '查看客人姓名電話需先完成綁定（綁通知APP＋認領此設備），完成後就能在我的預約頁確認或取消。') + '</div>' +
+      (state.ready
+        ? '<a class="btn" href="./booking2.html?teacher=1&amp;code=' + encodeURIComponent(code()) + '">開啟我的預約頁</a>'
+        : '<button class="btn" id="bkGoBind">完成綁定查看預約</button>') +
+      '<button class="btn ghost" id="bkGoSelf">先看本機自約</button></div>';
+    document.body.appendChild(overlay);
+    document.getElementById('bkClose').addEventListener('click', closeSettings);
+    var gb = document.getElementById('bkGoBind');
+    if (gb) gb.addEventListener('click', function () { closeSettings(); openSettings(); });
+    document.getElementById('bkGoSelf').addEventListener('click', function () {
+      closeSettings(); bypassSelf = true; if (selfBtn) selfBtn.click();
+    });
   }
   function refreshStatus() {
     if (!code()) return;
     api('/api/booking/teacher/status', {}).then(function (j) {
-      state.busy = !!(j.status && j.status.busy); state.since = (j.status && j.status.sinceText) || ''; state.pending = Number(j.unhandledCount) || 0;
+      state.busy = !!(j.status && j.status.busy); state.since = (j.status && j.status.sinceText) || ''; state.pending = Number(j.unhandledCount) || 0; state.ready = !!j.bookingReady;
       renderPill(); renderBadge();
     }).catch(function () { /* 後端未上線時不打擾首頁，維持上次顯示 */ });
   }

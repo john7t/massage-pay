@@ -571,6 +571,14 @@ async function unhandledCount(env, code) {
     `SELECT COUNT(*) AS n FROM bookings WHERE teacher_code=? AND status='pending' AND date>=?`, code, todayTp());
   return r ? Number(r.n) || 0 : 0;
 }
+async function bookingReady(env, code) {
+  const cv = codeVariants(code);
+  const [tg, dev] = await Promise.all([
+    q1(env, 'SELECT tg_chat_id FROM teacher_tg WHERE teacher_code=?', code),
+    q1(env, `SELECT code FROM sync_tokens WHERE code IN (${cv.map(() => '?').join(',')}) LIMIT 1`, ...cv),
+  ]);
+  return !!tg && !!dev;
+}
 
 // 發 syncToken 綁定設備（與 worker/index.js issueSyncToken 同表同格式）
 async function issueDeviceToken(env, code, uid) {
@@ -712,7 +720,8 @@ export async function handleBooking(req, env, ctx, url) {
         .bind(ct.code, busy ? 1 : 0, startedAt, now()).run();
     }
     return json(req, { ok: true, code: ct.code, store: ct.store,
-      status: await readStatus(env, ct.code), unhandledCount: await unhandledCount(env, ct.code) });
+      status: await readStatus(env, ct.code), unhandledCount: await unhandledCount(env, ct.code),
+      bookingReady: await bookingReady(env, ct.code) });
   }
 
   // ----- 綁定前置（編號驗證即可，不要求 LIFF 登入；有身分時以身分為準） -----
@@ -868,8 +877,9 @@ export async function handleBooking(req, env, ctx, url) {
     const from = isDate(body.from) ? S(body.from) : todayTp();
     const to = isDate(body.to) ? S(body.to) : addDays(from, 14);
     const [rows, locks, rest, work] = await Promise.all([
-      qAll(env, `SELECT * FROM bookings WHERE teacher_code=? AND date>=? AND date<=? AND status<>'cancelled'
-                 ORDER BY date, time`, code, from, to),
+      qAll(env, `SELECT * FROM bookings WHERE teacher_code=? AND status<>'cancelled'
+                 AND ((date>=? AND date<=?) OR (status='pending' AND date>=?))
+                 ORDER BY date, time`, code, from, to, todayTp()),
       qAll(env, 'SELECT date, time FROM slot_locks WHERE teacher_code=? AND date>=? AND date<=? ORDER BY date, time', code, from, to),
       restDates(env, code, from, to),
       workHours(env, code),

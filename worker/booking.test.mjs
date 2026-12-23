@@ -230,6 +230,13 @@ console.log('== 老師清單/自己輸入/未處理/標記 ==');
 r = await call('/api/booking/teacher/list', { accessToken: 'tok-teacher' });
 ok('清單+未處理數+鎖定', r.data.ok && r.data.unhandledCount >= 1 && r.data.locks.length === 1
   && r.data.bookings.some(b => b.source === 'guest' && b.phone === '0912345678'));
+db.prepare(`INSERT INTO bookings (id,teacher_code,date,time,duration_min,item,guest_name,phone,source,status,created_at)
+  VALUES ('bk-old-far','122',?,'19:00',90,'全身指壓 90 分','舊客人','0900000000','guest','pending',?)`)
+  .run(addDays(today, 30), Date.now());
+r = await call('/api/booking/teacher/list', { accessToken: 'tok-teacher' });
+ok('舊格式+14天外未處理也在清單且紅點一致', r.data.bookings.some(b => b.id === 'bk-old-far' && b.item === '全身指壓 90 分')
+  && r.data.unhandledCount === r.data.bookings.filter(b => b.status === 'pending').length,
+  JSON.stringify({ n: r.data.unhandledCount, ids: r.data.bookings.map(b => b.id) }));
 const pendingId = r.data.bookings.find(b => b.status === 'pending').id;
 r = await call('/api/booking/teacher/add', { accessToken: 'tok-teacher', date: bookDay,
   time: '20:30', item: '身體按摩 70分鐘', name: '櫃台預約' });
