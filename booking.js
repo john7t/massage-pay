@@ -1,4 +1,4 @@
-/* booking.js v1.0-006 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
+/* booking.js v1.0-007 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
    功能：頂部 #編號 旁「做事中（紅）/沒做事（灰）」切換、自約按鈕小紅點、
          預約設定入口（綁自己步驟1/2、給客人綁定、官方帳號 QR、TG 邀請、客人配對碼）。
    後端介面（worker/booking.js 實際路徑，POST JSON；身分帶 code + LINE accessToken
@@ -209,7 +209,12 @@
     if (bind.deviceBound) return '<div class="step"><div class="num done">✓</div><div><b>已綁定設備</b>' +
       (bind.lineName ? '<span>' + esc(bind.lineName) + '</span>' : '') + '</div></div>';
     return '<div class="step"><div class="num wait">!</div><div><b>未綁定設備</b><span>' +
-      (bind.lineBound ? '這個設備尚未認領，產生綁定碼到官方帳號貼上即可綁定' : '完成下方綁定後，這個設備會一併綁定') +
+      (bind.lineBound
+        ? '記錄顯示你有綁定設備過，之所以會產生未綁定設備，可能是：<br>' +
+          '1. 你用不同的手機<br>2. 你用不同的瀏覽器<br>3. 你重置過<br>' +
+          '4. 你清除過瀏覽器暫存／快取<br>5. 你用無痕模式開啟<br>' +
+          '產生綁定碼到官方帳號貼上，重新認領即可。'
+        : '完成下方綁定後，這個設備會一併綁定') +
       '</span></div></div>';
   }
   function renderSelf(force) {
