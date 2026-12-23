@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { handleBooking, handleBookingLineEvent, handleTgUpdate,
-  normPairCode, effectiveStatus, verifyTgInitData, parseLineCodeText } from './booking.js';
+  normPairCode, effectiveStatus, verifyTgInitData, parseLineCodeText, slotTimesFor, absMin } from './booking.js';
 
 let pass = 0, fail = 0;
 const ok = (name, cond, extra = '') => {
@@ -25,6 +25,8 @@ INSERT INTO staff_codes VALUES ('122','龍山寺店',1);
 CREATE TABLE download_log (code TEXT, method TEXT, ip_hash TEXT, success INTEGER, created_at INTEGER);
 INSERT INTO staff_codes VALUES ('124','龍山寺店',1);
 INSERT INTO staff_codes VALUES ('125','龍山寺店',0);
+CREATE TABLE personal_backups (code TEXT, year INTEGER, profile_json TEXT, updated_at INTEGER);
+INSERT INTO personal_backups VALUES ('122',2026,'{"store":"龍山寺店","workStart":"17:00","workEnd":"05:00"}',1);
 `);
 const today = new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
 const addDays = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 86400e3).toISOString().slice(0, 10);
@@ -194,26 +196,34 @@ ok('同編號產生限流 429', r.status === 429 && r.data.error === 'rate_limit
 
 console.log('== 客人送預約 / 撞期 / 鎖定 / 排休 / 限流 ==');
 const submit = (over = {}) => call('/api/booking/guest/submit',
-  { code: '122', date: bookDay, time: '13:00', item: '全身指壓 90 分',
+  { code: '122', date: bookDay, time: '19:00', item: '腳底+身體按摩 120分鐘',
     name: '王小姐', phone: '0912345678', accessToken: 'tok-guest', ...over });
 r = await submit();
 ok('送預約成功', r.data.ok && !!r.data.id, JSON.stringify(r.data));
 ok('TG 通知老師', sent.tg.some(m => String(m.chat_id) === '555' && m.text.includes('新預約需求')));
 r = await submit({ name: '陳先生', phone: '0922333444' });
 ok('撞期回衝突', r.status === 409 && r.data.error === 'conflict' && r.data.conflicts.length >= 1);
-r = await submit({ date: restDay, time: '10:00' });
+r = await submit({ date: restDay, time: '19:00' });
 ok('排休日擋下', r.status === 409 && r.data.error === 'rest_day');
-r = await call('/api/booking/teacher/lock', { accessToken: 'tok-teacher', date: bookDay, time: '16:00', locked: true });
+r = await call('/api/booking/teacher/lock', { accessToken: 'tok-teacher', date: bookDay, time: '22:00', locked: true });
 ok('老師鎖定時段', r.data.ok && r.data.locked === true);
 r = await call('/api/booking/guest?code=122&days=4', null, 'GET');
 const day = r.data.days.find(d => d.date === bookDay);
-ok('鎖定+已預約時段客人不可選', day.slots.find(s => s.time === '16:00').available === false
-  && day.slots.find(s => s.time === '13:00').available === false
-  && day.slots.find(s => s.time === '10:00').available === true);
-r = await submit({ time: '16:30', phone: '0933555666' });
+ok('鎖定+已預約時段客人不可選', day.slots.find(s => s.time === '22:00').available === false
+  && day.slots.find(s => s.time === '19:00').available === false
+  && day.slots.find(s => s.time === '17:00').available === true);
+ok('晚班跨午夜每小時列時 17..24,01..05', day.slots.map(s => s.label).join(',')
+  === '17:00,18:00,19:00,20:00,21:00,22:00,23:00,24:00,01:00,02:00,03:00,04:00,05:00'
+  && day.slots.find(s => s.label === '24:00').time === '00:00'
+  && day.slots.find(s => s.time === '01:00').dayOffset === 1, JSON.stringify(day.slots));
+ok('名片項目清單', r.data.items.length === 8
+  && r.data.items.some(i => i.name === '腳底+身體按摩 120分鐘' && i.durationMin === 120)
+  && r.data.items.some(i => i.name === '身體按摩 35分鐘' && i.durationMin === 35)
+  && r.data.workHours.source === 'profile');
+r = await submit({ time: '22:00', phone: '0933555666' });
 ok('鎖定時段送出被擋', r.status === 409 && r.data.error === 'conflict');
-for (let i = 0; i < 5; i++) await submit({ date: addDays(today, 3 + i), time: '10:00', phone: '0944000111' });
-r = await submit({ date: addDays(today, 10), time: '10:00', phone: '0944000111' });
+for (let i = 0; i < 5; i++) await submit({ date: addDays(today, 3 + i), time: '17:00', phone: '0944000111' });
+r = await submit({ date: addDays(today, 10), time: '17:00', phone: '0944000111' });
 ok('同電話限流', r.status === 429, JSON.stringify(r.data));
 
 console.log('== 老師清單/自己輸入/未處理/標記 ==');
@@ -222,7 +232,7 @@ ok('清單+未處理數+鎖定', r.data.ok && r.data.unhandledCount >= 1 && r.da
   && r.data.bookings.some(b => b.source === 'guest' && b.phone === '0912345678'));
 const pendingId = r.data.bookings.find(b => b.status === 'pending').id;
 r = await call('/api/booking/teacher/add', { accessToken: 'tok-teacher', date: bookDay,
-  time: '14:30', item: '全身指壓 60 分', name: '櫃台預約' });
+  time: '20:30', item: '身體按摩 70分鐘', name: '櫃台預約' });
 ok('自己輸入（接近既有預約給警告）', r.data.ok && r.data.conflicts.length >= 1 && !!r.data.warning,
   JSON.stringify(r.data));
 r = await call('/api/booking/teacher/handle', { accessToken: 'tok-teacher', id: pendingId });
@@ -315,6 +325,31 @@ r = await call('/api/booking/bind/tg-device-verify', { code: '122', confirmCode:
 ok('過期確認碼擋下', r.status === 409 && r.data.error === 'confirm_code_expired', JSON.stringify(r.data));
 r = await call('/api/booking/bind/line-code', { code: '122' });
 ok('LINE 主動式認證入口保留（備份）', r.data.ok && !!r.data.pasteText, JSON.stringify(r.data));
+
+console.log('== 上下工時段/已過灰/fallback/跨午夜撞期 ==');
+ok('slotTimesFor 白天班', slotTimesFor('09:00', '21:00').map(x => x.label).join(',')
+  === '09:00,10:00,11:00,12:00,13:00,14:00,15:00,16:00,17:00,18:00,19:00,20:00,21:00');
+ok('absMin 跨午夜歸屬班別日', absMin(bookDay, '01:00', { workStart: '17:00', workEnd: '05:00' })
+  === absMin(addDays(bookDay, 1), '01:00', { workStart: '09:00', workEnd: '21:00' }));
+r = await call('/api/booking/guest?code=124&days=2', null, 'GET');
+ok('無在店資訊 fallback 09~21', r.data.ok && r.data.workHours.source === 'fallback'
+  && r.data.days[0].slots[0].label === '09:00' && r.data.days[0].slots.at(-1).label === '21:00',
+  JSON.stringify(r.data.workHours));
+r = await call('/api/booking/guest?code=122&days=2', null, 'GET');
+const todaySlots = r.data.days[0].slots;
+ok('已過時間灰（past 且不可選）', todaySlots.filter(x => x.past).every(x => x.available === false)
+  && todaySlots.some(x => x.dayOffset === 1 && x.past === false), JSON.stringify(todaySlots));
+r = await submit({ date: addDays(today, 5), time: '01:00', item: '腳底按摩 40分鐘', phone: '0955000111' });
+ok('跨午夜 01:00 可送（歸屬班別日）', r.data.ok, JSON.stringify(r.data));
+r = await submit({ date: addDays(today, 5), time: '01:00', item: '身體按摩 35分鐘', phone: '0955000222' });
+ok('跨午夜同格撞期', r.status === 409 && r.data.error === 'conflict');
+r = await submit({ date: addDays(today, 6), time: '13:00', phone: '0955000333' });
+ok('上下工外時間擋下', r.status === 400 && r.data.error === 'bad_time');
+r = await submit({ date: addDays(today, 6), time: '18:00', item: '全身指壓 60 分', phone: '0955000444' });
+ok('舊暫定項目擋下', r.status === 400 && r.data.error === 'bad_item');
+r = await call('/api/booking/teacher/list', { accessToken: 'tok-teacher' });
+ok('老師清單帶 slots/workHours/items', r.data.ok && r.data.slots.length === 13
+  && r.data.workHours.workStart === '17:00' && r.data.items.length === 8);
 
 console.log(`\n結果：${pass} 通過 / ${fail} 失敗`);
 process.exit(fail ? 1 : 0);

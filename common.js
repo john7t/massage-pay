@@ -562,7 +562,7 @@ async function gasBlacklistSearch(q){
 }
 // 雲端備份:直接用編號存取,換手機後查詢就能還原,不用行為代碼/LINE分享
 async function gasBackupSubmit(lineUserId,code,year,jsonData,profileJson){
-  try{d1BackupSubmit(code,year).catch(()=>{})}catch(_e){} // D1 雙寫:並行送出,不等、不擋 GAS
+  try{let _pr=null;try{_pr=profileJson?JSON.parse(profileJson):null}catch(_e2){}d1BackupSubmit(code,year,_pr).catch(()=>{})}catch(_e){} // D1 雙寫:並行送出,不等、不擋 GAS
   const r=await gasCallPost('backupSubmit',{lineUserId,code,year,jsonData,profileJson,bindId:getBindId()},20000);
   return r||{ok:false,error:'GAS無回應'};
 }
@@ -1178,7 +1178,7 @@ async function d1BindEmail(code, email) {
         const today=new Date().toISOString().slice(0,10);
         const key='d1-daily-'+st.code;
         if(localStorage.getItem(key)===today)return;
-        d1BackupSubmit(st.code,st.year||bizParts().y).then(r=>{
+        d1BackupSubmit(st.code,st.year||bizParts().y,{store:st.store||st.storeSel||'',gender:st.gender||'',shift:st.shift||'',workStart:st.workStart||'',workEnd:st.workEnd||''}).then(r=>{
           if(r&&r.ok){try{localStorage.setItem(key,today)}catch(_e){}}
         }).catch(()=>{});
       }catch(_e){}
@@ -1191,7 +1191,7 @@ async function doEmailBackupNow(settings){
   try{
     if(!settings||!settings.code||!isValidEmail(settings.email))return{ok:false,skipped:true};
     const year=settings.year||bizParts().y;
-    try{d1BackupSubmit(settings.code,year).catch(()=>{})}catch(_e){} // D1 雙寫
+    try{d1BackupSubmit(settings.code,year,{store:settings.store||settings.storeSel||'',gender:settings.gender||'',shift:settings.shift||'',workStart:settings.workStart||'',workEnd:settings.workEnd||''}).catch(()=>{})}catch(_e){} // D1 雙寫
     const obj=makePersonalBackup(settings.code,year);
     return await gasEmailBackupSubmit(settings.code,settings.email,year,JSON.stringify(obj));
   }catch(e){return{ok:false,error:String(e)}}

@@ -14,14 +14,20 @@ import { S, tpStr, who } from './gb2n2.js';
 
 const BUSY_TIMEOUT_MS = 3 * 3600_000;      // 做事中 3 小時自動逾時回灰
 const BIND_TTL_MS = 10 * 60_000;           // 綁定碼/邀請參數一次性 10 分鐘
-const SLOT_TIMES = ['10:00', '11:30', '13:00', '14:30', '16:00', '17:30', '19:00', '20:30'];
-const SLOT_MIN = 90;                        // 時段格長度（鎖定以此計）
+const SLOT_MIN = 60;                        // 時段格長度（每 1 小時，鎖定以此計）
+// 項目以名片 Flex 價目頁為準（safety-report/index.html cardShare page3/page4，
+// 對應 index SERVICES F1/B1/F2/B2/FB2/F3/B3/FB3）；加節為加購不列預約項目
 const ITEMS = [
-  { name: '全身指壓 60 分', durationMin: 60 },
-  { name: '全身指壓 90 分', durationMin: 90 },
-  { name: '腳底按摩', durationMin: 60 },
-  { name: '油壓', durationMin: 60 },
+  { name: '腳底按摩 40分鐘', durationMin: 40 },
+  { name: '身體按摩 35分鐘', durationMin: 35 },
+  { name: '腳底+身體按摩 70分鐘', durationMin: 70 },
+  { name: '腳底按摩 70分鐘', durationMin: 70 },
+  { name: '身體按摩 70分鐘', durationMin: 70 },
+  { name: '腳底按摩 110分鐘', durationMin: 110 },
+  { name: '身體按摩 110分鐘', durationMin: 110 },
+  { name: '腳底+身體按摩 120分鐘', durationMin: 120 },
 ];
+const FALLBACK_WORK = { workStart: '09:00', workEnd: '21:00' }; // 名片預設上下工
 const GUEST_IP_LIMIT_HOUR = 10;             // 客人送預約限流：同 IP 每小時
 const GUEST_PHONE_LIMIT_DAY = 5;            // 同電話每 24 小時
 const QUERY_CMDS = ['預約', '我的預約', '查詢預約', '查看老師狀態', '老師狀態', '查預約'];
@@ -60,6 +66,31 @@ const isDate = v => /^\d{4}-\d{2}-\d{2}$/.test(S(v)) && !isNaN(Date.parse(S(v) +
 const isTime = v => /^([01]\d|2[0-3]):[0-5]\d$/.test(S(v));
 const toMin = t => { const [h, m] = S(t).split(':').map(Number); return h * 60 + m; };
 export const overlaps = (t1, d1, t2, d2) => toMin(t1) < toMin(t2) + d2 && toMin(t2) < toMin(t1) + d1;
+// 上下工 → 每 1 小時時段（含上工與下工整點）。晚班跨午夜 17~05：
+// 17..23,24,01..05；time 存實際鐘點（24 顯示、值 00:00），dayOffset=1 表隔日，
+// date 一律歸屬班別日（上工日），鎖定/預約/撞期都以此一致計算。
+export function slotTimesFor(workStart, workEnd) {
+  const sh = Math.floor(toMin(workStart) / 60), eh = Math.floor(toMin(workEnd) / 60);
+  const out = [];
+  for (let h = sh, guard = 0; guard < 25; h++, guard++) {
+    const clock = ((h % 24) + 24) % 24;
+    out.push({ time: String(clock).padStart(2, '0') + ':00',
+      label: (h === 24 ? '24' : String(clock).padStart(2, '0')) + ':00',
+      dayOffset: h >= 24 ? 1 : 0 });
+    if (clock === eh && guard > 0) break;
+    if (sh === eh) break;
+  }
+  return out;
+}
+const isCrossNight = w => toMin(w.workEnd) <= toMin(w.workStart);
+// 班別日+鐘點 → 絕對分鐘（跨午夜且鐘點早於上工＝隔日）
+export function absMin(date, time, work) {
+  let m = Date.parse(date + 'T00:00:00Z') / 60000 + toMin(time);
+  if (work && isCrossNight(work) && toMin(time) < toMin(work.workStart)) m += 1440;
+  return m;
+}
+const nowAbsMinTp = () => Date.parse(tpStr().slice(0, 10) + 'T00:00:00Z') / 60000
+  + toMin(tpStr().slice(11, 16));
 const durationOf = item => {
   const hit = ITEMS.find(i => i.name === S(item).trim());
   if (hit) return hit.durationMin;
@@ -106,6 +137,22 @@ async function teacherInfo(env, codeRaw) {
   return null;
 }
 
+// ---------- 上下工（在店資訊） ----------
+// 來源：index 每日上傳 D1 的 personal_backups.profile_json（settings.workStart/workEnd，
+// 在店資訊填寫）；取最新年度一筆。無資料 fallback 名片預設 09:00~21:00 並標 source。
+async function workHours(env, code) {
+  const vs = codeVariants(code);
+  const row = await q1(env,
+    `SELECT profile_json FROM personal_backups WHERE code IN (${inPh(vs)})
+       AND profile_json IS NOT NULL ORDER BY year DESC, updated_at DESC LIMIT 1`, ...vs);
+  try {
+    const pr = row && row.profile_json ? JSON.parse(row.profile_json) : null;
+    if (pr && isTime(pr.workStart) && isTime(pr.workEnd))
+      return { workStart: pr.workStart, workEnd: pr.workEnd, source: 'profile' };
+  } catch (_e) {}
+  return { ...FALLBACK_WORK, source: 'fallback' };
+}
+
 // ---------- 狀態（3 小時逾時，讀取時判斷並懶更新回灰） ----------
 export function effectiveStatus(row, atMs = now()) {
   if (!row || !row.busy) return { busy: false, since: null, expiresAt: null };
@@ -149,15 +196,22 @@ async function restDates(env, code, from, to) {
 }
 
 // ---------- 撞期檢查（既有預約 + 鎖定時段；不回個資） ----------
-async function findConflicts(env, code, date, time, durationMin) {
+async function findConflicts(env, code, date, time, durationMin, work) {
+  const w = work || await workHours(env, code);
+  const start = absMin(date, time, w), end = start + durationMin;
+  const from = addDays(date, -1), to = addDays(date, 1);
   const out = [];
   const bks = await qAll(env,
-    `SELECT time, duration_min FROM bookings WHERE teacher_code=? AND date=? AND status<>'cancelled'`, code, date);
-  bks.forEach(b => { if (overlaps(time, durationMin, b.time, Number(b.duration_min) || 60))
-    out.push({ type: 'booking', time: S(b.time), durationMin: Number(b.duration_min) || 60 }); });
-  const locks = await qAll(env, 'SELECT time FROM slot_locks WHERE teacher_code=? AND date=?', code, date);
-  locks.forEach(l => { if (overlaps(time, durationMin, l.time, SLOT_MIN))
-    out.push({ type: 'lock', time: S(l.time), durationMin: SLOT_MIN }); });
+    `SELECT date, time, duration_min FROM bookings WHERE teacher_code=? AND date>=? AND date<=? AND status<>'cancelled'`,
+    code, from, to);
+  bks.forEach(b => { const bs = absMin(S(b.date), S(b.time), w);
+    if (start < bs + (Number(b.duration_min) || 60) && bs < end)
+      out.push({ type: 'booking', time: S(b.time), durationMin: Number(b.duration_min) || 60 }); });
+  const locks = await qAll(env,
+    'SELECT date, time FROM slot_locks WHERE teacher_code=? AND date>=? AND date<=?', code, from, to);
+  locks.forEach(l => { const ls = absMin(S(l.date), S(l.time), w);
+    if (start < ls + SLOT_MIN && ls < end)
+      out.push({ type: 'lock', time: S(l.time), durationMin: SLOT_MIN }); });
   return out;
 }
 
@@ -431,21 +485,33 @@ async function guestPage(env, codeRaw, daysRaw) {
   if (!info) return { status: 404, data: { ok: false, error: 'unknown_teacher', message: '查無此老師' } };
   const days = Math.min(30, Math.max(1, parseInt(daysRaw, 10) || 14));
   const from = todayTp(), to = addDays(from, days - 1);
-  const [st, rest, bks, locks] = await Promise.all([
+  const [st, rest, bks, locks, work] = await Promise.all([
     readStatus(env, info.code), restDates(env, info.code, from, to),
-    qAll(env, `SELECT date, time, duration_min FROM bookings WHERE teacher_code=? AND date>=? AND date<=? AND status<>'cancelled'`, info.code, from, to),
-    qAll(env, 'SELECT date, time FROM slot_locks WHERE teacher_code=? AND date>=? AND date<=?', info.code, from, to),
+    qAll(env, `SELECT date, time, duration_min FROM bookings WHERE teacher_code=? AND date>=? AND date<=? AND status<>'cancelled'`,
+      info.code, addDays(from, -1), addDays(to, 1)),
+    qAll(env, 'SELECT date, time FROM slot_locks WHERE teacher_code=? AND date>=? AND date<=?',
+      info.code, addDays(from, -1), addDays(to, 1)),
+    workHours(env, info.code),
   ]);
+  const slotDefs = slotTimesFor(work.workStart, work.workEnd);
+  const nowM = nowAbsMinTp();
   const dayList = [];
   for (let i = 0; i < days; i++) {
     const date = addDays(from, i), isRest = rest.has(date);
     dayList.push({ date, weekday: weekday(date), rest: isRest,
-      slots: SLOT_TIMES.map(time => ({ time, available: !isRest
-        && !bks.some(b => S(b.date) === date && overlaps(time, SLOT_MIN, b.time, Number(b.duration_min) || 60))
-        && !locks.some(l => S(l.date) === date && overlaps(time, SLOT_MIN, l.time, SLOT_MIN)) })) });
+      slots: slotDefs.map(sd => {
+        const start = absMin(date, sd.time, work);
+        const past = start <= nowM;
+        return { time: sd.time, label: sd.label, dayOffset: sd.dayOffset, past,
+          available: !isRest && !past
+            && !bks.some(b => { const bs = absMin(S(b.date), S(b.time), work);
+              return start < bs + (Number(b.duration_min) || 60) && bs < start + SLOT_MIN; })
+            && !locks.some(l => { const ls = absMin(S(l.date), S(l.time), work);
+              return start < ls + SLOT_MIN && ls < start + SLOT_MIN; }) };
+      }) });
   }
   return { status: 200, data: { ok: true, teacher: { code: info.code, store: info.store },
-    status: st, items: ITEMS, days: dayList } };
+    status: st, items: ITEMS, workHours: work, days: dayList } };
 }
 
 function validateBookingInput(body, { self }) {
@@ -526,7 +592,14 @@ export async function handleBooking(req, env, ctx, url) {
       return err(req, 'rate_limited', '此電話今日送出次數已達上限', 429);
     if ((await restDates(env, info.code, v.date, v.date)).has(v.date))
       return err(req, 'rest_day', '老師該日排休，請選其他日期', 409);
-    const conflicts = await findConflicts(env, info.code, v.date, v.time, v.durationMin);
+    const work = await workHours(env, info.code);
+    if (!ITEMS.some(i => i.name === v.item))
+      return err(req, 'bad_item', '請選服務項目');
+    if (!slotTimesFor(work.workStart, work.workEnd).some(sd => sd.time === v.time))
+      return err(req, 'bad_time', '該時間不在老師上下工時段內，請選其他時間');
+    if (absMin(v.date, v.time, work) <= nowAbsMinTp())
+      return err(req, 'past_time', '該時段已過，請選其他時間', 409);
+    const conflicts = await findConflicts(env, info.code, v.date, v.time, v.durationMin, work);
     if (conflicts.length)
       return err(req, 'conflict', '該時段已被預約，請選其他時間', 409, { conflicts });
     const uid = await guestUid(env, body);
@@ -739,23 +812,25 @@ export async function handleBooking(req, env, ctx, url) {
   if (path === '/api/booking/teacher/list') {
     const from = isDate(body.from) ? S(body.from) : todayTp();
     const to = isDate(body.to) ? S(body.to) : addDays(from, 14);
-    const [rows, locks, rest] = await Promise.all([
+    const [rows, locks, rest, work] = await Promise.all([
       qAll(env, `SELECT * FROM bookings WHERE teacher_code=? AND date>=? AND date<=? AND status<>'cancelled'
                  ORDER BY date, time`, code, from, to),
       qAll(env, 'SELECT date, time FROM slot_locks WHERE teacher_code=? AND date>=? AND date<=? ORDER BY date, time', code, from, to),
       restDates(env, code, from, to),
+      workHours(env, code),
     ]);
     return json(req, { ok: true, code, store: auth.store, status: await readStatus(env, code),
       unhandledCount: await unhandledCount(env, code),
       bookings: rows.map(bookingOut),
       locks: locks.map(l => ({ date: S(l.date), time: S(l.time) })),
-      restDates: [...rest].sort(), slotTimes: SLOT_TIMES, items: ITEMS });
+      restDates: [...rest].sort(), workHours: work,
+      slots: slotTimesFor(work.workStart, work.workEnd), items: ITEMS });
   }
   if (path === '/api/booking/teacher/add') {
     const v = validateBookingInput(body, { self: true });
     if (v.error) return err(req, v.error, v.message);
     // 自己輸入不擋：重疊或間隔 <30 分都回警告（預覽 p2 撞期提醒）
-    const conflicts = await findConflicts(env, code, v.date, v.time, v.durationMin);
+    const conflicts = await findConflicts(env, code, v.date, v.time, v.durationMin, await workHours(env, code));
     if (!conflicts.length) {
       const nm = Math.max(0, toMin(v.time) - 30);
       const nearTime = String(Math.floor(nm / 60)).padStart(2, '0') + ':' + String(nm % 60).padStart(2, '0');
