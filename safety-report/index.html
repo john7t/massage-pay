@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1, viewport-fit=cover">
-<title>員工專區 v1.13-212c</title>
+<title>員工專區 v1.13-213c</title>
 <meta property="og:title" content="員工專區">
 <meta property="og:description" content="公告、安全回報、拒接名單、手套團購、價目表等功能入口與說明">
 <meta property="og:type" content="website">
@@ -76,7 +76,7 @@ else{var __u='';try{__u=localStorage.getItem('s2-ui')||''}catch(e){}if(__u!=='cl
 .ul-dr i{position:absolute;left:50%;top:50%;width:14%;height:14%;margin:-7%;border-radius:50%;background:var(--c1,#0071e3);transform:rotate(calc(var(--i) * 30deg)) translateY(calc(var(--s,72px) * -0.42));animation:ul-dr calc(1.2s / var(--k,1)) linear infinite;animation-delay:calc((var(--i) - 12) * 0.1s / var(--k,1))}
 @keyframes ul-dr{0%{opacity:1;scale:1}100%{opacity:.12;scale:.6}}
 @media (prefers-reduced-motion:reduce){.ul-dr i{animation:none;opacity:calc(1 - var(--i) * .07);scale:calc(1 - var(--i) * .035)}}
-.s2-boot{min-height:100vh;display:flex;align-items:center;justify-content:center}
+.s2-boot{min-height:100vh;display:flex;align-items:center;justify-content:center;opacity:0;animation:s2bootin .3s ease .45s forwards}@keyframes s2bootin{to{opacity:1}}
 /* 2 系列白底主題(v1.13-048):預排休 PDF 頁(s2-nolight)不套用 */
 html:not(.s2-nolight) body{background:#ffffff !important;color:#111827 !important}
 html:not(.s2-nolight) .bg-gray-900{background-color:#ffffff !important}
@@ -3271,7 +3271,9 @@ html.cf-snow [style*="gradient"],html.cf-snow [style*="gradient"] *{color:inheri
         return false;
       }
     })();
-    const [phase, setPhase] = useState(noParam ? 'intro' : cn2Cached ? 's2' : 'liffInit');
+    const __modParam = (() => { try { const q = new URLSearchParams(location.search); return ['s2','sp','n2','b2','gb2','lv2','my2','fd2','sb2','cn2'].some(k => q.has(k)); } catch (_e) { return false; } })();
+    if (__modParam) window.__s2Warm = true; // 直接進功能頁,LIFF 背景 init,模組 API 等 __liffReady
+    const [phase, setPhase] = useState(noParam ? 'intro' : (cn2Cached || __modParam) ? 's2' : 'liffInit');
     const [profile, setProfile] = useState(null);
     const [userProfile, setUserProfile] = useState(null);
     const [liffErr, setLiffErr] = useState('');
@@ -3378,13 +3380,7 @@ html.cf-snow [style*="gradient"],html.cf-snow [style*="gradient"] *{color:inheri
       };
       if (LIFF_ID_HARDCODED) {
         if (kioskOn && !kioskUnlockFlow) return;
-        if (!cn2Cached && !kioskUnlockFlow && !kioskOn && (s2p || spp || n2p !== null || b2p !== null || gb2p !== null || lv2p !== null || my2p !== null || fd2p !== null || sb2p !== null) && (() => {
-          try {
-            return !!localStorage.getItem('s2:lastuid');
-          } catch (_e) {
-            return false;
-          }
-        })()) {
+        if (!cn2Cached && !kioskUnlockFlow && !kioskOn && (s2p || spp || n2p !== null || b2p !== null || gb2p !== null || lv2p !== null || my2p !== null || fd2p !== null || sb2p !== null)) {
           window.__s2Warm = true;
           setPhase('s2');
           let tm2 = 0,
