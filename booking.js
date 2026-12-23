@@ -1,4 +1,4 @@
-/* booking.js v1.0-025 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
+/* booking.js v1.0-026 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
    功能：頂部 #編號 旁「做事中（紅）/沒做事（灰）」切換、自約按鈕小紅點、
          預約設定入口（老師端 TG-only：1綁TG 2認領此設備，完成後收合並顯示給客人綁定；
          LINE 綁定保留為備份認證次要入口：方式一 LINE 登入按鈕、方式二主動式認證貼碼）。
@@ -551,7 +551,7 @@
       title: 'Không đăng nhập được LINE? Hãy xác thực chủ động',
       desc: 'Sao chép mã liên kết rồi dán vào tài khoản LINE chính thức. Hệ thống sẽ kiểm tra LINE của bạn đã liên kết mã giáo viên chưa.',
       copy: 'Sao chép mã liên kết', openOA: 'Mở tài khoản LINE chính thức',
-      check: 'Đã dán, kiểm tra xác thực', skip: 'Bỏ qua, điền thông tin để bắt đầu',
+      check: 'Đã dán, kiểm tra xác thực',
       paste: 'Nội dung dán: ', fail: 'Tạo mã thất bại, thử lại sau',
       notYet: 'Chưa xác thực, hãy dán mã vào tài khoản chính thức rồi kiểm tra lại',
       okBound: '✓ Xác thực thành công, đang vào…', okNew: '✓ Xác thực thành công, hãy điền mã giáo viên và chi nhánh',
@@ -562,7 +562,7 @@
       title: '無法完成 LINE 登入？改以主動式認證方式驗證',
       desc: '複製綁定碼貼到 LINE 官方帳號送出，系統會檢查你的 LINE 是否已綁定老師編號，不用先輸入編號。',
       copy: '複製綁定碼', openOA: '開啟 LINE 官方帳號',
-      check: '已貼上，檢查驗證情形', skip: '先跳過，填寫資料開始使用',
+      check: '已貼上，檢查驗證情形',
       paste: '貼上文字：', fail: '綁定碼產生失敗，請稍後再試',
       notYet: '尚未驗證完成，請把綁定碼貼到官方帳號送出後再檢查',
       okBound: '✓ 驗證完成，進入下一步…', okNew: '✓ 驗證完成，請填寫老師編號與分店',
@@ -637,15 +637,9 @@
       '<div style="color:#6b6b70;font-size:13.5px;line-height:1.55;margin-top:6px">' + esc(T.desc) + '</div>' +
       '<div id="obCodeBox"><div style="color:#6b6b70;text-align:center;margin:22px 0">' + esc(T.generating) + '</div></div>' +
       '<div id="obMsg" style="color:#c81e2b;font-size:13px;text-align:center;margin-top:10px;min-height:16px"></div>' +
-      '<button id="obSkip" style="display:block;width:100%;border:0;cursor:pointer;background:transparent;color:#6b6b70;font-size:14px;font-weight:600;padding:10px;margin-top:2px">' + esc(T.skip) + '</button>' +
       '</div>';
     document.body.appendChild(wrap);
     var msg = wrap.querySelector('#obMsg'), pending = null, obClaim = '';
-    wrap.querySelector('#obSkip').addEventListener('click', function () {
-      wrap.remove(); obClearAuth();
-      try { localStorage.removeItem('onboard-flow-marker'); } catch (e) {}
-      if (onProceed) onProceed('');
-    });
     obApi('/api/booking/onboard/line-code', {}).then(function (j) {
       if (!j.ok) throw new Error(j.message || T.fail);
       obClaim = j.claimToken || '';
