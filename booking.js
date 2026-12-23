@@ -1,4 +1,4 @@
-/* booking.js v1.0-020 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
+/* booking.js v1.0-021 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
    功能：頂部 #編號 旁「做事中（紅）/沒做事（灰）」切換、自約按鈕小紅點、
          預約設定入口（老師端 TG-only：1綁TG 2認領此設備，完成後收合並顯示給客人綁定；
          LINE 綁定保留為備份認證次要入口：方式一 LINE 登入按鈕、方式二主動式認證貼碼）。
@@ -69,7 +69,7 @@
     if (path === '/api/booking/bind/tg-invite') return { ok: true, code: code() || '122', param: 'bind_122_7K2P9xQwEr', manualCode: 'TG-7K2P9X', url: 'https://t.me/messaget_tw_bot?start=bind_122_7K2P9xQwEr', expiresAt: Date.now() + 582000, ttlSec: 600 };
     if (path === '/api/booking/bind/tg-device-code') return { ok: true, code: code() || '122', sent: true, expiresAt: Date.now() + 582000, ttlSec: 600 };
     if (path === '/api/booking/bind/tg-device-verify') {
-      if (String(body.confirmCode || '').replace(/\D/g, '') !== '67996') throw new Error('確認碼不正確，請確認 TG 訊息後再輸入');
+      if (String(body.confirmCode || '').replace(/\D/g, '') !== '67996') throw new Error('確認碼不正確，請確認通知APP訊息後再輸入');
       mockState.deviceBound = true; return { ok: true, code: code() || '122', deviceBound: true, syncToken: 'mock-sync' };
     }
     if (path === '/api/booking/pair-code') return { ok: true, code: code() || '122', pairCode: '01224839', formatted: '0122 4839' };
@@ -256,7 +256,7 @@
   function navHtml() {
     // 步驟導航（TG-only）：1 綁定 TG 2 認領此設備；完成打勾、目前高亮
     var cur = selfDone() ? 3 : bind.tgBound ? 2 : 1;
-    var labs = ['綁定 TG', '認領此設備'];
+    var labs = ['綁定 通知APP', '認領此設備'];
     var h = '<div class="nav">';
     for (var i = 1; i <= 2; i++) {
       var cls = i < cur ? 'done' : i === cur ? 'cur' : '';
@@ -266,38 +266,38 @@
     return h + '</div>';
   }
   function tgDownloadHtml() {
-    return '<div class="sub" style="margin-top:14px">還沒有 Telegram？先下載：</div>' +
-      '<div class="dlrow"><a class="btn ghost" target="_blank" rel="noopener" href="' + TG_IOS + '">iOS 下載 TG</a>' +
-      '<a class="btn ghost" target="_blank" rel="noopener" href="' + TG_ANDROID + '">Android 下載 TG</a></div>';
+    return '<div class="sub" style="margin-top:14px">還沒有通知APP？先下載：</div>' +
+      '<div class="dlrow"><a class="btn ghost" target="_blank" rel="noopener" href="' + TG_IOS + '">iOS 下載通知APP</a>' +
+      '<a class="btn ghost" target="_blank" rel="noopener" href="' + TG_ANDROID + '">Android 下載通知APP</a></div>';
   }
   function tgStepHtml() {
-    if (bind.tgBound) return '<div class="step"><div class="num done">✓</div><div><b>綁定 TG</b><span>已綁定，客人送預約會通知你的 TG</span></div></div>';
+    if (bind.tgBound) return '<div class="step"><div class="num done">✓</div><div><b>綁定 通知APP</b><span>已綁定，客人送預約會通知你的通知APP</span></div></div>';
     ensureTgInvite();
-    return '<div class="step"><div class="num">1</div><div><b>綁定 TG 收預約通知</b><span>點邀請連結加入，自動帶入你的個人參數，不用再輸入代碼。老師端不用綁 LINE，客人透過官方帳號配對即可。</span></div></div>' +
+    return '<div class="step"><div class="num">1</div><div><b>綁定APP 收客人預約的通知</b><span>安裝完APP後 再點 綁定設備 按鈕，會自動帶入你的個人參數。客人仍是以透過LINE官方帳號進行預約配對。</span></div></div>' +
       (bind.tgInviteUrl ? '<div class="linkbox">' + esc(bind.tgInviteUrl) + '</div>' +
-        '<a class="btn" id="bkOpenTg" target="_blank" rel="noopener" href="' + esc(bind.tgInviteUrl) + '">開啟 Telegram 加入</a>' +
+        '<a class="btn" id="bkOpenTg" target="_blank" rel="noopener" href="' + esc(bind.tgInviteUrl) + '">開啟通知APP加入</a>' +
         '<button class="btn ghost" id="bkCopyTg">複製邀請連結</button>' +
         (tgJoinClicked ? '<button class="btn ghost" id="bkCheckTg">檢查綁定情形</button>' +
           (tgCheckMsg ? '<div class="sub" style="text-align:center;margin-top:8px">' + esc(tgCheckMsg) + '</div>' : '') : '') +
         (bind.tgManualCode ? '<div class="sub" style="text-align:center;margin-top:8px">或加入 bot 後輸入個人唯一碼：<b>' + esc(bind.tgManualCode) + '</b></div>' : '')
-        : bind.tgManualCode ? '<div class="sub" style="text-align:center;margin-top:10px">加入預約通知 bot 後輸入個人唯一碼：</div><div class="code" style="font-size:34px">' + esc(bind.tgManualCode) + '</div><div class="sub" style="text-align:center">（邀請連結待後端設定 TG_BOT_USERNAME 後提供）</div>'
-        : '<div class="sub">TG 邀請連結產生中…</div>') +
-      '<div class="note">連結含你的個人參數，一次性、10 分鐘有效。加入後 bot 會回「綁定完成」，之後客人送預約就通知你的 TG，並可從 Mini App 看預約頁。</div>' +
+        : bind.tgManualCode ? '<div class="sub" style="text-align:center;margin-top:10px">加入通知APP後輸入個人唯一碼：</div><div class="code" style="font-size:34px">' + esc(bind.tgManualCode) + '</div><div class="sub" style="text-align:center">（邀請連結待後端設定後提供）</div>'
+        : '<div class="sub">通知APP邀請連結產生中…</div>') +
+      '<div class="note">連結含你的個人參數，一次性、10 分鐘有效。加入後會回「綁定完成」，之後客人送預約就通知你的通知APP，並可從通知APP看預約頁。</div>' +
       tgDownloadHtml();
   }
   function deviceStepHtml() {
     if (bind.deviceBound) return '<div class="step"><div class="num done">✓</div><div><b>認領此設備</b><span>已綁定設備，客人配對碼已可使用</span></div></div>';
-    if (!bind.tgBound) return '<div class="step"><div class="num wait">2</div><div><b>認領此設備</b><span>完成步驟 1 綁定 TG 後開啟</span></div></div>';
+    if (!bind.tgBound) return '<div class="step"><div class="num wait">2</div><div><b>認領此設備</b><span>完成步驟 1 綁定 通知APP 後開啟</span></div></div>';
     return '<div class="step"><div class="num">2</div><div><b>認領此設備</b><span>' +
-      '這編號已綁定設備，請輸入 TG 上面的確認碼完成本人確認。' +
+      '這編號已綁定設備，請輸入通知APP上面的確認碼完成本人確認。' +
       (bind.everDeviceBound ? '<br>之所以這台未綁定，可能是：<br>1. 你用不同的手機<br>2. 你用不同的瀏覽器<br>3. 你重置過<br>4. 你清除過瀏覽器暫存／快取<br>5. 你用無痕模式開啟' : '') +
       '</span></div></div>' +
       '<button class="btn" id="bkSendTgCode"' + (tgCodeBusy ? ' disabled' : '') + '>' +
-      (tgCodeBusy ? '傳送中…' : tgCodeSent ? '重新傳送確認碼到我的 TG' : '傳送確認碼到我的 TG') + '</button>' +
+      (tgCodeBusy ? '傳送中…' : tgCodeSent ? '重新傳送確認碼到我的通知APP' : '傳送確認碼到我的通知APP') + '</button>' +
       (tgCodeSent
         ? '<input class="inp" id="bkTgCodeInput" inputmode="numeric" autocomplete="one-time-code" maxlength="5" placeholder="確認碼">' +
           '<button class="btn" id="bkVerifyTgCode">輸入確認碼認領</button>' +
-          '<div class="sub" style="text-align:center;margin-top:8px">確認碼已傳到你的 TG，10 分鐘內有效、一次性</div>'
+          '<div class="sub" style="text-align:center;margin-top:8px">確認碼已傳到你的通知APP，10 分鐘內有效、一次性</div>'
         : '');
   }
   function renderSelf(force) {
@@ -361,8 +361,8 @@
     updateCheckBtn();
     api('/api/booking/bind/status', {}).then(function (j) {
       bind = Object.assign({}, bind, j);
-      tgCheckMsg = j.tgBound ? '已綁定 TG，進入步驟 2 認領此設備'
-        : '尚未偵測到綁定：請確認已在 TG 按 Start／送出個人唯一碼，bot 回「綁定完成」後再檢查';
+      tgCheckMsg = j.tgBound ? '已綁定通知APP，進入步驟 2 認領此設備'
+        : '尚未偵測到綁定：請確認已在通知APP按開始／送出個人唯一碼，回「綁定完成」後再檢查';
       renderSelf(true); updateCheckBtn();
     }).catch(function () {
       tgCheckMsg = '檢查失敗，請稍後再試'; renderSelf(true); updateCheckBtn();
@@ -384,13 +384,13 @@
   function verifyTgDeviceCode() {
     var inp = document.getElementById('bkTgCodeInput');
     var v = inp ? String(inp.value || '').replace(/\D/g, '') : '';
-    if (!/^\d{5}$/.test(v)) { setErr('確認碼是 5 位數字，請看 TG 訊息輸入'); return; }
+    if (!/^\d{5}$/.test(v)) { setErr('確認碼是 5 位數字，請看通知APP訊息輸入'); return; }
     api('/api/booking/bind/tg-device-verify', { confirmCode: v }).then(function (j) {
       if (j.syncToken) { try { localStorage.setItem('d1-sync-token', j.syncToken); } catch (e) {} }
       bind.deviceBound = true; tgCodeSent = false; setErr('');
       renderSelf(true); loadBindStatus();
     }).catch(function (e) {
-      setErr(e && e.message || '確認碼不正確，請確認 TG 訊息後再輸入');
+      setErr(e && e.message || '確認碼不正確，請確認通知APP訊息後再輸入');
     });
   }
   /* ── LINE 備份認證（次要入口）：方式一 LINE 登入按鈕 / 方式二主動式認證 ──
@@ -417,7 +417,7 @@
     if (!lineBackupOpen) {
       el.innerHTML = '<button class="collapse" id="bkLineToggle"><span class="tag">LINE 備份認證</span>' +
         '<span class="chev">▾</span></button>' +
-        '<div class="sub" style="margin-top:8px">備份與 2 系列登入方式之一，老師端預約綁定以 TG 為主，不用先做這裡。</div>';
+        '<div class="sub" style="margin-top:8px">備份與 2 系列登入方式之一，老師端預約綁定以通知APP為主，不用先做這裡。</div>';
       document.getElementById('bkLineToggle').addEventListener('click', function () {
         lineBackupOpen = true; renderLineBackup(true);
       });

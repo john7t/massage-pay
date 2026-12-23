@@ -254,7 +254,7 @@ input,select{flex:1;border:1.5px solid var(--line);border-radius:12px;padding:11
         render();
       }).catch(function (e) {
         app.innerHTML = '<div class="card"><h1>老點預約</h1><div class="sub">' + esc(e && e.message || '目前連不上預約系統，請稍後再試') +
-          (tg ? '。若尚未綁定 TG，請先到預約設定頁完成綁定。' : '。請確認已登入 LINE 或從老師頁開啟。') + '</div></div>';
+          (tg ? '。若尚未綁定通知APP，請先到預約設定頁完成綁定。' : '。請確認已登入 LINE 或從老師頁開啟。') + '</div></div>';
       });
     }
     function conflicts() {

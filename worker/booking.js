@@ -649,7 +649,7 @@ export async function handleBooking(req, env, ctx, url) {
     }
     if (path === '/api/booking/bind/tg-device-code') {
       // 新瀏覽器認領：編號已綁 TG 才傳確認碼到老師 TG（未綁先走 TG 邀請綁定）
-      if (!tgRow) return err(req, 'tg_not_bound', '此編號尚未綁定 TG，請先完成 TG 綁定', 409);
+      if (!tgRow) return err(req, 'tg_not_bound', '此編號尚未綁定通知APP，請先完成通知APP綁定', 409);
       if (deviceBound) return json(req, { ok: true, code, deviceBound: true, message: '此設備已綁定' });
       const rl = await bindGenRateLimit(req, env, code, 'bk-tgdev');
       if (rl.error) return err(req, rl.error, rl.message, rl.status);
@@ -661,7 +661,7 @@ export async function handleBooking(req, env, ctx, url) {
       return json(req, { ok: true, code, sent: true, expiresAt: r.expiresAt, ttlSec: BIND_TTL_MS / 1000 });
     }
     if (path === '/api/booking/bind/tg-device-verify') {
-      if (!tgRow) return err(req, 'tg_not_bound', '此編號尚未綁定 TG，請先完成 TG 綁定', 409);
+      if (!tgRow) return err(req, 'tg_not_bound', '此編號尚未綁定通知APP，請先完成通知APP綁定', 409);
       const digits = normPairCode(S(body.confirmCode || '').replace(/^確認碼\s*[:：]?\s*/, ''));
       if (!/^\d{5}$/.test(digits)) return err(req, 'bad_confirm_code', '確認碼是 5 位數字，請看 TG 訊息輸入');
       const rl = await bindGenRateLimit(req, env, code, 'bk-tgdev-verify');
@@ -693,7 +693,7 @@ export async function handleBooking(req, env, ctx, url) {
     // 已綁 LINE 但未綁定設備：允許產生綁定碼認領設備，貼碼時 webhook 比對 userId，
     // 同人才發 token、不同人擋下（見 handleBookingLineEvent），不會被劫持換綁。
     if (!auth0 && !isLine && tgRow)
-      return err(req, 'already_bound', '此編號已綁定 TG，如需換綁請聯絡主管重置', 409);
+      return err(req, 'already_bound', '此編號已綁定通知APP，如需換綁請聯絡主管重置', 409);
     const method = isLine ? 'bk-bind' : 'bk-tg';
     const rl = await bindGenRateLimit(req, env, code, method);
     if (rl.error) return err(req, rl.error, rl.message, rl.status);
@@ -830,7 +830,7 @@ export async function handleTgUpdate(env, update) {
     await tgSend(env, chatId,
       `${normCode(bound.teacher_code)} 號老師，目前未處理預約 ${n} 筆。客人送預約時會通知到這裡。`, miniAppBtn(env));
   } else {
-    await tgSend(env, chatId, '這是雲心閣預約通知 bot。請從預約設定頁點邀請連結加入，完成綁定後客人預約會通知到這裡。');
+    await tgSend(env, chatId, '這是雲心閣通知APP。請從預約設定頁點綁定設備按鈕加入，完成綁定後客人預約會通知到這裡。');
   }
   return { ok: true, handled: 'tg-info' };
 }
