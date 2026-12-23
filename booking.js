@@ -1,7 +1,7 @@
-/* booking.js v1.0-016 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
+/* booking.js v1.0-017 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
    功能：頂部 #編號 旁「做事中（紅）/沒做事（灰）」切換、自約按鈕小紅點、
-         預約設定入口（綁自己全白卡片開始綁定、步驟導航 1綁定此設備 2貼上送出 3綁TG、
-         完成後收合並顯示給客人綁定、官方帳號 QR、TG 邀請、客人配對碼）。
+         預約設定入口（老師端 TG-only：1綁TG 2認領此設備，完成後收合並顯示給客人綁定；
+         LINE 綁定保留為備份認證次要入口：方式一 LINE 登入按鈕、方式二主動式認證貼碼）。
    碼格式：綁定碼 6 碼（首次綁定）/確認碼 5 碼（已綁其他設備本人確認），
          複製含前綴完整文字（例：確認碼 67996）；客人配對碼 8 位 4+4 不變。
    後端介面（worker/booking.js 實際路徑，POST JSON；身分帶 code + LINE accessToken
@@ -11,6 +11,8 @@
      /api/booking/bind/line-code     {code} -> {ok,bindCode,expiresAt,ttlSec}
      /api/booking/bind/status        {code} -> {ok,lineBound,tgBound,guestCount,pairCode,...}
      /api/booking/bind/tg-invite     {code} -> {ok,url,manualCode,expiresAt}（url 需 TG_BOT_USERNAME）
+     /api/booking/bind/tg-device-code   {code} -> {ok,sent,expiresAt}（確認碼傳到老師 TG）
+     /api/booking/bind/tg-device-verify {code,confirmCode} -> {ok,deviceBound,syncToken}
      /api/booking/pair-code          {code} -> {ok,pairCode,formatted}
    官方帳號 QR：repo 無官方 QR 真圖，以 OA 加好友連結 https://lin.ee/58Dsob3 產生 QR（待 Chuan 確認真圖）。
    LIFF 預約鈕 ?bk=<編號> 若落在 index，轉 booking2.html?code=<編號> 開客人頁。
@@ -39,7 +41,7 @@
   var mockKind = (location.search.match(/[?&]state=(\w+)/) || [])[1] || '';
   var mockState = { busy: true, since: '14:20', pending: 2, lineBound: true, tgBound: false, pairedGuests: 18, deviceBound: false, everDeviceBound: /[?&]ever=1/.test(location.search) };
   if (mockKind === 'start') { mockState.lineBound = false; }
-  if (mockKind === 'existing') { mockState.everDeviceBound = true; }
+  if (mockKind === 'existing') { mockState.everDeviceBound = true; mockState.tgBound = true; }
   if (mockKind === 'done') { mockState.deviceBound = true; mockState.tgBound = true; mockState.everDeviceBound = true; }
   function api(path, body) {
     body = body || {}; body.code = body.code || code();
@@ -65,6 +67,11 @@
     }
     if (path === '/api/booking/bind/status') return { ok: true, code: code() || '122', lineBound: mockState.lineBound, tgBound: mockState.tgBound, deviceBound: mockState.deviceBound, everDeviceBound: mockState.everDeviceBound, deviceLabel: mockState.deviceBound ? '已綁定設備' : '未綁定設備', guestCount: mockState.pairedGuests, pairCode: '01224839', status: st, unhandledCount: mockState.pending };
     if (path === '/api/booking/bind/tg-invite') return { ok: true, code: code() || '122', param: 'bind_122_7K2P9xQwEr', manualCode: 'TG-7K2P9X', url: 'https://t.me/messaget_tw_bot?start=bind_122_7K2P9xQwEr', expiresAt: Date.now() + 582000, ttlSec: 600 };
+    if (path === '/api/booking/bind/tg-device-code') return { ok: true, code: code() || '122', sent: true, expiresAt: Date.now() + 582000, ttlSec: 600 };
+    if (path === '/api/booking/bind/tg-device-verify') {
+      if (String(body.confirmCode || '').replace(/\D/g, '') !== '67996') throw new Error('確認碼不正確，請確認 TG 訊息後再輸入');
+      mockState.deviceBound = true; return { ok: true, code: code() || '122', deviceBound: true, syncToken: 'mock-sync' };
+    }
     if (path === '/api/booking/pair-code') return { ok: true, code: code() || '122', pairCode: '01224839', formatted: '0122 4839' };
     return { ok: true };
   }
@@ -119,7 +126,9 @@
     '#bkOverlay .nav .n.cur .lab{color:' + TH.accent + ';font-weight:800}#bkOverlay .nav .n.done .lab{color:#06a34a}',
     '#bkOverlay .collapse{display:flex;justify-content:space-between;align-items:center;cursor:pointer;background:none;border:0;width:100%;padding:0;color:' + TH.text + ';font:inherit;text-align:left}',
     '#bkOverlay .collapse .ok{color:#06a34a;font-weight:800;font-size:14px}',
-    '#bkOverlay .collapse .chev{color:' + TH.sub + ';font-size:18px;margin-left:8px}'
+    '#bkOverlay .collapse .chev{color:' + TH.sub + ';font-size:18px;margin-left:8px}',
+    '#bkOverlay .inp{display:block;width:100%;box-sizing:border-box;border:1.5px solid ' + TH.line + ';border-radius:14px;padding:13px;font-size:22px;font-weight:800;letter-spacing:6px;text-align:center;color:' + TH.text + ';background:#fff;margin-top:12px}',
+    '#bkOverlay .dlrow{display:flex;gap:10px;margin-top:12px}#bkOverlay .dlrow .btn{flex:1;margin-top:0;font-size:14.5px;padding:12px 6px}'
   ].join('');
   document.head.appendChild(style);
 
@@ -180,6 +189,7 @@
   /* ── 預約設定 overlay（p10 入口 / p11 步驟1-2 / p12 步驟3 / p13 給客人綁定）── */
   var overlay = null, pollTimer = null, countTimer = null, bind = {}, pair = {}, claimToken = '';
   var selfStarted = false, selfExpanded = false, pendingCode = null, codeGenerating = false;
+  var tgCodeSent = false, tgCodeBusy = false, lineBackupOpen = false;
   function fmtPair(c) { c = String(c || '').replace(/\s/g, ''); return c.length === 8 ? c.slice(0, 4) + ' ' + c.slice(4) : c; }
   function copyText(t, btn) {
     function done() { if (btn) { var o = btn.textContent; btn.textContent = '已複製 ✓'; setTimeout(function () { btn.textContent = o; }, 1500); } }
@@ -194,6 +204,7 @@
   function openSettings() {
     if (overlay) return;
     selfStarted = false; selfExpanded = false; pendingCode = null; codeGenerating = false;
+    tgCodeSent = false; tgCodeBusy = false; lineBackupOpen = false;
     overlay = document.createElement('div'); overlay.id = 'bkOverlay';
     overlay.innerHTML =
       '<div class="top"><div class="brand">雲心閣 <span>養生會館</span></div>' +
@@ -202,10 +213,11 @@
       '<div class="card"><h1>老點預約設定（測試版）</h1><div class="sub">客人透過 LINE 官方帳號預約，<b>不用加老師私人 LINE</b>。</div></div>' +
       '<div class="card white" id="bkSelfCard"><div id="bkSelf"></div></div>' +
       '<div class="card" id="bkPairCard" style="display:none"><span class="tag">給客人綁定</span><div id="bkPair"></div></div>' +
+      '<div class="card" id="bkLineCard"><div id="bkLine"></div></div>' +
       '<div class="err" id="bkErr"></div>';
     document.body.appendChild(overlay);
     document.getElementById('bkClose').addEventListener('click', closeSettings);
-    loadBindStatus(); loadPair();
+    loadBindStatus(); loadPair(); renderLineBackup();
     pollTimer = setInterval(loadBindStatus, 3000);
   }
   function closeSettings() {
@@ -217,7 +229,7 @@
   function loadBindStatus() {
     api('/api/booking/bind/status', {}).then(function (j) {
       if (j.syncToken) { try { localStorage.setItem('d1-sync-token', j.syncToken); } catch (e) {} claimToken = ''; }
-      bind = Object.assign({}, bind, j); setErr(''); renderSelf(); renderGuestCount();
+      bind = Object.assign({}, bind, j); setErr(''); renderSelf(); renderGuestCount(); renderLineBackup();
     }).catch(function (e) { setErr('綁定狀態暫時無法顯示：' + (e && e.message || '連不上預約後端')); renderSelf(); });
   }
   var tgInviteFetching = false;
@@ -229,43 +241,124 @@
       bind.tgInviteUrl = j.url || ''; bind.tgManualCode = j.manualCode || ''; bind.tgInviteExpiresAt = j.expiresAt || 0;
     }).catch(function () { bind.tgManualCode = ''; }).then(function () { tgInviteFetching = false; renderSelf(true); });
   }
-  function selfDone() { return !!(bind.deviceBound && bind.tgBound); }
+  function selfDone() { return !!(bind.deviceBound && bind.tgBound); } /* TG-only：綁 TG＋認領設備完成 */
   function selfHasProgress() {
-    return !!(bind.lineBound || bind.deviceBound || bind.tgBound || bind.everDeviceBound);
+    return !!(bind.deviceBound || bind.tgBound || bind.everDeviceBound);
   }
+  var TG_IOS = 'https://apps.apple.com/tw/app/telegram-messenger/id686449807';
+  var TG_ANDROID = 'https://play.google.com/store/apps/details?id=org.telegram.messenger';
   function navHtml() {
-    // 步驟導航：1 綁定此設備 2 貼上送出 3 綁 TG；完成打勾、目前高亮、未到灰色
-    var done = selfDone();
-    var cur = done ? 4 : bind.deviceBound ? 3 : pendingCode ? 2 : 1;
-    var labs = ['綁定此設備', '貼上送出', '綁 TG'];
+    // 步驟導航（TG-only）：1 綁定 TG 2 認領此設備；完成打勾、目前高亮
+    var cur = selfDone() ? 3 : bind.tgBound ? 2 : 1;
+    var labs = ['綁定 TG', '認領此設備'];
     var h = '<div class="nav">';
-    for (var i = 1; i <= 3; i++) {
+    for (var i = 1; i <= 2; i++) {
       var cls = i < cur ? 'done' : i === cur ? 'cur' : '';
       h += '<div class="n ' + cls + '"><div class="dot">' + (i < cur ? '✓' : i) +
         '</div><div class="lab">' + labs[i - 1] + '</div></div>';
     }
     return h + '</div>';
   }
-  function step1Html() {
-    // 步驟 1＝綁定此設備（產生綁定碼/確認碼貼官方帳號）；完成才打勾
-    if (bind.deviceBound) return '<div class="step"><div class="num done">✓</div><div><b>綁定此設備</b><span>已綁定設備' +
-      (bind.lineName ? '・' + esc(bind.lineName) : '') + '，客人配對碼已可使用</span></div></div>';
-    return '<div class="step"><div class="num">1</div><div><b>綁定此設備</b><span>' +
-      (bind.everDeviceBound
-        ? '這編號已綁定過其他設備<br>請先完成本人確認<br>請把確認碼貼到 LINE 官方帳號上<br>' +
-          '之所以這台未綁定，可能是：<br>' +
-          '1. 你用不同的手機<br>2. 你用不同的瀏覽器<br>3. 你重置過<br>' +
-          '4. 你清除過瀏覽器暫存／快取<br>5. 你用無痕模式開啟'
-        : '產生綁定碼貼到 LINE 官方帳號完成綁定，把預約系統綁到你這台設備上，之後你可以透過已配對的設備，產生配對碼，提供給客人來配對到你的號碼上，才能進行老點預約。') +
-      '</span></div></div>';
+  function tgDownloadHtml() {
+    return '<div class="sub" style="margin-top:14px">還沒有 Telegram？先下載：</div>' +
+      '<div class="dlrow"><a class="btn ghost" target="_blank" rel="noopener" href="' + TG_IOS + '">iOS 下載 TG</a>' +
+      '<a class="btn ghost" target="_blank" rel="noopener" href="' + TG_ANDROID + '">Android 下載 TG</a></div>';
   }
-  function step3WaitHtml() {
-    return '<div class="step"><div class="num wait">3</div><div><b>綁定 TG</b><span>完成步驟 1、2 後開啟，客人送預約 TG 立刻通知你</span></div></div>';
+  function tgStepHtml() {
+    if (bind.tgBound) return '<div class="step"><div class="num done">✓</div><div><b>綁定 TG</b><span>已綁定，客人送預約會通知你的 TG</span></div></div>';
+    ensureTgInvite();
+    return '<div class="step"><div class="num">1</div><div><b>綁定 TG 收預約通知</b><span>點邀請連結加入，自動帶入你的個人參數，不用再輸入代碼。老師端不用綁 LINE，客人透過官方帳號配對即可。</span></div></div>' +
+      (bind.tgInviteUrl ? '<div class="linkbox">' + esc(bind.tgInviteUrl) + '</div>' +
+        '<a class="btn" target="_blank" rel="noopener" href="' + esc(bind.tgInviteUrl) + '">開啟 Telegram 加入</a>' +
+        '<button class="btn ghost" id="bkCopyTg">複製邀請連結</button>' +
+        (bind.tgManualCode ? '<div class="sub" style="text-align:center;margin-top:8px">或加入 bot 後輸入個人唯一碼：<b>' + esc(bind.tgManualCode) + '</b></div>' : '')
+        : bind.tgManualCode ? '<div class="sub" style="text-align:center;margin-top:10px">加入預約通知 bot 後輸入個人唯一碼：</div><div class="code" style="font-size:34px">' + esc(bind.tgManualCode) + '</div><div class="sub" style="text-align:center">（邀請連結待後端設定 TG_BOT_USERNAME 後提供）</div>'
+        : '<div class="sub">TG 邀請連結產生中…</div>') +
+      '<div class="note">連結含你的個人參數，一次性、10 分鐘有效。加入後 bot 會回「綁定完成」，之後客人送預約就通知你的 TG，並可從 Mini App 看預約頁。</div>' +
+      tgDownloadHtml();
   }
-  function step2DoneHtml() {
-    return '<div class="step"><div class="num done">✓</div><div><b>到官方帳號貼上送出</b><span>已驗證完成</span></div></div>';
+  function deviceStepHtml() {
+    if (bind.deviceBound) return '<div class="step"><div class="num done">✓</div><div><b>認領此設備</b><span>已綁定設備，客人配對碼已可使用</span></div></div>';
+    if (!bind.tgBound) return '<div class="step"><div class="num wait">2</div><div><b>認領此設備</b><span>完成步驟 1 綁定 TG 後開啟</span></div></div>';
+    return '<div class="step"><div class="num">2</div><div><b>認領此設備</b><span>' +
+      '這編號已綁定設備，請輸入 TG 上面的確認碼完成本人確認。' +
+      (bind.everDeviceBound ? '<br>之所以這台未綁定，可能是：<br>1. 你用不同的手機<br>2. 你用不同的瀏覽器<br>3. 你重置過<br>4. 你清除過瀏覽器暫存／快取<br>5. 你用無痕模式開啟' : '') +
+      '</span></div></div>' +
+      '<button class="btn" id="bkSendTgCode"' + (tgCodeBusy ? ' disabled' : '') + '>' +
+      (tgCodeBusy ? '傳送中…' : tgCodeSent ? '重新傳送確認碼到我的 TG' : '傳送確認碼到我的 TG') + '</button>' +
+      (tgCodeSent
+        ? '<input class="inp" id="bkTgCodeInput" inputmode="numeric" autocomplete="one-time-code" maxlength="5" placeholder="確認碼">' +
+          '<button class="btn" id="bkVerifyTgCode">輸入確認碼認領</button>' +
+          '<div class="sub" style="text-align:center;margin-top:8px">確認碼已傳到你的 TG，10 分鐘內有效、一次性</div>'
+        : '');
   }
-  function codeBoxHtml() {
+  function renderSelf(force) {
+    var el = document.getElementById('bkSelf'); if (!el) return;
+    var done = selfDone();
+    var pairCard = document.getElementById('bkPairCard');
+    if (pairCard) pairCard.style.display = done ? '' : 'none';
+    var started = selfStarted || selfHasProgress() || done;
+    var sig = [bind.tgBound ? 1 : 0, bind.deviceBound ? 1 : 0, bind.everDeviceBound ? 1 : 0,
+      started ? 1 : 0, selfExpanded ? 1 : 0, tgCodeSent ? 1 : 0, tgCodeBusy ? 1 : 0,
+      bind.tgInviteUrl || '', bind.tgManualCode || ''].join('|');
+    if (!force && el.dataset.sig === sig) return;
+    el.dataset.sig = sig;
+    if (!started) {
+      el.innerHTML = '<span class="tag">綁定自己</span>' +
+        '<button class="btn" id="bkStartBind">開始綁定</button>';
+      document.getElementById('bkStartBind').addEventListener('click', function () {
+        selfStarted = true; renderSelf(true);
+      });
+      return;
+    }
+    if (done && !selfExpanded) {
+      el.innerHTML = '<button class="collapse" id="bkSelfToggle"><span class="tag">綁定自己</span>' +
+        '<span><span class="ok">✓ 已完成</span><span class="chev">▾</span></span></button>';
+      document.getElementById('bkSelfToggle').addEventListener('click', function () {
+        selfExpanded = true; renderSelf(true);
+      });
+      return;
+    }
+    var head = '<span class="tag">綁定自己</span>' + navHtml();
+    el.innerHTML = head + tgStepHtml() + deviceStepHtml() +
+      (done
+        ? '<a class="btn ghost" href="./booking2.html?teacher=1&amp;code=' + encodeURIComponent(code()) + '">開啟我的預約頁</a>' +
+          '<button class="btn ghost" id="bkSelfCollapse">收合</button>'
+        : '');
+    var cp = document.getElementById('bkCopyTg');
+    if (cp) cp.addEventListener('click', function () { copyText(bind.tgInviteUrl, cp); });
+    var sc = document.getElementById('bkSelfCollapse');
+    if (sc) sc.addEventListener('click', function () { selfExpanded = false; renderSelf(true); });
+    var send = document.getElementById('bkSendTgCode');
+    if (send) send.addEventListener('click', sendTgDeviceCode);
+    var ver = document.getElementById('bkVerifyTgCode');
+    if (ver) ver.addEventListener('click', verifyTgDeviceCode);
+  }
+  function sendTgDeviceCode() {
+    if (tgCodeBusy) return;
+    tgCodeBusy = true; renderSelf(true);
+    api('/api/booking/bind/tg-device-code', {}).then(function () {
+      tgCodeSent = true; setErr('');
+    }).catch(function (e) {
+      setErr('確認碼傳送失敗：' + (e && e.message || '請稍後再試'));
+    }).then(function () { tgCodeBusy = false; renderSelf(true); });
+  }
+  function verifyTgDeviceCode() {
+    var inp = document.getElementById('bkTgCodeInput');
+    var v = inp ? String(inp.value || '').replace(/\D/g, '') : '';
+    if (!/^\d{5}$/.test(v)) { setErr('確認碼是 5 位數字，請看 TG 訊息輸入'); return; }
+    api('/api/booking/bind/tg-device-verify', { confirmCode: v }).then(function (j) {
+      if (j.syncToken) { try { localStorage.setItem('d1-sync-token', j.syncToken); } catch (e) {} }
+      bind.deviceBound = true; tgCodeSent = false; setErr('');
+      renderSelf(true); loadBindStatus();
+    }).catch(function (e) {
+      setErr(e && e.message || '確認碼不正確，請確認 TG 訊息後再輸入');
+    });
+  }
+  /* ── LINE 備份認證（次要入口）：方式一 LINE 登入按鈕 / 方式二主動式認證 ──
+     主動式認證＝老師主動把綁定碼/確認碼貼到 LINE 官方帳號完成認證，
+     是 LINE 備份與 2 系列登入方式之一，不是二階段認證。 */
+  function lineCodeBoxHtml() {
     if (codeGenerating) return '<div class="sub" style="text-align:center;margin-top:12px">產生中…</div>';
     if (!pendingCode) return '';
     var p = pendingCode;
@@ -274,10 +367,42 @@
       '<div class="sub" style="text-align:center">貼上文字：<b>' + esc(p.pasteText) + '</b></div>' +
       '<div class="count" id="bkCount"></div>' +
       '<button class="btn ghost" id="bkCopyBind">複製' + esc(p.label) + '</button>' +
-      '<div class="step"><div class="num">2</div><div><b>到官方帳號貼上送出</b><span>' +
-      (p.kind === 'confirm' ? '驗證正確即完成本人確認與設備認領' : '驗證正確即完成綁定，自動跳步驟 3') +
-      '</span></div></div>' +
-      '<a class="btn green" target="_blank" rel="noopener" href="' + esc(OA_FALLBACK) + '">開啟 LINE 官方帳號</a>';
+      '<a class="btn green" target="_blank" rel="noopener" href="' + esc(OA_FALLBACK) + '">開啟 LINE 官方帳號</a>' +
+      '<div class="sub" style="margin-top:8px">到官方帳號貼上送出，驗證正確即完成主動式認證。</div>';
+  }
+  function renderLineBackup(force) {
+    var el = document.getElementById('bkLine'); if (!el) return;
+    var sig = [lineBackupOpen ? 1 : 0, bind.lineBound ? 1 : 0,
+      pendingCode ? pendingCode.pasteText : '', codeGenerating ? 1 : 0].join('|');
+    if (!force && el.dataset.sig === sig) return;
+    el.dataset.sig = sig;
+    if (!lineBackupOpen) {
+      el.innerHTML = '<button class="collapse" id="bkLineToggle"><span class="tag">LINE 備份認證</span>' +
+        '<span class="chev">▾</span></button>' +
+        '<div class="sub" style="margin-top:8px">備份與 2 系列登入方式之一，老師端預約綁定以 TG 為主，不用先做這裡。</div>';
+      document.getElementById('bkLineToggle').addEventListener('click', function () {
+        lineBackupOpen = true; renderLineBackup(true);
+      });
+      return;
+    }
+    var confirm = !!bind.everDeviceBound && !bind.deviceBound;
+    el.innerHTML = '<button class="collapse" id="bkLineToggle"><span class="tag">LINE 備份認證</span>' +
+      '<span class="chev">▴</span></button>' +
+      '<div class="step"><div class="num">1</div><div><b>LINE 登入按鈕</b><span>到設定頁按「使用LINE登入」，用 LINE 身分登入（雲端備份與 2 系列登入方式一）。' +
+      (bind.lineBound ? '目前記錄：已綁定 LINE。' : '') + '</span></div></div>' +
+      '<div class="step"><div class="num">2</div><div><b>主動式認證</b><span>產生' + (confirm ? '確認碼' : '綁定碼') +
+      '，主動貼到 LINE 官方帳號完成認證（方式二，不用跳瀏覽器登入）。</span></div></div>' +
+      (pendingCode || codeGenerating ? '' :
+        '<button class="btn ghost" id="bkLineCodeBtn">產生' + (confirm ? '確認碼' : '綁定碼') + '（主動式認證）</button>') +
+      lineCodeBoxHtml();
+    document.getElementById('bkLineToggle').addEventListener('click', function () {
+      lineBackupOpen = false; renderLineBackup(true);
+    });
+    var b = document.getElementById('bkLineCodeBtn');
+    if (b) b.addEventListener('click', startLineCode);
+    var cp = document.getElementById('bkCopyBind');
+    if (cp && pendingCode) cp.addEventListener('click', function () { copyText(pendingCode.pasteText, cp); });
+    startCountTimer();
   }
   function startCountTimer() {
     if (countTimer) clearInterval(countTimer);
@@ -291,75 +416,9 @@
     }
     tick(); countTimer = setInterval(tick, 1000);
   }
-  function renderSelf(force) {
-    var el = document.getElementById('bkSelf'); if (!el) return;
-    if (bind.deviceBound) pendingCode = null;
-    var done = selfDone();
-    var pairCard = document.getElementById('bkPairCard');
-    if (pairCard) pairCard.style.display = done ? '' : 'none';
-    var started = selfStarted || selfHasProgress() || done;
-    var sig = [bind.lineBound ? 1 : 0, bind.tgBound ? 1 : 0, bind.deviceBound ? 1 : 0,
-      bind.everDeviceBound ? 1 : 0, started ? 1 : 0, selfExpanded ? 1 : 0,
-      pendingCode ? pendingCode.pasteText : '', codeGenerating ? 1 : 0,
-      bind.tgInviteUrl || '', bind.tgManualCode || ''].join('|');
-    if (!force && el.dataset.sig === sig) return;
-    el.dataset.sig = sig;
-    if (!started) {
-      // 一開始全白卡片，只有開始綁定按鈕
-      el.innerHTML = '<span class="tag">綁定自己</span>' +
-        '<button class="btn" id="bkStartBind">開始綁定</button>';
-      document.getElementById('bkStartBind').addEventListener('click', function () {
-        selfStarted = true; renderSelf(true);
-      });
-      return;
-    }
-    if (done && !selfExpanded) {
-      // 完成後預設收合，點開展開
-      el.innerHTML = '<button class="collapse" id="bkSelfToggle"><span class="tag">綁定自己</span>' +
-        '<span><span class="ok">✓ 已完成</span><span class="chev">▾</span></span></button>';
-      document.getElementById('bkSelfToggle').addEventListener('click', function () {
-        selfExpanded = true; renderSelf(true);
-      });
-      return;
-    }
-    var head = '<span class="tag">綁定自己</span>' + navHtml();
-    if (done) {
-      el.innerHTML = head + step1Html() + step2DoneHtml() +
-        '<div class="step"><div class="num done">✓</div><div><b>TG 綁定完成</b><span>客人送預約會通知你的 TG</span></div></div>' +
-        '<a class="btn ghost" href="./booking2.html?teacher=1&amp;code=' + encodeURIComponent(code()) + '">開啟我的預約頁</a>' +
-        '<button class="btn ghost" id="bkSelfCollapse">收合</button>';
-      document.getElementById('bkSelfCollapse').addEventListener('click', function () {
-        selfExpanded = false; renderSelf(true);
-      });
-    } else if (!bind.deviceBound) {
-      var confirm = !!bind.everDeviceBound;
-      el.innerHTML = head + step1Html() +
-        (pendingCode || codeGenerating ? '' :
-          '<button class="btn" id="bkClaimDevice">' + (confirm ? '產生確認碼' : '認領此設備') + '</button>') +
-        '<div id="bkStep1">' + codeBoxHtml() + '</div>' + step3WaitHtml();
-      var cb = document.getElementById('bkClaimDevice');
-      if (cb) cb.addEventListener('click', startStep1);
-      var cp = document.getElementById('bkCopyBind');
-      if (cp && pendingCode) cp.addEventListener('click', function () { copyText(pendingCode.pasteText, cp); });
-      startCountTimer();
-    } else {
-      ensureTgInvite();
-      el.innerHTML = head + step1Html() + step2DoneHtml() +
-        '<div class="step"><div class="num">3</div><div><b>綁定 TG 收預約通知</b><span>點邀請連結加入，自動帶入你的個人參數，不用再輸入代碼</span></div></div>' +
-        (bind.tgInviteUrl ? '<div class="linkbox">' + esc(bind.tgInviteUrl) + '</div>' +
-          '<a class="btn" target="_blank" rel="noopener" href="' + esc(bind.tgInviteUrl) + '">開啟 Telegram 加入</a>' +
-          '<button class="btn ghost" id="bkCopyTg">複製邀請連結</button>' +
-          (bind.tgManualCode ? '<div class="sub" style="text-align:center;margin-top:8px">或加入 bot 後輸入個人唯一碼：<b>' + esc(bind.tgManualCode) + '</b></div>' : '')
-          : bind.tgManualCode ? '<div class="sub" style="text-align:center;margin-top:10px">加入預約通知 bot 後輸入個人唯一碼：</div><div class="code" style="font-size:34px">' + esc(bind.tgManualCode) + '</div><div class="sub" style="text-align:center">（邀請連結待後端設定 TG_BOT_USERNAME 後提供）</div>'
-          : '<div class="sub">TG 邀請連結產生中…</div>') +
-        '<div class="note">連結含你的個人參數，一次性、10 分鐘有效。加入後 bot 會回「綁定完成」，之後客人送預約就通知你的 TG，並可從 Mini App 看預約頁。</div>';
-      var b = document.getElementById('bkCopyTg');
-      if (b) b.addEventListener('click', function () { copyText(bind.tgInviteUrl, b); });
-    }
-  }
-  function startStep1() {
+  function startLineCode() {
     if (codeGenerating) return;
-    codeGenerating = true; renderSelf(true);
+    codeGenerating = true; renderLineBackup(true);
     api('/api/booking/bind/line-code', {}).then(function (j) {
       if (j.claimToken) claimToken = j.claimToken;
       bind = Object.assign({}, bind, j);
@@ -370,7 +429,7 @@
         expiresAt: Number(j.expiresAt) || (Date.now() + 600000) };
     }).catch(function (e) {
       setErr((bind.everDeviceBound ? '確認碼' : '綁定碼') + '產生失敗：' + (e && e.message || '請稍後再試'));
-    }).then(function () { codeGenerating = false; renderSelf(true); });
+    }).then(function () { codeGenerating = false; renderLineBackup(true); });
   }
   function renderGuestCount() {
     var el = document.getElementById('bkGuestCount'); if (!el) return;

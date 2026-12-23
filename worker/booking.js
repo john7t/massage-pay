@@ -1,5 +1,6 @@
-// 老點預約後端（booking）：老師做事中狀態、客人預約、時段鎖定、LINE 綁定碼、
-// TG 綁定/通知/Mini App、客人配對碼、客人查詢。只做後端，前端另接。
+// 老點預約後端（booking）：老師做事中狀態、客人預約、時段鎖定、
+// TG 綁定（老師端主流程）/通知/Mini App、新瀏覽器 TG 確認碼認領設備、
+// LINE 主動式認證（備份/2 系列登入方式之二）、客人配對碼、客人查詢。
 // D1 表：teacher_status / bookings / slot_locks / bind_codes / guest_pairs /
 //        teacher_tg / pair_codes / teacher_line（schema 見 d1-schema-booking-v1.md）
 // 既有表唯讀引用：s2_users（身分/店別）、staff_codes（編號存在）、
@@ -363,6 +364,19 @@ async function createBindCode(env, code, purpose, kind = 'bind') {
     }
     throw new Error('bind_code_collision');
   }
+  if (purpose === 'tg-device') {
+    // 新瀏覽器認領：5 碼確認碼傳到老師 TG，index 輸入正確發 syncToken。
+    // value 加前綴避免與 LINE 確認碼撞 bind_codes 主鍵；一次性 10 分鐘。
+    for (let i = 0; i < 20; i++) {
+      const digits = randDigits(5);
+      try {
+        await env.DB.prepare('INSERT INTO bind_codes (value,alt_value,teacher_code,purpose,expires_at,used_at,created_at) VALUES (?,NULL,?,?,?,?,?)')
+          .bind('tgdev:' + digits, code, purpose, expiresAt, null, now()).run();
+        return { value: digits, expiresAt };
+      } catch (_e) { /* 撞碼重試 */ }
+    }
+    throw new Error('bind_code_collision');
+  }
   const value = `bind_${code}_${randAlnum(10)}`;
   const alt = 'TG-' + randAlnum(6).toUpperCase();
   await env.DB.prepare('INSERT INTO bind_codes (value,alt_value,teacher_code,purpose,expires_at,used_at,created_at) VALUES (?,?,?,?,?,NULL,?)')
@@ -556,7 +570,8 @@ export async function handleBooking(req, env, ctx, url) {
 
   // ----- 綁定前置（編號驗證即可，不要求 LIFF 登入；有身分時以身分為準） -----
   if (['/api/booking/bind/line-code', '/api/booking/bind/tg-invite',
-       '/api/booking/bind/status', '/api/booking/pair-code'].includes(path)) {
+       '/api/booking/bind/status', '/api/booking/pair-code',
+       '/api/booking/bind/tg-device-code', '/api/booking/bind/tg-device-verify'].includes(path)) {
     const auth0 = await teacherAuth(env, body);
     const reqCode = normCode(body.code || body.teacherCode);
     // 設備綁定＝本瀏覽器 token（syncToken/LIFF）有效且對應目前編號；
@@ -614,6 +629,40 @@ export async function handleBooking(req, env, ctx, url) {
         pairCode: pc ? S(pc.pair_code) : null,
         status: await readStatus(env, code), unhandledCount: await unhandledCount(env, code) });
     }
+    if (path === '/api/booking/bind/tg-device-code') {
+      // 新瀏覽器認領：編號已綁 TG 才傳確認碼到老師 TG（未綁先走 TG 邀請綁定）
+      if (!tgRow) return err(req, 'tg_not_bound', '此編號尚未綁定 TG，請先完成 TG 綁定', 409);
+      if (deviceBound) return json(req, { ok: true, code, deviceBound: true, message: '此設備已綁定' });
+      const rl = await bindGenRateLimit(req, env, code, 'bk-tgdev');
+      if (rl.error) return err(req, rl.error, rl.message, rl.status);
+      const r = await createBindCode(env, code, 'tg-device');
+      await logBindGen(env, code, 'bk-tgdev', rl.ipHash);
+      const sentOk = await tgSend(env, tgRow.tg_chat_id,
+        `🔐 ${code} 號老師設備確認碼：${r.value}\n請在預約設定頁輸入完成本人確認（10 分鐘內有效、一次性）。不是你操作請忽略。`);
+      if (!sentOk) return err(req, 'tg_send_failed', '確認碼傳送失敗，請稍後再試', 502);
+      return json(req, { ok: true, code, sent: true, expiresAt: r.expiresAt, ttlSec: BIND_TTL_MS / 1000 });
+    }
+    if (path === '/api/booking/bind/tg-device-verify') {
+      if (!tgRow) return err(req, 'tg_not_bound', '此編號尚未綁定 TG，請先完成 TG 綁定', 409);
+      const digits = normPairCode(S(body.confirmCode || '').replace(/^確認碼\s*[:：]?\s*/, ''));
+      if (!/^\d{5}$/.test(digits)) return err(req, 'bad_confirm_code', '確認碼是 5 位數字，請看 TG 訊息輸入');
+      const rl = await bindGenRateLimit(req, env, code, 'bk-tgdev-verify');
+      if (rl.error) return err(req, rl.error, rl.message, rl.status);
+      await logBindGen(env, code, 'bk-tgdev-verify', rl.ipHash);
+      const row = await q1(env,
+        `SELECT * FROM bind_codes WHERE value=? AND purpose='tg-device' AND teacher_code=?`,
+        'tgdev:' + digits, code);
+      if (!row) return err(req, 'confirm_code_wrong', '確認碼不正確，請確認 TG 訊息後再輸入', 400);
+      if (row.used_at) return err(req, 'confirm_code_used', '這組確認碼已使用過，請重新傳送一組', 409);
+      if (now() > Number(row.expires_at)) return err(req, 'confirm_code_expired', '確認碼已過期（10 分鐘），請重新傳送一組', 409);
+      const upd = await env.DB.prepare('UPDATE bind_codes SET used_at=? WHERE value=? AND used_at IS NULL')
+        .bind(now(), row.value).run();
+      if (!upd.meta || upd.meta.changes !== 1)
+        return err(req, 'confirm_code_used', '這組確認碼已使用過，請重新傳送一組', 409);
+      const boundUid = (lineRow && S(lineRow.line_uid)) || lineUid || (info0 && info0.lineUid) || '';
+      const syncToken = await issueDeviceToken(env, code, boundUid);
+      return json(req, { ok: true, code, deviceBound: true, syncToken, message: '設備認領完成' });
+    }
     if (path === '/api/booking/pair-code') {
       if (body.regenerate === true && !auth0)
         return err(req, 'login_required', '重新產生配對碼需先完成綁定身分驗證', 401);
@@ -627,8 +676,6 @@ export async function handleBooking(req, env, ctx, url) {
     // 同人才發 token、不同人擋下（見 handleBookingLineEvent），不會被劫持換綁。
     if (!auth0 && !isLine && tgRow)
       return err(req, 'already_bound', '此編號已綁定 TG，如需換綁請聯絡主管重置', 409);
-    if (!auth0 && !isLine && !lineBound)
-      return err(req, 'line_bind_first', '請先完成步驟 1 綁定 LINE 官方帳號', 409);
     const method = isLine ? 'bk-bind' : 'bk-tg';
     const rl = await bindGenRateLimit(req, env, code, method);
     if (rl.error) return err(req, rl.error, rl.message, rl.status);
@@ -825,12 +872,12 @@ export async function handleBookingLineEvent(env, ev) {
     if (!reclaim) try {
       const inv = await createBindCode(env, code, 'tg');
       tgLine = inv.url
-        ? `\n✈️ 加入 Telegram 完成通知綁定（10 分鐘內有效）：\n${inv.url}\n或加入 bot 後輸入個人唯一碼：${inv.alt}`
+        ? `\n✈️ 預約通知走 Telegram，如尚未綁定請加入完成綁定（10 分鐘內有效）：\n${inv.url}\n或加入 bot 後輸入個人唯一碼：${inv.alt}`
         : `\n✈️ 加入 Telegram 預約通知 bot 後，輸入個人唯一碼完成綁定（10 分鐘內有效）：${inv.alt}`;
     } catch (_e) {}
     await replyText(env, ev.replyToken, reclaim
       ? `✅ ${code} 號老師，${rowSpec.label}正確！這個設備已認領綁定，請回預約設定頁查看。`
-      : `✅ ${code} 號老師，${rowSpec.label}正確！LINE 官方帳號已綁定，客人配對碼已可使用。${tgLine}`);
+      : `✅ ${code} 號老師，${rowSpec.label}正確！LINE 主動式認證完成（備份認證），客人配對碼已可使用。${tgLine}`);
     return true;
   }
 

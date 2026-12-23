@@ -138,7 +138,7 @@ ok('無 token 可查綁定狀態', r.data.ok && r.data.lineBound === false && r.
 r = await call('/api/booking/pair-code', { code: '124' });
 ok('無 token 可取配對碼', r.data.ok && /^0124\d{4}$/.test(r.data.pairCode));
 r = await call('/api/booking/bind/tg-invite', { code: '124' });
-ok('未綁 LINE 先擋 TG 邀請', r.status === 409 && r.data.error === 'line_bind_first');
+ok('TG-only：未綁 LINE 可產生 TG 邀請', r.data.ok && !!r.data.url);
 r = await call('/api/booking/bind/line-code', { code: '999' });
 ok('查無編號分清楚', r.status === 404 && r.data.error === 'code_not_found');
 r = await call('/api/booking/bind/line-code', { code: '125' });
@@ -285,6 +285,34 @@ db.prepare(`INSERT INTO bind_codes (value,alt_value,teacher_code,purpose,expires
   VALUES ('654321',NULL,'124','line',?,NULL,?)`).run(Date.now() + 600000, Date.now());
 ok('舊純數字 6 碼相容', await handleBookingLineEvent(env, lineEv('Uteacher124', '654321')) === true
   && db.prepare('SELECT line_uid FROM teacher_line WHERE teacher_code=?').get('124').line_uid === 'Uteacher124');
+
+console.log('== TG-only：邀請不需 LINE 前置 / 新瀏覽器 TG 確認碼認領 ==');
+r = await call('/api/booking/bind/tg-invite', { code: '124' });
+ok('未綁 LINE 也可產生 TG 邀請', r.data.ok && !!r.data.url, JSON.stringify(r.data));
+r = await call('/api/booking/bind/tg-device-code', { code: '124' });
+ok('未綁 TG 不能傳設備確認碼', r.status === 409 && r.data.error === 'tg_not_bound', JSON.stringify(r.data));
+const tgBefore = sent.tg.length;
+r = await call('/api/booking/bind/tg-device-code', { code: '122' });
+ok('已綁 TG 傳確認碼到老師 TG', r.data.ok && r.data.sent === true
+  && sent.tg.length === tgBefore + 1 && /設備確認碼：\d{5}/.test(sent.tg.at(-1).text),
+  JSON.stringify(r.data));
+const devCode = sent.tg.at(-1).text.match(/設備確認碼：(\d{5})/)[1];
+r = await call('/api/booking/bind/tg-device-verify', { code: '122', confirmCode: devCode === '00000' ? '11111' : '00000' });
+ok('錯碼擋下', r.status === 400 && r.data.error === 'confirm_code_wrong', JSON.stringify(r.data));
+r = await call('/api/booking/bind/tg-device-verify', { code: '122', confirmCode: '確認碼 ' + devCode });
+ok('輸入正確認領設備發 syncToken', r.data.ok && r.data.deviceBound === true && !!r.data.syncToken,
+  JSON.stringify(r.data));
+const devToken = r.data.syncToken;
+r = await call('/api/booking/bind/status', { code: '122', syncToken: devToken });
+ok('認領後 bind/status deviceBound', r.data.ok && r.data.deviceBound === true && r.data.tgBound === true);
+r = await call('/api/booking/bind/tg-device-verify', { code: '122', confirmCode: devCode });
+ok('確認碼一次性不可重用', r.status === 409 && r.data.error === 'confirm_code_used', JSON.stringify(r.data));
+db.prepare(`INSERT INTO bind_codes (value,alt_value,teacher_code,purpose,expires_at,used_at,created_at)
+  VALUES ('tgdev:13579',NULL,'122','tg-device',?,NULL,?)`).run(Date.now() - 1000, Date.now() - 601000);
+r = await call('/api/booking/bind/tg-device-verify', { code: '122', confirmCode: '13579' });
+ok('過期確認碼擋下', r.status === 409 && r.data.error === 'confirm_code_expired', JSON.stringify(r.data));
+r = await call('/api/booking/bind/line-code', { code: '122' });
+ok('LINE 主動式認證入口保留（備份）', r.data.ok && !!r.data.pasteText, JSON.stringify(r.data));
 
 console.log(`\n結果：${pass} 通過 / ${fail} 失敗`);
 process.exit(fail ? 1 : 0);
