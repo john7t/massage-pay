@@ -1,4 +1,4 @@
-/* 薪資追蹤 Service Worker (v8)
+/* 支數記錄 Service Worker (v8)
    目的:讓主程式能離線開啟、並加快開啟速度(函式庫與程式檔存在手機,不用每次重新下載)。
    不處理:POST、GAS(script.google.com)等其他網域的請求,一律直接走網路,不快取。
    策略:
