@@ -3900,8 +3900,8 @@ var CH_CSS = `
 .ch-root{position:fixed;left:0;right:0;top:0;bottom:0;z-index:1;display:flex;flex-direction:column;overflow:hidden;color:#4a2337;font-family:-apple-system,BlinkMacSystemFont,"PingFang TC","Noto Sans TC","Microsoft JhengHei",sans-serif}
 .ch-bg{position:absolute;inset:0;z-index:0;pointer-events:none;background:radial-gradient(circle at 18% 24%,#ff9ec4 0,rgba(255,158,196,0) 34%),radial-gradient(circle at 86% 46%,#ffb7d5 0,rgba(255,183,213,0) 30%),radial-gradient(circle at 30% 78%,#ffc9df 0,rgba(255,201,223,0) 32%),linear-gradient(165deg,#ffc6de 0%,#ffe6f0 45%,#ffe9f1 100%)}
 div:has(>.ch-root){overflow:hidden!important}
-.ch-hd{position:relative;z-index:1;flex:0 0 auto;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:calc(env(safe-area-inset-top,0px) + 14px) 22px 8px}
-.ch-hd .st{display:flex;align-items:baseline;gap:6px;min-width:0;font-size:16px;font-weight:800;color:#5a2f45}.ch-hd .st small{font-size:11px;font-weight:600;color:#96687e}.ch-hd .st i{font-style:normal;font-size:10px;font-weight:800;color:#fff;background:#e0245e;border-radius:99px;padding:1px 6px}
+.ch-hd{position:relative;z-index:1;flex:0 0 auto;display:flex;align-items:center;justify-content:flex-start;gap:6px;padding:calc(env(safe-area-inset-top,0px) + 14px) 16px 8px;flex-wrap:nowrap;white-space:nowrap;overflow:hidden}
+.ch-hd .st{display:flex;align-items:center;gap:5px;min-width:0;font-size:16px;flex-wrap:nowrap;white-space:nowrap}.ch-hd .st>*{flex:none;white-space:nowrap}font-weight:800;color:#5a2f45}.ch-hd .st small{font-size:11px;font-weight:600;color:#96687e}.ch-hd .st i{font-style:normal;font-size:10px;font-weight:800;color:#fff;background:#e0245e;border-radius:99px;padding:1px 6px}
 .ch-hd .cd{font-size:15px;font-weight:800;color:#d83a7c;background:none;border:0;padding:8px 4px;font-family:ui-monospace,monospace}
 .ch-hd .tt{font-size:14px;font-weight:800;color:#b02f66;white-space:nowrap}
 .ch-deck{position:relative;z-index:1;flex:1 1 auto;min-height:0;display:flex;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch;scrollbar-width:none;padding:4px 7% 6px}
@@ -4749,9 +4749,7 @@ function ChHome({
       e.stopPropagation();
       onBasic();
     }
-  }, "#", settings.code)), React.createElement("span", {
-    className: "tt"
-  }, zh ? '支數記錄 CF' : 'Ghi số ca CF')), React.createElement("div", {
+  }, "#", settings.code))), React.createElement("div", {
     className: "ch-deck",
     ref: deckRef,
     onScroll: onScroll
