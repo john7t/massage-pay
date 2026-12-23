@@ -323,12 +323,16 @@ async function createBindCode(env, code, purpose) {
     .bind(code, purpose).run();
   const expiresAt = now() + BIND_TTL_MS;
   if (purpose === 'line') {
+    // claimToken：產生綁定碼的這個瀏覽器專屬認領憑證（只存雜湊於 alt_value）。
+    // 貼碼驗證通過後，瀏覽器憑 claimToken 向 bind/status 領 syncToken 綁定設備，一次性。
+    const claimToken = randAlnum(32);
+    const claimHash = 'claim:' + await sha256Hex(claimToken);
     for (let i = 0; i < 10; i++) {
       const value = randDigits(6);
       try {
         await env.DB.prepare('INSERT INTO bind_codes (value,alt_value,teacher_code,purpose,expires_at,used_at,created_at) VALUES (?,?,?,?,?,NULL,?)')
-          .bind(value, null, code, purpose, expiresAt, now()).run();
-        return { value, expiresAt };
+          .bind(value, claimHash, code, purpose, expiresAt, now()).run();
+        return { value, expiresAt, claimToken };
       } catch (_e) { /* 撞碼重試 */ }
     }
     throw new Error('bind_code_collision');
@@ -434,6 +438,16 @@ async function unhandledCount(env, code) {
   return r ? Number(r.n) || 0 : 0;
 }
 
+// 發 syncToken 綁定設備（與 worker/index.js issueSyncToken 同表同格式）
+async function issueDeviceToken(env, code, uid) {
+  const raw = [...crypto.getRandomValues(new Uint8Array(32))]
+    .map(b => b.toString(16).padStart(2, '0')).join('');
+  await env.DB.prepare(
+    'INSERT INTO sync_tokens (token_hash,code,line_user_id,bind_id,created_at,last_used_at) VALUES (?,?,?,?,?,?)')
+    .bind(await sha256Hex(raw), code, uid || null, 'booking-claim', now(), now()).run();
+  return raw;
+}
+
 export async function handleBooking(req, env, ctx, url) {
   const path = url.pathname;
   if (path === '/api/tg/webhook') {
@@ -518,8 +532,12 @@ export async function handleBooking(req, env, ctx, url) {
   if (['/api/booking/bind/line-code', '/api/booking/bind/tg-invite',
        '/api/booking/bind/status', '/api/booking/pair-code'].includes(path)) {
     const auth0 = await teacherAuth(env, body);
+    const reqCode = normCode(body.code || body.teacherCode);
+    // 設備綁定＝本瀏覽器 token（syncToken/LIFF）有效且對應目前編號；
+    // token 無效或對應別的編號 → 未綁定設備（以指定編號查狀態，不以登入身分覆蓋）
+    const deviceBound = !!auth0 && (!reqCode || auth0.code === reqCode);
     let code, store, lineUid = '';
-    if (auth0) { code = auth0.code; store = auth0.store; }
+    if (auth0 && deviceBound) { code = auth0.code; store = auth0.store; }
     else {
       const ct = await codeTeacher(env, body.code || body.teacherCode);
       if (ct.error) return err(req, ct.error, ct.message, ct.status);
@@ -536,7 +554,29 @@ export async function handleBooking(req, env, ctx, url) {
         q1(env, 'SELECT COUNT(*) AS n FROM guest_pairs WHERE teacher_code=?', code),
         q1(env, 'SELECT pair_code FROM pair_codes WHERE teacher_code=?', code),
       ]);
+      // 設備認領：綁定碼已貼碼驗證（used_at 有值）→ 憑 claimToken 領 syncToken，一次性
+      let syncToken = null, devBound = deviceBound;
+      if (!devBound && body.claimToken) {
+        const claimHash = 'claim:' + await sha256Hex(S(body.claimToken));
+        const row = await q1(env,
+          'SELECT value, used_at FROM bind_codes WHERE alt_value=? AND teacher_code=? AND purpose=?',
+          claimHash, code, 'line');
+        if (row && row.used_at) {
+          await env.DB.prepare('UPDATE bind_codes SET alt_value=NULL WHERE value=? AND alt_value=?')
+            .bind(row.value, claimHash).run();
+          const boundUid = (lineRow && S(lineRow.line_uid)) || lineUid || (info0 && info0.lineUid) || '';
+          syncToken = await issueDeviceToken(env, code, boundUid);
+          devBound = true;
+        }
+      }
+      let lineName = '';
+      if (devBound) {
+        const nm = await q1(env, 'SELECT displayName FROM s2_users WHERE code=? LIMIT 1', code);
+        if (nm) lineName = S(nm.displayName);
+      }
       return json(req, { ok: true, code, store, lineBound, tgBound: !!tgRow,
+        deviceBound: devBound, deviceLabel: devBound ? '已綁定設備' : '未綁定設備',
+        lineName, syncToken,
         guestCount: guests ? Number(guests.n) || 0 : 0,
         pairCode: pc ? S(pc.pair_code) : null,
         status: await readStatus(env, code), unhandledCount: await unhandledCount(env, code) });
@@ -550,8 +590,8 @@ export async function handleBooking(req, env, ctx, url) {
     }
     // 產生綁定碼/邀請：已綁定者換綁需身分，未綁定者編號驗證＋限流
     const isLine = path === '/api/booking/bind/line-code';
-    if (!auth0 && isLine && lineBound)
-      return err(req, 'already_bound', '此編號已綁定 LINE，如需換綁請聯絡主管重置', 409);
+    // 已綁 LINE 但未綁定設備：允許產生綁定碼認領設備，貼碼時 webhook 比對 userId，
+    // 同人才發 token、不同人擋下（見 handleBookingLineEvent），不會被劫持換綁。
     if (!auth0 && !isLine && tgRow)
       return err(req, 'already_bound', '此編號已綁定 TG，如需換綁請聯絡主管重置', 409);
     if (!auth0 && !isLine && !lineBound)
@@ -562,7 +602,9 @@ export async function handleBooking(req, env, ctx, url) {
     const r = await createBindCode(env, code, isLine ? 'line' : 'tg');
     await logBindGen(env, code, method, rl.ipHash);
     if (isLine)
-      return json(req, { ok: true, code, bindCode: r.value, expiresAt: r.expiresAt, ttlSec: BIND_TTL_MS / 1000 });
+      return json(req, { ok: true, code, bindCode: r.value, claimToken: r.claimToken,
+        reclaim: lineBound && !deviceBound, deviceBound,
+        expiresAt: r.expiresAt, ttlSec: BIND_TTL_MS / 1000 });
     return json(req, { ok: true, code, param: r.value, manualCode: r.alt, url: r.url,
       expiresAt: r.expiresAt, ttlSec: BIND_TTL_MS / 1000 });
   }
@@ -705,19 +747,30 @@ export async function handleBookingLineEvent(env, ev) {
       return true;
     }
     const code = normCode(r.row.teacher_code);
+    // 已綁定者認領設備：userId 必須與已綁相同，不同人擋下不覆寫（防劫持）
+    const exLine = await q1(env, 'SELECT line_uid FROM teacher_line WHERE teacher_code=?', code);
+    const infoB = await teacherInfo(env, code);
+    const boundUid = (exLine && S(exLine.line_uid)) || (infoB && infoB.lineUid) || '';
+    if (boundUid && boundUid !== uid) {
+      await replyText(env, ev.replyToken,
+        `這組綁定碼屬於 ${code} 號老師，但你的 LINE 與已綁定的帳號不同，無法認領。如需換綁請聯絡主管重置。`);
+      return true;
+    }
+    const reclaim = !!exLine; // 已有 teacher_line 才是設備認領；僅 s2 有 uid 視為首次綁定（附 TG 邀請）
     await env.DB.prepare('DELETE FROM teacher_line WHERE line_uid=? AND teacher_code<>?').bind(uid, code).run();
     await env.DB.prepare(`INSERT INTO teacher_line (teacher_code,line_uid,bound_at) VALUES (?,?,?)
       ON CONFLICT(teacher_code) DO UPDATE SET line_uid=excluded.line_uid, bound_at=excluded.bound_at`)
       .bind(code, uid, now()).run();
     let tgLine = '';
-    try {
+    if (!reclaim) try {
       const inv = await createBindCode(env, code, 'tg');
       tgLine = inv.url
         ? `\n✈️ 加入 Telegram 完成通知綁定（10 分鐘內有效）：\n${inv.url}\n或加入 bot 後輸入個人唯一碼：${inv.alt}`
         : `\n✈️ 加入 Telegram 預約通知 bot 後，輸入個人唯一碼完成綁定（10 分鐘內有效）：${inv.alt}`;
     } catch (_e) {}
-    await replyText(env, ev.replyToken,
-      `✅ ${code} 號老師，確認碼正確！LINE 官方帳號已綁定，客人配對碼已可使用。${tgLine}`);
+    await replyText(env, ev.replyToken, reclaim
+      ? `✅ ${code} 號老師，確認碼正確！這個設備已認領綁定，請回預約設定頁查看。`
+      : `✅ ${code} 號老師，確認碼正確！LINE 官方帳號已綁定，客人配對碼已可使用。${tgLine}`);
     return true;
   }
 

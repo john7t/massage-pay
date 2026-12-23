@@ -19,7 +19,7 @@ CREATE TABLE s2_users (lineUserId TEXT, role TEXT, store TEXT, code TEXT, left T
 CREATE TABLE staff_codes (code TEXT, store TEXT, active INTEGER);
 CREATE TABLE lv2_leaves (code TEXT, date TEXT, status TEXT, store TEXT);
 CREATE TABLE lv2_long (code TEXT, kind TEXT, start TEXT, end TEXT, days TEXT, status TEXT, store TEXT);
-CREATE TABLE sync_tokens (token_hash TEXT, code TEXT);
+CREATE TABLE sync_tokens (token_hash TEXT, code TEXT, line_user_id TEXT, bind_id TEXT, created_at INTEGER, last_used_at INTEGER);
 INSERT INTO s2_users VALUES ('Uteacher122','teacher','龍山寺店','122','');
 INSERT INTO staff_codes VALUES ('122','龍山寺店',1);
 CREATE TABLE download_log (code TEXT, method TEXT, ip_hash TEXT, success INTEGER, created_at INTEGER);
@@ -143,8 +143,35 @@ r = await call('/api/booking/bind/line-code', { code: '125' });
 ok('停用編號分清楚', r.status === 403 && r.data.error === 'code_disabled');
 r = await call('/api/booking/bind/line-code', {});
 ok('未填編號分清楚', r.status === 400 && r.data.error === 'code_required');
+console.log('== 設備綁定狀態 / 認領 ==');
+r = await call('/api/booking/bind/status', { code: '122' });
+ok('無 token 顯示未綁定設備', r.data.ok && r.data.lineBound === true
+  && r.data.deviceBound === false && r.data.deviceLabel === '未綁定設備', JSON.stringify(r.data));
+r = await call('/api/booking/bind/status', { code: '122', syncToken: 'bogus-token' });
+ok('token 無效顯示未綁定設備', r.data.deviceBound === false);
 r = await call('/api/booking/bind/line-code', { code: '122' });
-ok('已綁定無身分換綁被擋', r.status === 409 && r.data.error === 'already_bound', JSON.stringify(r.data));
+ok('已綁 LINE 未綁設備可產生認領碼', r.data.ok && r.data.reclaim === true && !!r.data.claimToken,
+  JSON.stringify(r.data));
+const claimCode = r.data.bindCode, claimTok = r.data.claimToken;
+ok('不同 userId 貼碼被擋不覆寫',
+  await handleBookingLineEvent(env, lineEv('Uguest1', claimCode)) === true
+  && JSON.stringify(sent.line.at(-1)).includes('聯絡主管')
+  && db.prepare('SELECT line_uid FROM teacher_line WHERE teacher_code=?').get('122').line_uid === 'Uteacher122');
+r = await call('/api/booking/bind/line-code', { code: '122' });
+const claimCode2 = r.data.bindCode, claimTok2 = r.data.claimToken;
+ok('同 userId 貼碼認領成功',
+  await handleBookingLineEvent(env, lineEv('Uteacher122', claimCode2)) === true
+  && JSON.stringify(sent.line.at(-1)).includes('設備已認領'));
+r = await call('/api/booking/bind/status', { code: '122', claimToken: claimTok2 });
+ok('憑 claimToken 領 syncToken', r.data.ok && !!r.data.syncToken && r.data.deviceBound === true,
+  JSON.stringify(r.data));
+const devTok = r.data.syncToken;
+r = await call('/api/booking/bind/status', { code: '122', claimToken: claimTok2 });
+ok('claimToken 一次性（重領不發）', !r.data.syncToken && r.data.deviceBound === false);
+r = await call('/api/booking/bind/status', { code: '122', syncToken: devTok });
+ok('token 有效顯示已綁定設備', r.data.deviceBound === true && r.data.deviceLabel === '已綁定設備');
+r = await call('/api/booking/bind/status', { code: '124', syncToken: devTok });
+ok('token 不符編號顯示未綁定設備', r.data.code === '124' && r.data.deviceBound === false);
 r = await call('/api/booking/pair-code', { code: '124', regenerate: true });
 ok('無身分重產配對碼被擋', r.status === 401);
 for (let i = 0; i < 10; i++)

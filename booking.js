@@ -1,4 +1,4 @@
-/* booking.js v1.0-005 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
+/* booking.js v1.0-006 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
    功能：頂部 #編號 旁「做事中（紅）/沒做事（灰）」切換、自約按鈕小紅點、
          預約設定入口（綁自己步驟1/2、給客人綁定、官方帳號 QR、TG 邀請、客人配對碼）。
    後端介面（worker/booking.js 實際路徑，POST JSON；身分帶 code + LINE accessToken
@@ -33,11 +33,12 @@
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function accessToken() { try { return (window.liff && liff.getAccessToken && liff.getAccessToken()) || ''; } catch (e) { return ''; } }
 
-  var mockState = { busy: true, since: '14:20', pending: 2, lineBound: false, tgBound: false, pairedGuests: 18 };
+  var mockState = { busy: true, since: '14:20', pending: 2, lineBound: true, tgBound: false, pairedGuests: 18, deviceBound: false };
   function api(path, body) {
     body = body || {}; body.code = body.code || code();
     var tk = accessToken(); if (tk) body.accessToken = tk;
     try { var st = localStorage.getItem('d1-sync-token'); if (st) body.syncToken = st; } catch (e) {}
+    if (claimToken && !body.claimToken) body.claimToken = claimToken;
     if (MOCK) return Promise.resolve(mockApi(path, body));
     return fetch(API + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
       .then(function (r) { return r.json().catch(function () { return { ok: false, error: 'bad_json' }; }); })
@@ -47,8 +48,8 @@
     var st = { busy: mockState.busy, since: mockState.busy ? Date.now() - 3600000 : null, sinceText: mockState.busy ? mockState.since : null };
     if (path === '/api/booking/teacher/status') return { ok: true, code: code() || '122', store: '龍山寺店', status: st, unhandledCount: mockState.pending };
     if (path === '/api/booking/teacher/status/set') { mockState.busy = !!body.busy; st.busy = mockState.busy; st.sinceText = mockState.busy ? '14:20' : null; return { ok: true, code: code() || '122', status: st }; }
-    if (path === '/api/booking/bind/line-code') return { ok: true, code: code() || '122', bindCode: '483920', expiresAt: Date.now() + 582000, ttlSec: 600 };
-    if (path === '/api/booking/bind/status') return { ok: true, code: code() || '122', lineBound: mockState.lineBound, tgBound: mockState.tgBound, guestCount: mockState.pairedGuests, pairCode: '01224839', status: st, unhandledCount: mockState.pending };
+    if (path === '/api/booking/bind/line-code') return { ok: true, code: code() || '122', bindCode: '483920', claimToken: 'mock-claim', reclaim: true, expiresAt: Date.now() + 582000, ttlSec: 600 };
+    if (path === '/api/booking/bind/status') return { ok: true, code: code() || '122', lineBound: mockState.lineBound, tgBound: mockState.tgBound, deviceBound: mockState.deviceBound, deviceLabel: mockState.deviceBound ? '已綁定設備' : '未綁定設備', guestCount: mockState.pairedGuests, pairCode: '01224839', status: st, unhandledCount: mockState.pending };
     if (path === '/api/booking/bind/tg-invite') return { ok: true, code: code() || '122', param: 'bind_122_7K2P9xQwEr', manualCode: 'TG-7K2P9X', url: 'https://t.me/messaget_tw_bot?start=bind_122_7K2P9xQwEr', expiresAt: Date.now() + 582000, ttlSec: 600 };
     if (path === '/api/booking/pair-code') return { ok: true, code: code() || '122', pairCode: '01224839', formatted: '0122 4839' };
     return { ok: true };
@@ -149,7 +150,7 @@
   setInterval(refreshStatus, 60000);
 
   /* ── 預約設定 overlay（p10 入口 / p11 步驟1 / p12 步驟2 / p13 給客人綁定）── */
-  var overlay = null, pollTimer = null, countTimer = null, bind = {}, pair = {};
+  var overlay = null, pollTimer = null, countTimer = null, bind = {}, pair = {}, claimToken = '';
   function fmtPair(c) { c = String(c || '').replace(/\s/g, ''); return c.length === 8 ? c.slice(0, 4) + ' ' + c.slice(4) : c; }
   function copyText(t, btn) {
     function done() { if (btn) { var o = btn.textContent; btn.textContent = '已複製 ✓'; setTimeout(function () { btn.textContent = o; }, 1500); } }
@@ -186,6 +187,7 @@
   function setErr(m) { var e = document.getElementById('bkErr'); if (e) e.textContent = m || ''; }
   function loadBindStatus() {
     api('/api/booking/bind/status', {}).then(function (j) {
+      if (j.syncToken) { try { localStorage.setItem('d1-sync-token', j.syncToken); } catch (e) {} claimToken = ''; }
       bind = Object.assign({}, bind, j); setErr(''); renderSelf(); renderOaQr(); renderGuestCount();
     }).catch(function (e) { setErr('綁定狀態暫時無法顯示：' + (e && e.message || '連不上預約後端')); renderSelf(); });
   }
@@ -203,22 +205,34 @@
       bind.tgInviteUrl = j.url || ''; bind.tgManualCode = j.manualCode || ''; bind.tgInviteExpiresAt = j.expiresAt || 0;
     }).catch(function () { bind.tgManualCode = ''; }).then(function () { tgInviteFetching = false; renderSelf(true); });
   }
+  function deviceHtml() {
+    if (bind.deviceBound) return '<div class="step"><div class="num done">✓</div><div><b>已綁定設備</b>' +
+      (bind.lineName ? '<span>' + esc(bind.lineName) + '</span>' : '') + '</div></div>';
+    return '<div class="step"><div class="num wait">!</div><div><b>未綁定設備</b><span>' +
+      (bind.lineBound ? '這個設備尚未認領，產生綁定碼到官方帳號貼上即可綁定' : '完成下方綁定後，這個設備會一併綁定') +
+      '</span></div></div>';
+  }
   function renderSelf(force) {
     var el = document.getElementById('bkSelf'); if (!el) return;
     if (bind.lineBound) el.dataset.busy = '';
     if (el.dataset.busy === '1') return;
-    var sig = [bind.lineBound ? 1 : 0, bind.tgBound ? 1 : 0, bind.tgInviteUrl || '', bind.tgManualCode || ''].join('|');
+    var sig = [bind.lineBound ? 1 : 0, bind.tgBound ? 1 : 0, bind.deviceBound ? 1 : 0, bind.tgInviteUrl || '', bind.tgManualCode || ''].join('|');
     if (!force && el.dataset.sig === sig) return;
     el.dataset.sig = sig;
     if (!bind.lineBound) {
-      el.innerHTML =
+      el.innerHTML = deviceHtml() +
         '<div class="step"><div class="num">1</div><div><b>綁定 LINE 官方帳號</b><span>把自己綁到預約系統，客人配對到你</span></div></div>' +
         '<div class="step"><div class="num wait">2</div><div><b>綁定 TG</b><span>客人送預約，TG 立刻通知你</span></div></div>' +
         '<button class="btn" id="bkStartBind">開始綁定自己</button><div id="bkStep1"></div>';
       document.getElementById('bkStartBind').addEventListener('click', startStep1);
+    } else if (!bind.deviceBound) {
+      el.innerHTML = deviceHtml() +
+        '<div class="step"><div class="num done">✓</div><div><b>LINE 官方帳號已綁定</b><span>客人配對碼已可使用</span></div></div>' +
+        '<button class="btn" id="bkClaimDevice">認領此設備</button><div id="bkStep1"></div>';
+      document.getElementById('bkClaimDevice').addEventListener('click', startStep1);
     } else if (!bind.tgBound) {
       ensureTgInvite();
-      el.innerHTML =
+      el.innerHTML = deviceHtml() +
         '<div class="step"><div class="num done">✓</div><div><b>LINE 官方帳號已綁定</b><span>客人配對碼已可使用</span></div></div>' +
         '<div class="step"><div class="num">2</div><div><b>綁定 TG 收預約通知</b><span>點邀請連結加入，自動帶入你的個人參數，不用再輸入代碼</span></div></div>' +
         (bind.tgInviteUrl ? '<div class="linkbox">' + esc(bind.tgInviteUrl) + '</div>' +
@@ -231,7 +245,7 @@
       var b = document.getElementById('bkCopyTg');
       if (b) b.addEventListener('click', function () { copyText(bind.tgInviteUrl, b); });
     } else {
-      el.innerHTML =
+      el.innerHTML = deviceHtml() +
         '<div class="step"><div class="num done">✓</div><div><b>官方帳號綁定</b></div></div>' +
         '<div class="step"><div class="num done">✓</div><div><b>TG 綁定完成</b><span>客人送預約會通知你的 TG</span></div></div>' +
         '<a class="btn ghost" href="./booking2.html?teacher=1&amp;code=' + encodeURIComponent(code()) + '">開啟我的預約頁</a>';
@@ -242,12 +256,13 @@
     var self = document.getElementById('bkSelf'); if (self) self.dataset.busy = '1';
     box.innerHTML = '<div class="sub" style="text-align:center;margin-top:12px">產生綁定碼中…</div>';
     api('/api/booking/bind/line-code', {}).then(function (j) {
+      if (j.claimToken) claimToken = j.claimToken;
       bind = Object.assign({}, bind, j);
       box.innerHTML =
         '<div class="lbl" style="margin-top:14px">綁 定 碼</div><div class="code">' + esc(j.bindCode || '') + '</div>' +
         '<div class="count" id="bkCount"></div>' +
         '<button class="btn ghost" id="bkCopyBind">複製綁定碼</button>' +
-        '<div class="step"><div class="num">2</div><div><b>到官方帳號貼上送出</b><span>驗證正確即完成綁定，自動跳步驟 2</span></div></div>' +
+        '<div class="step"><div class="num">2</div><div><b>到官方帳號貼上送出</b><span>' + (j.reclaim ? '驗證正確即完成設備認領' : '驗證正確即完成綁定，自動跳步驟 2') + '</span></div></div>' +
         '<a class="btn green" target="_blank" rel="noopener" href="' + esc(OA_FALLBACK) + '">開啟 LINE 官方帳號</a>' +
         qrHtml(OA_QR, '或掃官方帳號 QRcode 加入後貼上<br>（QR 由加好友連結產生，待確認官方 QR 真圖）');
       document.getElementById('bkCopyBind').addEventListener('click', function () { copyText(String(j.bindCode || ''), this); });
