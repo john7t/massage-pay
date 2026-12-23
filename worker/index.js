@@ -523,7 +523,10 @@ export default {
       }
       return json(req, { ok: false, error: 'not_found' }, 404);
     } catch (e) {
-      return json(req, { ok: false, error: 'internal', detail: String(e && e.message || e) }, 500);
+      const msg = String(e && e.message || e);
+      if (/no such table/i.test(msg))
+        return json(req, { ok: false, error: 'system_not_ready', message: '系統尚未啟用，請聯絡管理者' }, 500);
+      return json(req, { ok: false, error: 'internal', message: '系統忙碌，請稍後再試' }, 500);
     }
   },
   async scheduled(event, env, ctx) {
