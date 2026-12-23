@@ -1,4 +1,4 @@
-/* booking.js v1.0-017 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
+/* booking.js v1.0-018 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
    功能：頂部 #編號 旁「做事中（紅）/沒做事（灰）」切換、自約按鈕小紅點、
          預約設定入口（老師端 TG-only：1綁TG 2認領此設備，完成後收合並顯示給客人綁定；
          LINE 綁定保留為備份認證次要入口：方式一 LINE 登入按鈕、方式二主動式認證貼碼）。
@@ -190,6 +190,7 @@
   var overlay = null, pollTimer = null, countTimer = null, bind = {}, pair = {}, claimToken = '';
   var selfStarted = false, selfExpanded = false, pendingCode = null, codeGenerating = false;
   var tgCodeSent = false, tgCodeBusy = false, lineBackupOpen = false;
+  var tgJoinClicked = false, tgCheckUntil = 0, tgCheckMsg = '', tgCheckTimer = null;
   function fmtPair(c) { c = String(c || '').replace(/\s/g, ''); return c.length === 8 ? c.slice(0, 4) + ' ' + c.slice(4) : c; }
   function copyText(t, btn) {
     function done() { if (btn) { var o = btn.textContent; btn.textContent = '已複製 ✓'; setTimeout(function () { btn.textContent = o; }, 1500); } }
@@ -205,6 +206,7 @@
     if (overlay) return;
     selfStarted = false; selfExpanded = false; pendingCode = null; codeGenerating = false;
     tgCodeSent = false; tgCodeBusy = false; lineBackupOpen = false;
+    tgJoinClicked = false; tgCheckMsg = '';
     overlay = document.createElement('div'); overlay.id = 'bkOverlay';
     overlay.innerHTML =
       '<div class="top"><div class="brand">雲心閣 <span>養生會館</span></div>' +
@@ -269,8 +271,10 @@
     ensureTgInvite();
     return '<div class="step"><div class="num">1</div><div><b>綁定 TG 收預約通知</b><span>點邀請連結加入，自動帶入你的個人參數，不用再輸入代碼。老師端不用綁 LINE，客人透過官方帳號配對即可。</span></div></div>' +
       (bind.tgInviteUrl ? '<div class="linkbox">' + esc(bind.tgInviteUrl) + '</div>' +
-        '<a class="btn" target="_blank" rel="noopener" href="' + esc(bind.tgInviteUrl) + '">開啟 Telegram 加入</a>' +
+        '<a class="btn" id="bkOpenTg" target="_blank" rel="noopener" href="' + esc(bind.tgInviteUrl) + '">開啟 Telegram 加入</a>' +
         '<button class="btn ghost" id="bkCopyTg">複製邀請連結</button>' +
+        (tgJoinClicked ? '<button class="btn ghost" id="bkCheckTg">檢查綁定情形</button>' +
+          (tgCheckMsg ? '<div class="sub" style="text-align:center;margin-top:8px">' + esc(tgCheckMsg) + '</div>' : '') : '') +
         (bind.tgManualCode ? '<div class="sub" style="text-align:center;margin-top:8px">或加入 bot 後輸入個人唯一碼：<b>' + esc(bind.tgManualCode) + '</b></div>' : '')
         : bind.tgManualCode ? '<div class="sub" style="text-align:center;margin-top:10px">加入預約通知 bot 後輸入個人唯一碼：</div><div class="code" style="font-size:34px">' + esc(bind.tgManualCode) + '</div><div class="sub" style="text-align:center">（邀請連結待後端設定 TG_BOT_USERNAME 後提供）</div>'
         : '<div class="sub">TG 邀請連結產生中…</div>') +
@@ -300,7 +304,7 @@
     var started = selfStarted || selfHasProgress() || done;
     var sig = [bind.tgBound ? 1 : 0, bind.deviceBound ? 1 : 0, bind.everDeviceBound ? 1 : 0,
       started ? 1 : 0, selfExpanded ? 1 : 0, tgCodeSent ? 1 : 0, tgCodeBusy ? 1 : 0,
-      bind.tgInviteUrl || '', bind.tgManualCode || ''].join('|');
+      bind.tgInviteUrl || '', bind.tgManualCode || '', tgJoinClicked ? 1 : 0, tgCheckMsg].join('|');
     if (!force && el.dataset.sig === sig) return;
     el.dataset.sig = sig;
     if (!started) {
@@ -325,6 +329,10 @@
         ? '<a class="btn ghost" href="./booking2.html?teacher=1&amp;code=' + encodeURIComponent(code()) + '">開啟我的預約頁</a>' +
           '<button class="btn ghost" id="bkSelfCollapse">收合</button>'
         : '');
+    var ot = document.getElementById('bkOpenTg');
+    if (ot) ot.addEventListener('click', function () { tgJoinClicked = true; setTimeout(function(){ renderSelf(true); }, 300); });
+    var ck = document.getElementById('bkCheckTg');
+    if (ck) { ck.addEventListener('click', function(){ checkTgBind(false); }); updateCheckBtn(); }
     var cp = document.getElementById('bkCopyTg');
     if (cp) cp.addEventListener('click', function () { copyText(bind.tgInviteUrl, cp); });
     var sc = document.getElementById('bkSelfCollapse');
@@ -334,6 +342,32 @@
     var ver = document.getElementById('bkVerifyTgCode');
     if (ver) ver.addEventListener('click', verifyTgDeviceCode);
   }
+  function updateCheckBtn() {
+    var ck = document.getElementById('bkCheckTg'); if (!ck) return;
+    var left = Math.ceil((tgCheckUntil - Date.now()) / 1000);
+    if (left > 0) { ck.disabled = true; ck.textContent = '檢查綁定情形（' + left + ' 秒後可再查）'; }
+    else { ck.disabled = false; ck.textContent = '檢查綁定情形'; }
+  }
+  function checkTgBind(auto) {
+    if (!overlay || bind.tgBound) return;
+    if (Date.now() < tgCheckUntil) { updateCheckBtn(); return; }
+    tgCheckUntil = Date.now() + 30000;
+    if (tgCheckTimer) clearInterval(tgCheckTimer);
+    tgCheckTimer = setInterval(updateCheckBtn, 1000);
+    updateCheckBtn();
+    api('/api/booking/bind/status', {}).then(function (j) {
+      bind = Object.assign({}, bind, j);
+      tgCheckMsg = j.tgBound ? '已綁定 TG，進入步驟 2 認領此設備'
+        : '尚未偵測到綁定：請確認已在 TG 按 Start／送出個人唯一碼，bot 回「綁定完成」後再檢查';
+      renderSelf(true); updateCheckBtn();
+    }).catch(function () {
+      tgCheckMsg = '檢查失敗，請稍後再試'; renderSelf(true); updateCheckBtn();
+    });
+  }
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden && tgJoinClicked) checkTgBind(true);
+  });
+  window.addEventListener('focus', function () { if (tgJoinClicked) checkTgBind(true); });
   function sendTgDeviceCode() {
     if (tgCodeBusy) return;
     tgCodeBusy = true; renderSelf(true);

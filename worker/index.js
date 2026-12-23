@@ -471,7 +471,10 @@ export default {
       if (path === '/api/health/tg') {
         const out = { hasToken: !!env.TG_BOT_TOKEN, hasChat: !!env.TG_CHAT_ID, botOk: false };
         if (env.TG_BOT_TOKEN) {
-          try { const r = await fetch(`https://api.telegram.org/bot${env.TG_BOT_TOKEN}/getMe`); const j = await r.json().catch(() => ({})); out.botOk = !!j.ok; out.bot = j.result && j.result.username || null; out.err = j.description || null; } catch (e) { out.err = String(e); }
+          try { const r = await fetch(`https://api.telegram.org/bot${env.TG_BOT_TOKEN}/getMe`); const j = await r.json().catch(() => ({})); out.botOk = !!j.ok; out.bot = j.result && j.result.username || null; out.err = j.description || null;
+            const wr = await fetch(`https://api.telegram.org/bot${env.TG_BOT_TOKEN}/getWebhookInfo`); const wj = await wr.json().catch(() => ({}));
+            const wi = wj.result || {}; out.webhookUrl = wi.url || ''; out.webhookPending = wi.pending_update_count ?? null;
+            out.webhookLastError = wi.last_error_message || null; } catch (e) { out.err = String(e); }
         }
         return json(req, out);
       }
