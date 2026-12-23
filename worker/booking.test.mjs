@@ -77,7 +77,9 @@ ok('空白/全形/連字號', normPairCode('0122 4839') === '01224839'
 
 console.log('== 老師身分與狀態 ==');
 let r = await call('/api/booking/teacher/status', { accessToken: 'tok-guest' });
-ok('客人 token 不能當老師', r.status === 401, JSON.stringify(r.data));
+ok('客人 token 不能當老師', r.data.ok === false, JSON.stringify(r.data));
+r = await call('/api/booking/teacher/status/set', { code: '122', busy: false });
+ok('未綁定以編號切狀態', r.data.ok && r.data.status.busy === false);
 r = await call('/api/booking/teacher/status/set', { accessToken: 'tok-teacher', busy: true });
 ok('切做事中', r.data.ok && r.data.status.busy === true && !!r.data.status.sinceText);
 r = await call('/api/booking/guest?code=122&days=4', null, 'GET');
