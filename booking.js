@@ -1,4 +1,4 @@
-/* booking.js v1.0-014 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
+/* booking.js v1.0-015 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
    功能：頂部 #編號 旁「做事中（紅）/沒做事（灰）」切換、自約按鈕小紅點、
          預約設定入口（綁自己步驟1/2/3、給客人綁定、官方帳號 QR、TG 邀請、客人配對碼）。
    後端介面（worker/booking.js 實際路徑，POST JSON；身分帶 code + LINE accessToken
@@ -33,7 +33,7 @@
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function accessToken() { try { return (window.liff && liff.getAccessToken && liff.getAccessToken()) || ''; } catch (e) { return ''; } }
 
-  var mockState = { busy: true, since: '14:20', pending: 2, lineBound: true, tgBound: false, pairedGuests: 18, deviceBound: false, everDeviceBound: false };
+  var mockState = { busy: true, since: '14:20', pending: 2, lineBound: true, tgBound: false, pairedGuests: 18, deviceBound: false, everDeviceBound: /[?&]ever=1/.test(location.search) };
   function api(path, body) {
     body = body || {}; body.code = body.code || code();
     var tk = accessToken(); if (tk) body.accessToken = tk;
@@ -205,10 +205,10 @@
       (bind.lineName ? '・' + esc(bind.lineName) : '') + '，客人配對碼已可使用</span></div></div>';
     return '<div class="step"><div class="num">1</div><div><b>綁定此設備</b><span>' +
       (bind.everDeviceBound
-        ? '記錄顯示你有綁定設備過，之所以會產生未綁定設備，可能是：<br>' +
+        ? '這編號已綁定過其他設備<br>請先完成本人確認<br>請把確認碼貼到 LINE 官方帳號上<br>' +
+          '之所以這台未綁定，可能是：<br>' +
           '1. 你用不同的手機<br>2. 你用不同的瀏覽器<br>3. 你重置過<br>' +
-          '4. 你清除過瀏覽器暫存／快取<br>5. 你用無痕模式開啟<br>' +
-          '產生綁定碼貼到 LINE 官方帳號，重新認領完成綁定。'
+          '4. 你清除過瀏覽器暫存／快取<br>5. 你用無痕模式開啟'
         : '產生綁定碼貼到 LINE 官方帳號完成綁定，把預約系統綁到你這台設備上，之後你可以透過已配對的設備，產生配對碼，提供給客人來配對到你的號碼上，才能進行老點預約。') +
       '</span></div></div>';
   }
@@ -232,7 +232,7 @@
     } else if (!bind.deviceBound) {
       // 設備未認領＝步驟 1、2 未完成：不打勾，步驟 3 也不顯示完成/開啟
       el.innerHTML = step1Html() +
-        '<button class="btn" id="bkClaimDevice">認領此設備</button><div id="bkStep1"></div>' + step3WaitHtml();
+        '<button class="btn" id="bkClaimDevice">' + (bind.everDeviceBound ? '產生確認碼' : '認領此設備') + '</button><div id="bkStep1"></div>' + step3WaitHtml();
       document.getElementById('bkClaimDevice').addEventListener('click', startStep1);
     } else if (!bind.tgBound) {
       ensureTgInvite();
@@ -256,14 +256,15 @@
   function startStep1() {
     var box = document.getElementById('bkStep1'); if (!box) return;
     var self = document.getElementById('bkSelf'); if (self) self.dataset.busy = '1';
-    box.innerHTML = '<div class="sub" style="text-align:center;margin-top:12px">產生綁定碼中…</div>';
+    var reclaim = !!bind.everDeviceBound; var codeName = reclaim ? '確認碼' : '綁定碼';
+    box.innerHTML = '<div class="sub" style="text-align:center;margin-top:12px">產生' + codeName + '中…</div>';
     api('/api/booking/bind/line-code', {}).then(function (j) {
       if (j.claimToken) claimToken = j.claimToken;
       bind = Object.assign({}, bind, j);
       box.innerHTML =
-        '<div class="lbl" style="margin-top:14px">綁 定 碼</div><div class="code">' + esc(j.bindCode || '') + '</div>' +
+        '<div class="lbl" style="margin-top:14px">' + (reclaim ? '確 認 碼' : '綁 定 碼') + '</div><div class="code">' + esc(j.bindCode || '') + '</div>' +
         '<div class="count" id="bkCount"></div>' +
-        '<button class="btn ghost" id="bkCopyBind">複製綁定碼</button>' +
+        '<button class="btn ghost" id="bkCopyBind">複製' + codeName + '</button>' +
         '<div class="step"><div class="num">2</div><div><b>到官方帳號貼上送出</b><span>' + (j.reclaim ? '驗證正確即完成設備認領' : '驗證正確即完成綁定，自動跳步驟 3') + '</span></div></div>' +
         '<a class="btn green" target="_blank" rel="noopener" href="' + esc(OA_FALLBACK) + '">開啟 LINE 官方帳號</a>';
       document.getElementById('bkCopyBind').addEventListener('click', function () { copyText(String(j.bindCode || ''), this); });
@@ -272,11 +273,11 @@
       function tick() {
         var el = document.getElementById('bkCount'); if (!el) { clearInterval(countTimer); return; }
         var s = Math.max(0, Math.round((exp - Date.now()) / 1000));
-        el.textContent = s > 0 ? '有效時間 ' + String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0') + ' · 一次性' : '綁定碼已過期，請重新產生';
+        el.textContent = s > 0 ? '有效時間 ' + String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0') + ' · 一次性' : codeName + '已過期，請重新產生';
         if (s <= 0) clearInterval(countTimer);
       }
       tick(); countTimer = setInterval(tick, 1000);
-    }).catch(function (e) { var self2 = document.getElementById('bkSelf'); if (self2) self2.dataset.busy = ''; box.innerHTML = '<div class="err">綁定碼產生失敗：' + esc(e && e.message || '請稍後再試') + '</div>'; });
+    }).catch(function (e) { var self2 = document.getElementById('bkSelf'); if (self2) self2.dataset.busy = ''; box.innerHTML = '<div class="err">' + codeName + '產生失敗：' + esc(e && e.message || '請稍後再試') + '</div>'; });
   }
   function renderGuestCount() {
     var el = document.getElementById('bkGuestCount'); if (!el) return;
