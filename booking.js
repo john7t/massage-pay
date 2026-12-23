@@ -1,4 +1,4 @@
-/* booking.js v1.0-010 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
+/* booking.js v1.0-011 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
    功能：頂部 #編號 旁「做事中（紅）/沒做事（灰）」切換、自約按鈕小紅點、
          預約設定入口（綁自己步驟1/2、給客人綁定、官方帳號 QR、TG 邀請、客人配對碼）。
    後端介面（worker/booking.js 實際路徑，POST JSON；身分帶 code + LINE accessToken
@@ -169,8 +169,7 @@
       '<div class="top"><div class="brand">雲心閣 <span>養生會館</span></div>' +
       '<div style="display:flex;align-items:center;gap:10px"><b style="color:' + TH.accent + '">#' + esc(code() || '—') + '</b>' +
       '<button class="x" id="bkClose" aria-label="關閉">✕</button></div></div>' +
-      '<div class="card"><h1>老點預約設定（測試版）</h1><div class="sub">客人透過 LINE 官方帳號預約，<b>不用加老師私人 LINE</b>。</div>' +
-      '<div id="bkOaQr"></div></div>' +
+      '<div class="card"><h1>老點預約設定（測試版）</h1><div class="sub">客人透過 LINE 官方帳號預約，<b>不用加老師私人 LINE</b>。</div></div>' +
       '<div class="card"><span class="tag">綁定自己</span><div id="bkSelf"></div></div>' +
       '<div class="card"><span class="tag">給客人綁定</span><div id="bkPair"></div></div>' +
       '<div class="err" id="bkErr"></div>';
@@ -188,13 +187,8 @@
   function loadBindStatus() {
     api('/api/booking/bind/status', {}).then(function (j) {
       if (j.syncToken) { try { localStorage.setItem('d1-sync-token', j.syncToken); } catch (e) {} claimToken = ''; }
-      bind = Object.assign({}, bind, j); setErr(''); renderSelf(); renderOaQr(); renderGuestCount();
+      bind = Object.assign({}, bind, j); setErr(''); renderSelf(); renderGuestCount();
     }).catch(function (e) { setErr('綁定狀態暫時無法顯示：' + (e && e.message || '連不上預約後端')); renderSelf(); });
-  }
-  function renderOaQr() {
-    var el = document.getElementById('bkOaQr'); if (!el) return;
-    el.innerHTML = qrHtml(OA_QR, '雲心閣 LINE 官方帳號 QRcode<br>客人掃描加入官方帳號<br>（QR 由加好友連結產生，待確認官方 QR 真圖）') +
-      '<a class="btn green" target="_blank" rel="noopener" href="' + esc(OA_FALLBACK) + '">開啟 LINE 官方帳號</a>';
   }
   var tgInviteFetching = false;
   function ensureTgInvite() {
@@ -267,8 +261,7 @@
         '<div class="count" id="bkCount"></div>' +
         '<button class="btn ghost" id="bkCopyBind">複製綁定碼</button>' +
         '<div class="step"><div class="num">2</div><div><b>到官方帳號貼上送出</b><span>' + (j.reclaim ? '驗證正確即完成設備認領' : '驗證正確即完成綁定，自動跳步驟 2') + '</span></div></div>' +
-        '<a class="btn green" target="_blank" rel="noopener" href="' + esc(OA_FALLBACK) + '">開啟 LINE 官方帳號</a>' +
-        qrHtml(OA_QR, '或掃官方帳號 QRcode 加入後貼上<br>（QR 由加好友連結產生，待確認官方 QR 真圖）');
+        '<a class="btn green" target="_blank" rel="noopener" href="' + esc(OA_FALLBACK) + '">開啟 LINE 官方帳號</a>';
       document.getElementById('bkCopyBind').addEventListener('click', function () { copyText(String(j.bindCode || ''), this); });
       var exp = Number(j.expiresAt) || (Date.now() + 600000);
       if (countTimer) clearInterval(countTimer);
@@ -289,6 +282,7 @@
   function loadPair() {
     var el = document.getElementById('bkPair'); if (!el) return;
     el.innerHTML = '<div class="step"><div class="num">✓</div><div><b>客人配對碼／QRcode</b><span>客人掃 QR 加官方帳號，再輸入配對碼配對 ' + esc(code()) + ' 老師</span></div></div>' +
+      qrHtml(OA_QR, '雲心閣 LINE 官方帳號 QRcode<br>客人掃描加入官方帳號<br>（QR 由加好友連結產生，待確認官方 QR 真圖）') +
       '<button class="btn ghost" id="bkGenPair">顯示客人配對碼</button><div id="bkPairBox"></div><div id="bkGuestCount"></div>';
     renderGuestCount();
     document.getElementById('bkGenPair').addEventListener('click', function () {
@@ -297,7 +291,6 @@
       api('/api/booking/pair-code', {}).then(function (j) {
         pair = j;
         box.innerHTML =
-          qrHtml(OA_QR, '官方帳號 QRcode（客人掃描加入後輸入下方配對碼）<br>（QR 由加好友連結產生，待確認官方 QR 真圖）') +
           '<div class="lbl" style="margin-top:12px">配 對 碼</div><div class="code" style="font-size:40px">' + esc(j.formatted || fmtPair(j.pairCode)) + '</div>' +
           '<div class="sub" style="text-align:center">客人加官方帳號後輸入這組 8 位配對碼</div>' +
           '<a class="btn green" target="_blank" rel="noopener" href="' + esc(OA_FALLBACK) + '">開啟 LINE 官方帳號</a>' +
