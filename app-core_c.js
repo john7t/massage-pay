@@ -482,7 +482,36 @@ function Onboarding({
     })();
     if (!marker) return;
     var uid = getMyLineUserId();
-    if (!uid) return;
+    if (!uid) {
+      /* LINE 登入驗證後跳回本頁：主動查 LIFF 登入狀態，成功直接進下一畫面；
+         仍未登入（跳轉失敗停在原畫面）顯示主動式認證入口 */
+      (async () => {
+        try {
+          if (typeof liff === 'undefined') throw new Error('no liff');
+          await liff.init({
+            liffId: INDEX_LIFF_ID
+          });
+          if (!liff.isLoggedIn()) throw new Error('not logged in');
+          var p = await liff.getProfile();
+          if (!p || !p.userId) throw new Error('no profile');
+          try {
+            window.MP.clearLineLogoutFlag();
+            window.MP.setMyLineUserId(p.userId);
+          } catch (_e) {}
+          try {
+            localStorage.removeItem('onboard-flow-marker');
+          } catch (_e) {}
+          checkLightDataAndEnterForm(p.userId);
+        } catch (_e) {
+          if (window.__onboardLineFallback) window.__onboardLineFallback(lang, c => {
+            if (c) setCode(c);
+            setMode('new');
+            setCodeCheck('new');
+          });
+        }
+      })();
+      return;
+    }
     try {
       localStorage.removeItem('onboard-flow-marker');
     } catch (_e) {}
@@ -1069,11 +1098,15 @@ function Onboarding({
     lang: lang
   }), HIDE_COMPANY_FEATURES ? React.createElement("button", {
     onClick: () => {
-      setMode('new');
-      setCodeCheck('new');
+      var proceed = c => {
+        if (c) setCode(c);
+        setMode('new');
+        setCodeCheck('new');
+      };
+      if (window.__onboardLineLogin) window.__onboardLineLogin(lang, proceed);else proceed('');
     },
     className: "w-full py-4 rounded-xl font-bold text-lg bg-amber-600 text-white mt-2"
-  }, t.startUseBtn || '開始使用') : React.createElement(React.Fragment, null, React.createElement("button", {
+  }, t.startUseBtn || '登入 LINE 帳號後開始使用') : React.createElement(React.Fragment, null, React.createElement("button", {
     onClick: () => {
       setMode('new');
       setCodeCheck(null);

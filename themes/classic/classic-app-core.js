@@ -244,7 +244,21 @@ function Onboarding({onComplete}){
     const marker=(()=>{try{return localStorage.getItem('onboard-flow-marker')}catch(_e){return null}})();
     if(!marker)return;
     const uid=getMyLineUserId();
-    if(!uid)return; // 還沒登入成功(可能SDK還沒初始化完),先不處理,交給BackupSection那套邏輯之後會補上
+    if(!uid){ // LINE 登入驗證後跳回本頁:查 LIFF 登入狀態,成功直接進下一畫面;仍未登入顯示主動式認證入口
+      (async()=>{try{
+        if(typeof liff==='undefined')throw new Error('no liff');
+        await liff.init({liffId:INDEX_LIFF_ID});
+        if(!liff.isLoggedIn())throw new Error('not logged in');
+        const p=await liff.getProfile();
+        if(!p||!p.userId)throw new Error('no profile');
+        try{window.MP.clearLineLogoutFlag();window.MP.setMyLineUserId(p.userId)}catch(_e){}
+        try{localStorage.removeItem('onboard-flow-marker')}catch(_e){}
+        checkLightDataAndEnterForm(p.userId);
+      }catch(_e){
+        if(window.__onboardLineFallback)window.__onboardLineFallback(lang,c=>{if(c)setCode(c);setMode('new');setCodeCheck('new')});
+      }})();
+      return;
+    }
     try{localStorage.removeItem('onboard-flow-marker')}catch(_e){}
     if(marker==='initial'){checkLightDataAndEnterForm(uid)}
     else if(marker==='afterPwdLogin'){
@@ -494,7 +508,7 @@ function Onboarding({onComplete}){
       <div className="flex justify-end gap-5 -mt-1 mb-2">{[['zh','中文'],['vi','Tiếng Việt']].map(([c,l])=>(<button key={c} onClick={()=>setLang(c)} className={`min-h-[44px] text-sm font-semibold border-b-2 ${lang===c?'text-gray-100 border-[#06c755]':'text-gray-500 border-transparent'}`}>{l}</button>))}</div>
       <LineRestoreBox lang={lang}/>
       {HIDE_COMPANY_FEATURES?(
-        <button onClick={()=>{setMode('new');setCodeCheck('new')}} className="w-full py-4 rounded-xl font-bold text-lg bg-amber-600 text-white mt-2">{t.startUseBtn||'開始使用'}</button>
+        <button onClick={()=>{const proceed=c=>{if(c)setCode(c);setMode('new');setCodeCheck('new')};if(window.__onboardLineLogin)window.__onboardLineLogin(lang,proceed);else proceed('')}} className="w-full py-4 rounded-xl font-bold text-lg bg-amber-600 text-white mt-2">{t.startUseBtn||'登入 LINE 帳號後開始使用'}</button>
       ):(<>
         <button onClick={()=>{setMode('new');setCodeCheck(null)}} className="w-full py-4 rounded-xl font-bold text-lg bg-amber-600 text-white mt-2">{t.flowNew}</button>
         <button onClick={()=>{setMode('login');setErr('');setCodeCheck(null)}} className="w-full py-4 rounded-xl font-bold text-lg bg-white/[0.06] text-gray-200">{t.flowLogin}</button>

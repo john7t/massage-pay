@@ -1,4 +1,4 @@
-/* booking.js v1.0-023 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
+/* booking.js v1.0-024 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
    功能：頂部 #編號 旁「做事中（紅）/沒做事（灰）」切換、自約按鈕小紅點、
          預約設定入口（老師端 TG-only：1綁TG 2認領此設備，完成後收合並顯示給客人綁定；
          LINE 綁定保留為備份認證次要入口：方式一 LINE 登入按鈕、方式二主動式認證貼碼）。
@@ -526,5 +526,148 @@
       }).catch(function (e) { box.innerHTML = '<div class="err">配對碼取得失敗：' + esc(e && e.message || '請稍後再試') + '</div>'; });
     });
   }
+
+  /* ── 歡迎頁 LINE 登入（Chuan 2026-12-24）──
+     點「登入 LINE 帳號後開始使用」→ liff.login 跳 LINE app 驗證，成功回來自動進下一畫面。
+     若逾時仍停在原畫面（常用瀏覽器與 LINE 預設不同、跳轉被擋），顯示主動式認證入口。
+     偵測：點登入後等 10 秒（畫面可見時計時；跳去 LINE app 時頁面隱藏不誤判），
+     或跳出去又回到本頁仍未登入（給 2 秒緩衝），即顯示「無法完成 LINE 登入？」面板。 */
+  var OB_WAIT_SEC = 10;
+  function obTexts(lang) {
+    return lang === 'vi' ? {
+      title: 'Không đăng nhập được LINE? Hãy xác thực chủ động',
+      desc: 'Nhập mã giáo viên, tạo mã xác thực rồi dán vào tài khoản LINE chính thức để hoàn tất.',
+      codePh: 'Mã giáo viên (3 số)', gen: 'Tạo mã xác thực', copy: 'Sao chép mã',
+      openOA: 'Mở tài khoản LINE chính thức', check: 'Đã dán, kiểm tra xác thực',
+      skip: 'Bỏ qua, điền thông tin để bắt đầu', paste: 'Nội dung dán: ',
+      badCode: 'Hãy nhập đúng mã giáo viên', fail: 'Tạo mã thất bại, thử lại sau',
+      notYet: 'Chưa xác thực, hãy dán mã vào tài khoản chính thức rồi kiểm tra lại',
+      ok: '✓ Xác thực thành công, đang vào…', checking: 'Đang kiểm tra…', generating: 'Đang tạo…'
+    } : {
+      title: '無法完成 LINE 登入？改以主動式認證方式驗證',
+      desc: '輸入老師編號，產生綁定碼／確認碼，貼到 LINE 官方帳號送出即完成驗證，不用跳瀏覽器登入。',
+      codePh: '老師編號（3 碼）', gen: '產生驗證碼', copy: '複製驗證碼',
+      openOA: '開啟 LINE 官方帳號', check: '已貼上，檢查驗證情形',
+      skip: '先跳過，填寫資料開始使用', paste: '貼上文字：',
+      badCode: '請輸入正確的老師編號', fail: '驗證碼產生失敗，請稍後再試',
+      notYet: '尚未驗證完成，請把碼貼到官方帳號送出後再檢查',
+      ok: '✓ 驗證完成，進入下一步…', checking: '檢查中…', generating: '產生中…'
+    };
+  }
+  function obFallback(lang, onProceed) {
+    var T = obTexts(lang);
+    var old = document.getElementById('obLineFallback'); if (old) old.remove();
+    var wrap = document.createElement('div');
+    wrap.id = 'obLineFallback';
+    wrap.style.cssText = 'position:fixed;left:0;right:0;bottom:0;z-index:99996;background:#fff;color:#111;border-radius:22px 22px 0 0;box-shadow:0 -8px 32px rgba(0,0,0,.18);padding:20px 20px calc(env(safe-area-inset-bottom,0px) + 20px);font-family:-apple-system,BlinkMacSystemFont,sans-serif;max-height:88vh;overflow-y:auto';
+    wrap.innerHTML =
+      '<div style="max-width:460px;margin:0 auto">' +
+      '<div style="font-size:19px;font-weight:800;line-height:1.4">' + esc(T.title) + '</div>' +
+      '<div style="color:#6b6b70;font-size:13.5px;line-height:1.55;margin-top:6px">' + esc(T.desc) + '</div>' +
+      '<input id="obCode" inputmode="numeric" maxlength="3" placeholder="' + esc(T.codePh) + '" style="width:100%;box-sizing:border-box;margin-top:14px;padding:14px;border:1.5px solid #e5e5e5;border-radius:14px;font-size:18px;text-align:center;letter-spacing:4px">' +
+      '<div id="obCodeBox"></div>' +
+      '<button id="obGen" style="display:block;width:100%;border:0;cursor:pointer;background:#06c755;color:#fff;font-size:16.5px;font-weight:700;border-radius:16px;padding:14px;margin-top:12px">' + esc(T.gen) + '</button>' +
+      '<div id="obMsg" style="color:#c81e2b;font-size:13px;text-align:center;margin-top:10px;min-height:16px"></div>' +
+      '<button id="obSkip" style="display:block;width:100%;border:0;cursor:pointer;background:transparent;color:#6b6b70;font-size:14px;font-weight:600;padding:10px;margin-top:2px">' + esc(T.skip) + '</button>' +
+      '</div>';
+    document.body.appendChild(wrap);
+    var msg = wrap.querySelector('#obMsg');
+    var pending = null, obClaim = '';
+    wrap.querySelector('#obSkip').addEventListener('click', function () {
+      wrap.remove(); try { localStorage.removeItem('onboard-flow-marker'); } catch (e) {}
+      if (onProceed) onProceed('');
+    });
+    wrap.querySelector('#obGen').addEventListener('click', function () {
+      var c = wrap.querySelector('#obCode').value.replace(/\D/g, '');
+      if (c.length < 3) { msg.textContent = T.badCode; return; }
+      msg.textContent = T.generating;
+      api('/api/booking/bind/line-code', { code: c }).then(function (j) {
+        obClaim = j.claimToken || '';
+        var label = j.codeLabel || (j.codeKind === 'confirm' ? '確認碼' : '綁定碼');
+        pending = { code: c, label: label, value: String(j.bindCode || ''),
+          pasteText: j.pasteText || (label + ' ' + String(j.bindCode || '')) };
+        msg.textContent = '';
+        wrap.querySelector('#obCodeBox').innerHTML =
+          '<div style="color:#6b6b70;font-size:13px;letter-spacing:2px;text-align:center;margin-top:14px">' + esc(label) + '</div>' +
+          '<div style="font-size:44px;font-weight:900;letter-spacing:8px;color:#06a847;text-align:center;margin:4px 0">' + esc(pending.value) + '</div>' +
+          '<div style="color:#6b6b70;font-size:13.5px;text-align:center">' + esc(T.paste) + '<b>' + esc(pending.pasteText) + '</b></div>' +
+          '<button id="obCopy" style="display:block;width:100%;border:1.5px solid #e5e5e5;cursor:pointer;background:#fff;color:#06a847;font-size:16px;font-weight:700;border-radius:16px;padding:13px;margin-top:12px">' + esc(T.copy) + '</button>' +
+          '<a href="' + esc(OA_FALLBACK) + '" target="_blank" rel="noopener" style="display:block;width:100%;box-sizing:border-box;text-align:center;text-decoration:none;background:#06c755;color:#fff;font-size:16.5px;font-weight:700;border-radius:16px;padding:14px;margin-top:12px">' + esc(T.openOA) + '</a>' +
+          '<button id="obCheck" style="display:block;width:100%;border:0;cursor:pointer;background:#0b84c6;color:#fff;font-size:16.5px;font-weight:700;border-radius:16px;padding:14px;margin-top:12px">' + esc(T.check) + '</button>';
+        wrap.querySelector('#obCopy').addEventListener('click', function () { copyText(pending.pasteText, this); });
+        wrap.querySelector('#obCheck').addEventListener('click', function () {
+          msg.textContent = T.checking;
+          api('/api/booking/bind/status', { code: pending.code, claimToken: obClaim }).then(function (j) {
+            if (j.syncToken) { try { localStorage.setItem('d1-sync-token', j.syncToken); } catch (e) {} }
+            if (j.deviceBound || j.syncToken) {
+              msg.style.color = '#06a847'; msg.textContent = T.ok;
+              try { localStorage.removeItem('onboard-flow-marker'); } catch (e) {}
+              setTimeout(function () { wrap.remove(); if (onProceed) onProceed(pending.code); }, 600);
+            } else { msg.textContent = T.notYet; }
+          }).catch(function () { msg.textContent = T.notYet; });
+        });
+      }).catch(function (e) { msg.textContent = (e && e.message) || T.fail; });
+    });
+  }
+  window.__onboardLineFallback = obFallback;
+  window.__onboardLineLogin = function (lang, onProceed) {
+    var M = window.MP || {};
+    if (M.getMyLineUserId && M.getMyLineUserId()) { if (onProceed) onProceed(''); return; }
+    try { localStorage.setItem('onboard-flow-marker', 'initial'); } catch (e) {}
+    var done = false, wentHidden = false, visibleSince = Date.now();
+    var waitSec = MOCK ? (parseFloat((location.search.match(/[?&]obwait=([\d.]+)/) || [])[1]) || OB_WAIT_SEC) : OB_WAIT_SEC;
+    function cleanup() {
+      document.removeEventListener('visibilitychange', onVis);
+      clearInterval(timer);
+    }
+    function succeed(uid) {
+      if (done) return; done = true; cleanup();
+      try { M.clearLineLogoutFlag && M.clearLineLogoutFlag(); M.setMyLineUserId && M.setMyLineUserId(uid); } catch (e) {}
+      if (onProceed) onProceed('');
+    }
+    function fail() {
+      if (done) return; done = true; cleanup();
+      obFallback(lang, onProceed);
+    }
+    function onVis() {
+      if (document.visibilityState === 'hidden') { wentHidden = true; }
+      else {
+        visibleSince = Date.now();
+        if (wentHidden) {
+          /* 跳去 LINE 又回來仍在本頁：給 2 秒緩衝確認登入狀態，仍未登入就顯示主動式認證 */
+          setTimeout(function () {
+            if (done) return;
+            if (M.getMyLineUserId && M.getMyLineUserId()) succeed(M.getMyLineUserId());
+            else if (window.liff && liff.isLoggedIn && liff.isLoggedIn()) {
+              liff.getProfile().then(function (p) { p && p.userId ? succeed(p.userId) : fail(); }).catch(fail);
+            } else fail();
+          }, 2000);
+        }
+      }
+    }
+    document.addEventListener('visibilitychange', onVis);
+    var timer = setInterval(function () {
+      if (done) { clearInterval(timer); return; }
+      if (M.getMyLineUserId && M.getMyLineUserId()) { succeed(M.getMyLineUserId()); return; }
+      /* 只算畫面可見的時間：在 LINE app 驗證期間頁面隱藏，不誤判卡住 */
+      if (document.visibilityState === 'visible' && Date.now() - visibleSince >= waitSec * 1000) fail();
+    }, 500);
+    (async function () {
+      try {
+        if (typeof liff === 'undefined') throw new Error('no liff');
+        await liff.init({ liffId: M.INDEX_LIFF_ID });
+        if (liff.isLoggedIn()) {
+          var p = await liff.getProfile();
+          if (p && p.userId) { succeed(p.userId); return; }
+          throw new Error('no profile');
+        }
+        var inLineApp = /Line\//i.test(navigator.userAgent || '');
+        var inLiff = !!(liff.isInClient && liff.isInClient());
+        if (inLineApp && !inLiff) { location.href = 'https://liff.line.me/' + M.INDEX_LIFF_ID; return; }
+        liff.login({ redirectUri: location.origin + location.pathname + location.hash });
+      } catch (e) { fail(); }
+    })();
+  };
+
   window.__bookingOpenSettings = openSettings;
 })();
