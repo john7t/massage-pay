@@ -190,7 +190,7 @@ async function teacherAuth(env, body) {
     if (row && normCode(row.code) === normCode(body.code)) { code = normCode(row.code); via = 'sync-token'; }
   }
   if (!code) return null;
-  if (body && body.code && normCode(body.code) !== code) return null; // 身分與指定編號不符
+  /* 身分與指定編號不符時以登入身分為準（index 設定編號可能與 s2 登記編號不同），不擋下 */
   const info = await teacherInfo(env, code);
   return { code, store: info ? info.store : '', uid, via };
 }

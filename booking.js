@@ -1,4 +1,4 @@
-/* booking.js v1.0-002 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
+/* booking.js v1.0-004 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
    功能：頂部 #編號 旁「做事中（紅）/沒做事（灰）」切換、自約按鈕小紅點、
          預約設定入口（綁自己步驟1/2、給客人綁定、官方帳號 QR、TG 邀請、客人配對碼）。
    後端介面（worker/booking.js 實際路徑，POST JSON；身分帶 code + LINE accessToken
@@ -139,7 +139,7 @@
       gear = document.createElement('button'); gear.type = 'button'; gear.id = 'bkGear'; gear.textContent = '⚙';
       gear.title = '預約設定'; gear.setAttribute('aria-label', '預約設定');
       gear.addEventListener('click', function (e) { e.stopPropagation(); openSettings(); });
-      pill.parentNode.insertBefore(gear, pill.nextSibling);
+      pill.parentNode.insertBefore(gear, pill); /* ⚙ 在狀態左邊，狀態置右 */
       renderPill(); refreshStatus();
     }
     renderBadge();
@@ -168,7 +168,7 @@
       '<div class="top"><div class="brand">雲心閣 <span>養生會館</span></div>' +
       '<div style="display:flex;align-items:center;gap:10px"><b style="color:' + TH.accent + '">#' + esc(code() || '—') + '</b>' +
       '<button class="x" id="bkClose" aria-label="關閉">✕</button></div></div>' +
-      '<div class="card"><h1>老點預約設定</h1><div class="sub">客人透過 LINE 官方帳號預約，<b>不用加老師私人 LINE</b>。</div>' +
+      '<div class="card"><h1>老點預約設定（測試版）</h1><div class="sub">客人透過 LINE 官方帳號預約，<b>不用加老師私人 LINE</b>。</div>' +
       '<div id="bkOaQr"></div></div>' +
       '<div class="card"><span class="tag">綁定自己</span><div id="bkSelf"></div></div>' +
       '<div class="card"><span class="tag">給客人綁定</span><div id="bkPair"></div></div>' +
