@@ -285,6 +285,89 @@ async function knownLineHint(req, env, body) {
   return json(req, { ok: true, conflict: false });
 }
 
+
+// ---------- 上傳覆蓋檢視（CF index 用；老師看彙總、主管看本店名單、管理者看全部） ----------
+const S2_LEVELS_COV = ['實習副理','櫃台組長','副理','經理','區經理','執行長','網頁管理者'];
+async function coverageData(env) {
+  const t = now(), h3 = t - 3 * 3600_000, dayAgo = t - 86400_000;
+  const q = async (sql, ...b) => (await env.DB.prepare(sql).bind(...b).first()) || {};
+  const all = async (sql, ...b) => (await env.DB.prepare(sql).bind(...b).all()).results || [];
+  const total = await q('SELECT COUNT(*) AS n FROM staff_codes WHERE active=1');
+  const uploaded = await q('SELECT COUNT(DISTINCT code) AS n FROM personal_backups');
+  const boundLine = await q('SELECT COUNT(DISTINCT code) AS n FROM personal_backups WHERE bound_line_user_id IS NOT NULL');
+  const boundEmail = await q('SELECT COUNT(DISTINCT code) AS n FROM personal_backups WHERE bound_email_hash IS NOT NULL');
+  const conflicts = await q('SELECT COUNT(*) AS n FROM known_line_users WHERE conflict=1');
+  const active24 = await q('SELECT COUNT(DISTINCT code) AS n FROM personal_backup_versions WHERE created_at>?', dayAgo);
+  const dl3 = await q("SELECT COUNT(*) AS n FROM download_log WHERE created_at>? AND method='code' AND success=1", h3);
+  const dlDay = await q("SELECT COUNT(*) AS n FROM download_log WHERE created_at>? AND method='code' AND success=1", dayAgo);
+  const fresh3 = await all('SELECT code FROM personal_backup_versions GROUP BY code HAVING MIN(created_at)>? ORDER BY code', h3);
+  const fresh24 = await all('SELECT code FROM personal_backup_versions GROUP BY code HAVING MIN(created_at)>? ORDER BY code', dayAgo);
+  const notUploaded = await all(
+    `SELECT s.code, s.store FROM staff_codes s WHERE s.active=1 AND NOT EXISTS
+     (SELECT 1 FROM personal_backups b WHERE b.code=s.code) ORDER BY s.store, s.code`);
+  const byStoreRows = await all(
+    `SELECT s.store AS store, COUNT(*) AS total,
+       SUM(CASE WHEN EXISTS (SELECT 1 FROM personal_backups b WHERE b.code=s.code) THEN 1 ELSE 0 END) AS uploaded
+     FROM staff_codes s WHERE s.active=1 GROUP BY s.store ORDER BY s.store`);
+  // 近 7 日每日上傳人數（台北日期；版本表時間戳換算）
+  const dailyRows = await all(
+    `SELECT date(created_at/1000, 'unixepoch', '+8 hours') AS d, COUNT(DISTINCT code) AS n
+     FROM personal_backup_versions WHERE created_at>? GROUP BY d ORDER BY d`, t - 7 * 86400_000);
+  const daily = [];
+  for (let i = 6; i >= 0; i--) {
+    const d = new Date(t - i * 86400_000 + 8 * 3600_000).toISOString().slice(0, 10);
+    const hit = dailyRows.find(r => r.d === d);
+    daily.push({ date: d, uploaders: hit ? hit.n : 0 });
+  }
+  return {
+    updatedAt: t, total: total.n || 0, uploaded: uploaded.n || 0,
+    fresh3h: fresh3.length, fresh24h: fresh24.length, active24h: active24.n || 0,
+    boundLine: boundLine.n || 0, boundEmail: boundEmail.n || 0, conflicts: conflicts.n || 0,
+    codeDownloads3h: dl3.n || 0, codeDownloads24h: dlDay.n || 0,
+    byStore: byStoreRows.map(r => ({ store: r.store || '店別不明', total: r.total, uploaded: r.uploaded || 0 })),
+    daily,
+    _fresh3Codes: fresh3.map(r => r.code), _fresh24Codes: fresh24.map(r => r.code),
+    _notUploaded: notUploaded,
+  };
+}
+async function coverageView(req, env, body) {
+  let role = null, scopeStore = null; // role: admin|manager|teacher
+  if (adminOk(req, env) || (env.ADMIN_TOKEN && body.adminToken === env.ADMIN_TOKEN)) {
+    role = 'admin';
+  } else {
+    const uid = await verifyLine(body.accessToken);
+    if (!uid) return json(req, { ok: false, error: 'login_required' }, 401);
+    const mgr = await env.DB.prepare('SELECT level, store FROM s2_mgrs WHERE lineUserId=?').bind(uid).first().catch(() => null);
+    const usr = await env.DB.prepare('SELECT store, code FROM s2_users WHERE lineUserId=?').bind(uid).first().catch(() => null);
+    const known = await env.DB.prepare('SELECT code FROM known_line_users WHERE line_user_id=?').bind(uid).first().catch(() => null);
+    const bound = await env.DB.prepare('SELECT code FROM personal_backups WHERE bound_line_user_id=? LIMIT 1').bind(uid).first().catch(() => null);
+    const admins = String(env.S2_ADMIN_IDS || '').split(',').map(x => x.trim()).filter(Boolean);
+    const idx = mgr ? S2_LEVELS_COV.indexOf(mgr.level) : -1;
+    if (admins.includes(uid) || idx === 6) role = 'admin';
+    else if (idx >= 0) { role = 'manager'; scopeStore = idx >= 4 ? null : (mgr.store || (usr && usr.store) || null); }
+    else if (usr || known || bound) role = 'teacher';
+    else return json(req, { ok: false, error: 'not_registered' }, 403);
+  }
+  const d = await coverageData(env);
+  const { _fresh3Codes, _fresh24Codes, _notUploaded, ...summary } = d;
+  const out = { ok: true, role, scopeStore, ...summary };
+  if (role === 'admin' || role === 'manager') {
+    const inScope = r => !scopeStore || r.store === scopeStore;
+    out.notUploaded = _notUploaded.filter(inScope).map(r => ({ code: r.code, store: r.store || '店別不明' }));
+    // 新增編號只給看得到全部店的管理者/本店主管（以 staff_codes 店別過濾）
+    if (scopeStore) {
+      const codes = await env.DB.prepare('SELECT code FROM staff_codes WHERE active=1 AND store=?').bind(scopeStore).all();
+      const mine = new Set((codes.results || []).map(r => r.code));
+      out.fresh3Codes = _fresh3Codes.filter(c => mine.has(c));
+      out.fresh24Codes = _fresh24Codes.filter(c => mine.has(c));
+    } else {
+      out.fresh3Codes = _fresh3Codes;
+      out.fresh24Codes = _fresh24Codes;
+    }
+  }
+  return json(req, out);
+}
+
 // ---------- 管理（主管重置綁定 / staff_codes 維護） ----------
 function adminOk(req, env) {
   return !!env.ADMIN_TOKEN && req.headers.get('Authorization') === 'Bearer ' + env.ADMIN_TOKEN;
@@ -422,6 +505,7 @@ export default {
         if (path === '/api/bind/line') return bindLine(req, env, body);
         if (path === '/api/bind/email') return bindEmail(req, env, body);
         if (path === '/api/known/line-hint') return knownLineHint(req, env, body);
+        if (path === '/api/coverage') return coverageView(req, env, body);
         if (path === '/api/admin/reset-binding') return adminResetBinding(req, env, body);
         if (path === '/api/admin/staff-codes') return adminStaffCodes(req, env, body);
       }

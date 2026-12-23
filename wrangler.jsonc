@@ -1,10 +1,17 @@
 {
   // 雲心閣 Worker（app.massage122-tw.workers.dev）
-  // 第一版 API only：不掛靜態資產。CF index 上線時再加 "assets" 並配合 .assetsignore。
+  // API + CF index 靜態資產（先不切 GitHub 正式入口；.assetsignore 排除 cfg/root json/worker 等）
   "name": "app",
   "main": "worker/index.js",
   "compatibility_date": "2026-12-22",
   "workers_dev": true,
+  "assets": {
+    "directory": ".",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*"],
+    "html_handling": "auto-trailing-slash",
+    "not_found_handling": "none"
+  },
   "d1_databases": [
     {
       "binding": "DB",
