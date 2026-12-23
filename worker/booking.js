@@ -568,6 +568,24 @@ export async function handleBooking(req, env, ctx, url) {
       date: S(b.date), time: S(b.time), item: S(b.item), status: S(b.status), createdAt: Number(b.created_at) })) });
   }
 
+  // ----- 老師狀態（編號即可切換，未綁定設備也能用；狀態以編號存 D1，綁定後延續） -----
+  if (path === '/api/booking/teacher/status' || path === '/api/booking/teacher/status/set') {
+    let ct = await codeTeacher(env, body.code || body.teacherCode);
+    if (ct.error) { const a = await teacherAuth(env, body);
+      if (!a) return err(req, ct.error, ct.message, ct.status);
+      ct = { code: a.code, store: a.store }; }
+    if (path === '/api/booking/teacher/status/set') {
+      const busy = body.busy === true || body.busy === 1 || body.busy === '1';
+      const cur = await readStatus(env, ct.code);
+      const startedAt = busy ? (cur.busy ? cur.since : now()) : null;
+      await env.DB.prepare(`INSERT INTO teacher_status (code,busy,started_at,updated_at) VALUES (?,?,?,?)
+        ON CONFLICT(code) DO UPDATE SET busy=excluded.busy, started_at=excluded.started_at, updated_at=excluded.updated_at`)
+        .bind(ct.code, busy ? 1 : 0, startedAt, now()).run();
+    }
+    return json(req, { ok: true, code: ct.code, store: ct.store,
+      status: await readStatus(env, ct.code), unhandledCount: await unhandledCount(env, ct.code) });
+  }
+
   // ----- 綁定前置（編號驗證即可，不要求 LIFF 登入；有身分時以身分為準） -----
   if (['/api/booking/bind/line-code', '/api/booking/bind/tg-invite',
        '/api/booking/bind/status', '/api/booking/pair-code',

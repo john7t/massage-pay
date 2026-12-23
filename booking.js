@@ -1,4 +1,4 @@
-/* booking.js v1.0-019 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
+/* booking.js v1.0-020 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
    功能：頂部 #編號 旁「做事中（紅）/沒做事（灰）」切換、自約按鈕小紅點、
          預約設定入口（老師端 TG-only：1綁TG 2認領此設備，完成後收合並顯示給客人綁定；
          LINE 綁定保留為備份認證次要入口：方式一 LINE 登入按鈕、方式二主動式認證貼碼）。
@@ -162,15 +162,7 @@
   }
   function toggle() {
     if (!code()) { alert('請先設定老師編號'); return; }
-    /* 未完成綁定（TG＋設備）不能切狀態：提示並跳設定頁，不靜默 */
-    api('/api/booking/bind/status', {}).then(function (j) {
-      bind = Object.assign({}, bind, j);
-      if (!(j.tgBound && j.deviceBound)) {
-        alert('完成綁定後才能切換做事中／沒做事狀態，先帶你去完成綁定。');
-        openSettings(); return;
-      }
-      doToggle();
-    }).catch(function () { alert('狀態檢查失敗，請檢查網路後再試'); });
+    doToggle(); /* 未綁定也能直接切，狀態以編號存 D1，綁定後延續 */
   }
   function doToggle() {
     if (state.busy === null) state.busy = false;
