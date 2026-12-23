@@ -9,6 +9,7 @@
 //   TG_BOT_USERNAME（新，組 t.me 邀請連結）、TG_WEBHOOK_SECRET（新，選填，
 //   setWebhook 時的 secret_token）、TG_MINIAPP_URL（新，選填，TG 按鈕開的預約頁）、
 //   RM_GUEST（新，選填，客人配對後切換的 Rich Menu id，未填略過）、
+//   BIND_CONFLICT_NOTIFY_CODE（選填，編號衝突通知對象老師編號，預設 122）、
 //   LIFF_ID（既有選填，LINE 回覆預約按鈕用 ?bk=<編號>）
 import { S, tpStr, who } from './gb2n2.js';
 
@@ -592,6 +593,40 @@ async function issueDeviceToken(env, code, uid) {
   return raw;
 }
 
+
+// ---------- 歡迎頁主動式認證（不先輸入編號） ----------
+// bind_codes purpose='line-onboard'：teacher_code 先空，貼碼後寫入已綁編號或 'uid:<userId>'；
+// alt_value 先存瀏覽器 claim 雜湊，claim 後未綁者換成 onboard token 雜湊供填表送出綁定。
+async function boundCodeByUid(env, uid) {
+  const t = await q1(env, 'SELECT teacher_code FROM teacher_line WHERE line_uid=? LIMIT 1', uid);
+  if (t) return normCode(t.teacher_code);
+  const u = await q1(env,
+    `SELECT code FROM s2_users WHERE lineUserId=? AND COALESCE(code,'')<>'' AND COALESCE(left,'')<>'1' LIMIT 1`, uid);
+  return u ? normCode(u.code) : '';
+}
+async function boundUidByCode(env, code) {
+  const t = await q1(env, 'SELECT line_uid FROM teacher_line WHERE teacher_code=?', code);
+  if (t && S(t.line_uid)) return S(t.line_uid);
+  const info = await teacherInfo(env, code);
+  return info ? S(info.lineUid) : '';
+}
+async function onboardRowByToken(env, token, prefix) {
+  if (!token) return null;
+  const hash = prefix + await sha256Hex(S(token));
+  return q1(env, 'SELECT * FROM bind_codes WHERE alt_value=? AND purpose=?', hash, 'line-onboard');
+}
+async function lineDisplayName(env, uid) {
+  if (!env.LINE_CHANNEL_ACCESS_TOKEN || !uid) return '';
+  try {
+    const r = await fetch('https://api.line.me/v2/bot/profile/' + encodeURIComponent(uid),
+      { headers: { Authorization: 'Bearer ' + env.LINE_CHANNEL_ACCESS_TOKEN } });
+    if (!r.ok) return '';
+    const j = await r.json().catch(() => ({}));
+    return S(j.displayName).slice(0, 60);
+  } catch (_e) { return ''; }
+}
+const CONFLICT_MSG = '這個編號已經啟用，且已綁定 LINE 帳號。如果是你本人，請按此聯絡主管處理。';
+
 export async function handleBooking(req, env, ctx, url) {
   const path = url.pathname;
   if (path === '/api/tg/webhook') {
@@ -610,6 +645,109 @@ export async function handleBooking(req, env, ctx, url) {
   }
   if (req.method !== 'POST') return json(req, { ok: false, error: 'method' }, 405);
   const body = await req.json().catch(() => ({}));
+
+  // ----- 歡迎頁主動式認證：不先輸入編號，貼碼後依 userId 分流 -----
+  if (path === '/api/booking/onboard/line-code') {
+    const rl = await bindGenRateLimit(req, env, 'onboard', 'bk-onboard');
+    if (rl.error) return err(req, rl.error, rl.message, rl.status);
+    const claimToken = randAlnum(32);
+    const claimHash = 'claim:' + await sha256Hex(claimToken);
+    const expiresAt = now() + BIND_TTL_MS;
+    let value = '';
+    for (let i = 0; i < 30 && !value; i++) {
+      const cand = randDigits(6);
+      try {
+        await env.DB.prepare('INSERT INTO bind_codes (value,alt_value,teacher_code,purpose,expires_at,used_at,created_at) VALUES (?,?,?,?,?,NULL,?)')
+          .bind(cand, claimHash, '', 'line-onboard', expiresAt, now()).run();
+        value = cand;
+      } catch (_e) { /* 撞碼重試 */ }
+    }
+    if (!value) return err(req, 'internal', '系統忙碌，請稍後再試', 500);
+    await logBindGen(env, 'onboard', 'bk-onboard', rl.ipHash);
+    return json(req, { ok: true, bindCode: value, claimToken, codeKind: 'bind', codeLabel: '綁定碼',
+      pasteText: '綁定碼 ' + value, expiresAt, ttlSec: BIND_TTL_MS / 1000 });
+  }
+  if (path === '/api/booking/onboard/claim') {
+    const row = await onboardRowByToken(env, body.claimToken, 'claim:');
+    if (!row) return err(req, 'claim_not_found', '驗證已失效，請重新產生綁定碼', 404);
+    if (!row.used_at) {
+      if (now() > Number(row.expires_at))
+        return err(req, 'claim_expired', '綁定碼已過期（10 分鐘），請重新產生', 409);
+      return json(req, { ok: true, state: 'pending' });
+    }
+    const marker = S(row.teacher_code);
+    if (marker.startsWith('uid:')) {
+      const uid = marker.slice(4);
+      const onboardToken = randAlnum(32);
+      const upd = await env.DB.prepare('UPDATE bind_codes SET alt_value=?, expires_at=? WHERE value=? AND alt_value=?')
+        .bind('onboard:' + await sha256Hex(onboardToken), now() + 30 * 60_000, row.value, row.alt_value).run();
+      if (!upd.meta || upd.meta.changes !== 1)
+        return err(req, 'claim_used', '驗證已使用，請重新產生綁定碼', 409);
+      return json(req, { ok: true, state: 'unbound', uid, onboardToken });
+    }
+    const code = normCode(marker);
+    const upd = await env.DB.prepare('UPDATE bind_codes SET alt_value=NULL WHERE value=? AND alt_value=?')
+      .bind(row.value, row.alt_value).run();
+    if (!upd.meta || upd.meta.changes !== 1)
+      return err(req, 'claim_used', '驗證已使用，請重新產生綁定碼', 409);
+    const info = await teacherInfo(env, code);
+    const uid = await boundUidByCode(env, code);
+    const syncToken = await issueDeviceToken(env, code, uid);
+    return json(req, { ok: true, state: 'bound', code, store: info ? info.store : '', uid, syncToken });
+  }
+  if (path === '/api/booking/onboard/bind' || path === '/api/booking/onboard/conflict-notify') {
+    const row = await onboardRowByToken(env, body.onboardToken, 'onboard:');
+    if (!row || !row.used_at || !S(row.teacher_code).startsWith('uid:'))
+      return err(req, 'onboard_not_found', '驗證已失效，請重新完成主動式認證', 404);
+    if (now() > Number(row.expires_at))
+      return err(req, 'onboard_expired', '驗證已過期，請重新完成主動式認證', 409);
+    const uid = S(row.teacher_code).slice(4);
+    const code = normCode(body.code);
+    if (!code) return err(req, 'code_required', '請輸入老師編號', 400);
+    const vs = codeVariants(body.code);
+    const staff = await q1(env,
+      `SELECT code, store, active FROM staff_codes WHERE code IN (${inPh(vs)}) LIMIT 1`, ...vs);
+    if (!staff) return err(req, 'code_not_found', '查無此老師編號，請確認後再輸入', 404);
+    if (Number(staff.active) !== 1)
+      return err(req, 'code_disabled', '此編號已停用（離職或停用中），請聯絡主管', 403);
+    const boundUid = await boundUidByCode(env, code);
+    const conflict = !!boundUid && boundUid !== uid;
+    if (path === '/api/booking/onboard/conflict-notify') {
+      if (!conflict) return err(req, 'no_conflict', '此編號目前沒有綁定衝突', 409);
+      const ipHash = await sha256Hex(req.headers.get('CF-Connecting-IP') || '');
+      const key = code + ':' + (await sha256Hex(uid)).slice(0, 16);
+      const recent = await q1(env,
+        `SELECT COUNT(*) AS n FROM download_log WHERE method='bk-conflict' AND code=? AND created_at>?`,
+        key, now() - 10 * 60_000);
+      if (recent && Number(recent.n) >= 1)
+        return err(req, 'rate_limited', '已通知主管，請稍候主管處理，不要重複送出', 429);
+      const ipCnt = await q1(env,
+        `SELECT COUNT(*) AS n FROM download_log WHERE method='bk-conflict' AND ip_hash=? AND created_at>?`,
+        ipHash, now() - 3600_000);
+      if (ipCnt && Number(ipCnt.n) >= 5)
+        return err(req, 'rate_limited', '通知太頻繁，請稍後再試', 429);
+      const notifyCode = normCode(env.BIND_CONFLICT_NOTIFY_CODE || '122') || '122';
+      const name = await lineDisplayName(env, uid);
+      const sent = await notifyTeacherTg(env, notifyCode,
+        `⚠️ 編號綁定衝突\n申請編號：${code}\n申請人 LINE：${name || '（未取得名稱）'}\n時間：${tpStr()}（台北）\n此編號已啟用且已綁定其他 LINE 帳號，申請人表示是本人，請主管確認後處理（系統未自動放行）。`);
+      await logBindGen(env, key, 'bk-conflict', ipHash);
+      return json(req, { ok: true, notified: !!sent, notifyCode,
+        message: sent ? '已通知主管，請等主管處理' : '通知送出失敗，請直接聯絡主管' });
+    }
+    if (conflict) return err(req, 'code_conflict', CONFLICT_MSG, 409, { conflict: true, code });
+    const otherCode = await boundCodeByUid(env, uid);
+    if (otherCode && otherCode !== code)
+      return err(req, 'uid_already_bound', `你的 LINE 已綁定 ${otherCode} 號老師，不能再綁其他編號，請聯絡主管處理。`, 409);
+    await env.DB.prepare(`INSERT INTO teacher_line (teacher_code,line_uid,bound_at) VALUES (?,?,?)
+      ON CONFLICT(teacher_code) DO UPDATE SET line_uid=excluded.line_uid, bound_at=excluded.bound_at`)
+      .bind(code, uid, now()).run();
+    const upd = await env.DB.prepare('UPDATE bind_codes SET alt_value=NULL WHERE value=? AND alt_value=?')
+      .bind(row.value, row.alt_value).run();
+    if (!upd.meta || upd.meta.changes !== 1)
+      return err(req, 'onboard_used', '驗證已使用，請重新完成主動式認證', 409);
+    const syncToken = await issueDeviceToken(env, code, uid);
+    return json(req, { ok: true, state: 'bound', code, store: S(body.store || staff.store), uid, syncToken });
+  }
 
   // ----- 客人 -----
   if (path === '/api/booking/guest/submit') {
@@ -992,7 +1130,7 @@ export async function handleBookingLineEvent(env, ev) {
   const parsed = parseLineCodeText(text);
   if (parsed.digits && /^\d{5,6}$/.test(parsed.digits)) {
     const row = await q1(env,
-      `SELECT * FROM bind_codes WHERE value=? AND purpose IN ('line','line-confirm')`, parsed.digits);
+      `SELECT * FROM bind_codes WHERE value=? AND purpose IN ('line','line-confirm','line-onboard')`, parsed.digits);
     if (!row) {
       if (!parsed.kind) return false;
       const spec = LINE_CODE_KINDS[parsed.kind];
@@ -1002,6 +1140,10 @@ export async function handleBookingLineEvent(env, ev) {
       return true;
     }
     const rowKind = row.purpose === 'line-confirm' ? 'confirm' : 'bind';
+    if (row.purpose === 'line-onboard' && parsed.kind === 'confirm') {
+      await replyText(env, ev.replyToken, '這組是綁定碼，請改貼「綁定碼 ' + row.value + '」整段送出。');
+      return true;
+    }
     const rowSpec = LINE_CODE_KINDS[rowKind];
     if (parsed.kind && parsed.kind !== rowKind) {
       await replyText(env, ev.replyToken,
@@ -1013,6 +1155,15 @@ export async function handleBookingLineEvent(env, ev) {
       await replyText(env, ev.replyToken, r.state === 'used'
         ? `這組${rowSpec.label}已使用過，請回預約設定頁重新產生。`
         : `這組${rowSpec.label}已過期（10 分鐘），請回預約設定頁重新產生。`);
+      return true;
+    }
+    if (r.row.purpose === 'line-onboard') {
+      const boundCode = await boundCodeByUid(env, uid);
+      await env.DB.prepare('UPDATE bind_codes SET teacher_code=? WHERE value=?')
+        .bind(boundCode || ('uid:' + uid), r.row.value).run();
+      await replyText(env, ev.replyToken, boundCode
+        ? `✅ 驗證完成，你的 LINE 已綁定 ${boundCode} 號老師，請回網頁繼續。`
+        : '✅ 驗證完成，請回網頁填寫老師編號與分店完成綁定。');
       return true;
     }
     const code = normCode(r.row.teacher_code);

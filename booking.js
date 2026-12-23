@@ -1,4 +1,4 @@
-/* booking.js v1.0-024 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
+/* booking.js v1.0-025 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
    功能：頂部 #編號 旁「做事中（紅）/沒做事（灰）」切換、自約按鈕小紅點、
          預約設定入口（老師端 TG-only：1綁TG 2認領此設備，完成後收合並顯示給客人綁定；
          LINE 綁定保留為備份認證次要入口：方式一 LINE 登入按鈕、方式二主動式認證貼碼）。
@@ -72,6 +72,19 @@
       if (String(body.confirmCode || '').replace(/\D/g, '') !== '67996') throw new Error('確認碼不正確，請確認通知APP訊息後再輸入');
       mockState.deviceBound = true; return { ok: true, code: code() || '122', deviceBound: true, syncToken: 'mock-sync' };
     }
+    if (path === '/api/booking/onboard/line-code') return { ok: true, bindCode: '678543', claimToken: 'mock-ob-claim', codeLabel: '綁定碼', pasteText: '綁定碼 678543', expiresAt: Date.now() + 582000, ttlSec: 600 };
+    if (path === '/api/booking/onboard/claim') {
+      var obState = (location.search.match(/[?&]obstate=(\w+)/) || [])[1] || 'unbound';
+      if (obState === 'bound') return { ok: true, state: 'bound', code: '122', store: '龍山寺店', uid: 'Umock122', syncToken: 'mock-sync' };
+      if (obState === 'pending') return { ok: true, state: 'pending' };
+      return { ok: true, state: 'unbound', uid: 'UmockNew', onboardToken: 'mock-onboard' };
+    }
+    if (path === '/api/booking/onboard/bind') {
+      if (String(body.code) === '122') return { ok: false, error: 'code_conflict', conflict: true, code: '122', message: '這個編號已經啟用，且已綁定 LINE 帳號。如果是你本人，請按此聯絡主管處理。' };
+      if (String(body.code) === '999') return { ok: false, error: 'code_not_found', message: '查無此老師編號，請確認後再輸入' };
+      return { ok: true, state: 'bound', code: String(body.code), store: body.store || '', uid: 'UmockNew', syncToken: 'mock-sync' };
+    }
+    if (path === '/api/booking/onboard/conflict-notify') return { ok: true, notified: true, notifyCode: '122', message: '已通知主管，請等主管處理' };
     if (path === '/api/booking/pair-code') return { ok: true, code: code() || '122', pairCode: '01224839', formatted: '0122 4839' };
     return { ok: true };
   }
@@ -536,24 +549,82 @@
   function obTexts(lang) {
     return lang === 'vi' ? {
       title: 'Không đăng nhập được LINE? Hãy xác thực chủ động',
-      desc: 'Nhập mã giáo viên, tạo mã xác thực rồi dán vào tài khoản LINE chính thức để hoàn tất.',
-      codePh: 'Mã giáo viên (3 số)', gen: 'Tạo mã xác thực', copy: 'Sao chép mã',
-      openOA: 'Mở tài khoản LINE chính thức', check: 'Đã dán, kiểm tra xác thực',
-      skip: 'Bỏ qua, điền thông tin để bắt đầu', paste: 'Nội dung dán: ',
-      badCode: 'Hãy nhập đúng mã giáo viên', fail: 'Tạo mã thất bại, thử lại sau',
+      desc: 'Sao chép mã liên kết rồi dán vào tài khoản LINE chính thức. Hệ thống sẽ kiểm tra LINE của bạn đã liên kết mã giáo viên chưa.',
+      copy: 'Sao chép mã liên kết', openOA: 'Mở tài khoản LINE chính thức',
+      check: 'Đã dán, kiểm tra xác thực', skip: 'Bỏ qua, điền thông tin để bắt đầu',
+      paste: 'Nội dung dán: ', fail: 'Tạo mã thất bại, thử lại sau',
       notYet: 'Chưa xác thực, hãy dán mã vào tài khoản chính thức rồi kiểm tra lại',
-      ok: '✓ Xác thực thành công, đang vào…', checking: 'Đang kiểm tra…', generating: 'Đang tạo…'
+      okBound: '✓ Xác thực thành công, đang vào…', okNew: '✓ Xác thực thành công, hãy điền mã giáo viên và chi nhánh',
+      checking: 'Đang kiểm tra…', generating: 'Đang tạo mã liên kết…',
+      conflict: 'Mã này đã được kích hoạt và đã liên kết với tài khoản LINE khác. Nếu là bạn, hãy nhấn để liên hệ quản lý.',
+      notify: 'Liên hệ quản lý', close: 'Đóng', notifying: 'Đang gửi thông báo…'
     } : {
       title: '無法完成 LINE 登入？改以主動式認證方式驗證',
-      desc: '輸入老師編號，產生綁定碼／確認碼，貼到 LINE 官方帳號送出即完成驗證，不用跳瀏覽器登入。',
-      codePh: '老師編號（3 碼）', gen: '產生驗證碼', copy: '複製驗證碼',
-      openOA: '開啟 LINE 官方帳號', check: '已貼上，檢查驗證情形',
-      skip: '先跳過，填寫資料開始使用', paste: '貼上文字：',
-      badCode: '請輸入正確的老師編號', fail: '驗證碼產生失敗，請稍後再試',
-      notYet: '尚未驗證完成，請把碼貼到官方帳號送出後再檢查',
-      ok: '✓ 驗證完成，進入下一步…', checking: '檢查中…', generating: '產生中…'
+      desc: '複製綁定碼貼到 LINE 官方帳號送出，系統會檢查你的 LINE 是否已綁定老師編號，不用先輸入編號。',
+      copy: '複製綁定碼', openOA: '開啟 LINE 官方帳號',
+      check: '已貼上，檢查驗證情形', skip: '先跳過，填寫資料開始使用',
+      paste: '貼上文字：', fail: '綁定碼產生失敗，請稍後再試',
+      notYet: '尚未驗證完成，請把綁定碼貼到官方帳號送出後再檢查',
+      okBound: '✓ 驗證完成，進入下一步…', okNew: '✓ 驗證完成，請填寫老師編號與分店',
+      checking: '檢查中…', generating: '產生綁定碼中…',
+      conflict: '這個編號已經啟用，且已綁定 LINE 帳號。如果是你本人，請按此聯絡主管處理。',
+      notify: '聯絡主管處理', close: '關閉', notifying: '通知主管中…'
     };
   }
+  function obApi(path, body) {
+    if (MOCK) return Promise.resolve(mockApi(path, body || {}));
+    return fetch(API + path, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body || {}) })
+      .then(function (r) { return r.json().catch(function () { return { ok: false, error: 'bad_json' }; }); });
+  }
+  function obSaveAuth(j, lang) {
+    try { localStorage.setItem('onboard-active-auth-v1', JSON.stringify(
+      { token: j.onboardToken, uid: j.uid || '', lang: lang || 'zh', expiresAt: Date.now() + 30 * 60000 })); } catch (e) {}
+    try { var M = window.MP || {}; M.clearLineLogoutFlag && M.clearLineLogoutFlag();
+      if (j.uid && M.setMyLineUserId) M.setMyLineUserId(j.uid); } catch (e) {}
+  }
+  function obLoadAuth() {
+    try { var a = JSON.parse(localStorage.getItem('onboard-active-auth-v1') || 'null');
+      return a && a.token && a.expiresAt > Date.now() ? a : null; } catch (e) { return null; }
+  }
+  function obClearAuth() { try { localStorage.removeItem('onboard-active-auth-v1'); } catch (e) {} }
+  function obConflictPanel(code, lang) {
+    var T = obTexts(lang);
+    var old = document.getElementById('obConflict'); if (old) old.remove();
+    var wrap = document.createElement('div'); wrap.id = 'obConflict';
+    wrap.style.cssText = 'position:fixed;left:0;right:0;bottom:0;z-index:99997;background:#fff;color:#111;border-radius:22px 22px 0 0;box-shadow:0 -8px 32px rgba(0,0,0,.18);padding:22px 20px calc(env(safe-area-inset-bottom,0px) + 20px);font-family:-apple-system,BlinkMacSystemFont,sans-serif';
+    wrap.innerHTML = '<div style="max-width:460px;margin:0 auto">' +
+      '<div style="font-size:18px;font-weight:800;line-height:1.55">' + esc(T.conflict) + '</div>' +
+      '<div id="obConflictMsg" style="color:#6b6b70;font-size:13.5px;text-align:center;margin-top:10px;min-height:18px"></div>' +
+      '<button id="obNotify" style="display:block;width:100%;border:0;cursor:pointer;background:#06c755;color:#fff;font-size:16.5px;font-weight:700;border-radius:16px;padding:14px;margin-top:12px">' + esc(T.notify) + '</button>' +
+      '<button id="obConflictClose" style="display:block;width:100%;border:0;cursor:pointer;background:transparent;color:#6b6b70;font-size:14px;font-weight:600;padding:10px;margin-top:2px">' + esc(T.close) + '</button></div>';
+    document.body.appendChild(wrap);
+    var msg = wrap.querySelector('#obConflictMsg'), btn = wrap.querySelector('#obNotify');
+    wrap.querySelector('#obConflictClose').addEventListener('click', function () { wrap.remove(); });
+    btn.addEventListener('click', function () {
+      var auth = obLoadAuth(); if (!auth) { msg.textContent = T.fail; return; }
+      btn.disabled = true; msg.textContent = T.notifying;
+      obApi('/api/booking/onboard/conflict-notify', { onboardToken: auth.token, code: code }).then(function (j) {
+        msg.textContent = j.message || (j.ok ? T.okBound : T.fail);
+        if (!j.ok) btn.disabled = false;
+      }).catch(function () { msg.textContent = T.fail; btn.disabled = false; });
+    });
+  }
+  /* 填表按開始使用時呼叫：有主動式認證暫存才送後端綁編號+userId；衝突不放行並跳通知主管面板 */
+  window.__onboardActiveBind = function (code, store, lang) {
+    var auth = obLoadAuth();
+    if (!auth) return Promise.resolve({ ok: true, skipped: true });
+    return obApi('/api/booking/onboard/bind', { onboardToken: auth.token, code: code, store: store }).then(function (j) {
+      if (j.ok) {
+        obClearAuth();
+        if (j.syncToken) { try { localStorage.setItem('d1-sync-token', j.syncToken); } catch (e) {} }
+        try { var M = window.MP || {}; if (j.uid && M.setMyLineUserId) M.setMyLineUserId(j.uid); } catch (e) {}
+        return j;
+      }
+      if (j.conflict || j.error === 'code_conflict') obConflictPanel(code, lang || auth.lang);
+      return j;
+    }).catch(function () { return { ok: false, error: 'network', message: obTexts(lang || auth.lang).fail }; });
+  };
   function obFallback(lang, onProceed) {
     var T = obTexts(lang);
     var old = document.getElementById('obLineFallback'); if (old) old.remove();
@@ -564,50 +635,48 @@
       '<div style="max-width:460px;margin:0 auto">' +
       '<div style="font-size:19px;font-weight:800;line-height:1.4">' + esc(T.title) + '</div>' +
       '<div style="color:#6b6b70;font-size:13.5px;line-height:1.55;margin-top:6px">' + esc(T.desc) + '</div>' +
-      '<input id="obCode" inputmode="numeric" maxlength="3" placeholder="' + esc(T.codePh) + '" style="width:100%;box-sizing:border-box;margin-top:14px;padding:14px;border:1.5px solid #e5e5e5;border-radius:14px;font-size:18px;text-align:center;letter-spacing:4px">' +
-      '<div id="obCodeBox"></div>' +
-      '<button id="obGen" style="display:block;width:100%;border:0;cursor:pointer;background:#06c755;color:#fff;font-size:16.5px;font-weight:700;border-radius:16px;padding:14px;margin-top:12px">' + esc(T.gen) + '</button>' +
+      '<div id="obCodeBox"><div style="color:#6b6b70;text-align:center;margin:22px 0">' + esc(T.generating) + '</div></div>' +
       '<div id="obMsg" style="color:#c81e2b;font-size:13px;text-align:center;margin-top:10px;min-height:16px"></div>' +
       '<button id="obSkip" style="display:block;width:100%;border:0;cursor:pointer;background:transparent;color:#6b6b70;font-size:14px;font-weight:600;padding:10px;margin-top:2px">' + esc(T.skip) + '</button>' +
       '</div>';
     document.body.appendChild(wrap);
-    var msg = wrap.querySelector('#obMsg');
-    var pending = null, obClaim = '';
+    var msg = wrap.querySelector('#obMsg'), pending = null, obClaim = '';
     wrap.querySelector('#obSkip').addEventListener('click', function () {
-      wrap.remove(); try { localStorage.removeItem('onboard-flow-marker'); } catch (e) {}
+      wrap.remove(); obClearAuth();
+      try { localStorage.removeItem('onboard-flow-marker'); } catch (e) {}
       if (onProceed) onProceed('');
     });
-    wrap.querySelector('#obGen').addEventListener('click', function () {
-      var c = wrap.querySelector('#obCode').value.replace(/\D/g, '');
-      if (c.length < 3) { msg.textContent = T.badCode; return; }
-      msg.textContent = T.generating;
-      api('/api/booking/bind/line-code', { code: c }).then(function (j) {
-        obClaim = j.claimToken || '';
-        var label = j.codeLabel || (j.codeKind === 'confirm' ? '確認碼' : '綁定碼');
-        pending = { code: c, label: label, value: String(j.bindCode || ''),
-          pasteText: j.pasteText || (label + ' ' + String(j.bindCode || '')) };
-        msg.textContent = '';
-        wrap.querySelector('#obCodeBox').innerHTML =
-          '<div style="color:#6b6b70;font-size:13px;letter-spacing:2px;text-align:center;margin-top:14px">' + esc(label) + '</div>' +
-          '<div style="font-size:44px;font-weight:900;letter-spacing:8px;color:#06a847;text-align:center;margin:4px 0">' + esc(pending.value) + '</div>' +
-          '<div style="color:#6b6b70;font-size:13.5px;text-align:center">' + esc(T.paste) + '<b>' + esc(pending.pasteText) + '</b></div>' +
-          '<button id="obCopy" style="display:block;width:100%;border:1.5px solid #e5e5e5;cursor:pointer;background:#fff;color:#06a847;font-size:16px;font-weight:700;border-radius:16px;padding:13px;margin-top:12px">' + esc(T.copy) + '</button>' +
-          '<a href="' + esc(OA_FALLBACK) + '" target="_blank" rel="noopener" style="display:block;width:100%;box-sizing:border-box;text-align:center;text-decoration:none;background:#06c755;color:#fff;font-size:16.5px;font-weight:700;border-radius:16px;padding:14px;margin-top:12px">' + esc(T.openOA) + '</a>' +
-          '<button id="obCheck" style="display:block;width:100%;border:0;cursor:pointer;background:#0b84c6;color:#fff;font-size:16.5px;font-weight:700;border-radius:16px;padding:14px;margin-top:12px">' + esc(T.check) + '</button>';
-        wrap.querySelector('#obCopy').addEventListener('click', function () { copyText(pending.pasteText, this); });
-        wrap.querySelector('#obCheck').addEventListener('click', function () {
-          msg.textContent = T.checking;
-          api('/api/booking/bind/status', { code: pending.code, claimToken: obClaim }).then(function (j) {
+    obApi('/api/booking/onboard/line-code', {}).then(function (j) {
+      if (!j.ok) throw new Error(j.message || T.fail);
+      obClaim = j.claimToken || '';
+      pending = { value: String(j.bindCode || ''), pasteText: j.pasteText || ('綁定碼 ' + String(j.bindCode || '')) };
+      wrap.querySelector('#obCodeBox').innerHTML =
+        '<div style="color:#6b6b70;font-size:13px;letter-spacing:2px;text-align:center;margin-top:14px">綁 定 碼</div>' +
+        '<div style="font-size:44px;font-weight:900;letter-spacing:8px;color:#06a847;text-align:center;margin:4px 0">' + esc(pending.value) + '</div>' +
+        '<div style="color:#6b6b70;font-size:13.5px;text-align:center">' + esc(T.paste) + '<b>' + esc(pending.pasteText) + '</b></div>' +
+        '<button id="obCopy" style="display:block;width:100%;border:1.5px solid #e5e5e5;cursor:pointer;background:#fff;color:#06a847;font-size:16px;font-weight:700;border-radius:16px;padding:13px;margin-top:12px">' + esc(T.copy) + '</button>' +
+        '<a href="' + esc(OA_FALLBACK) + '" target="_blank" rel="noopener" style="display:block;width:100%;box-sizing:border-box;text-align:center;text-decoration:none;background:#06c755;color:#fff;font-size:16.5px;font-weight:700;border-radius:16px;padding:14px;margin-top:12px">' + esc(T.openOA) + '</a>' +
+        '<button id="obCheck" style="display:block;width:100%;border:0;cursor:pointer;background:#0b84c6;color:#fff;font-size:16.5px;font-weight:700;border-radius:16px;padding:14px;margin-top:12px">' + esc(T.check) + '</button>';
+      wrap.querySelector('#obCopy').addEventListener('click', function () { copyText(pending.pasteText, this); });
+      wrap.querySelector('#obCheck').addEventListener('click', function () {
+        msg.style.color = '#6b6b70'; msg.textContent = T.checking;
+        obApi('/api/booking/onboard/claim', { claimToken: obClaim }).then(function (j) {
+          if (j.ok && j.state === 'bound') {
             if (j.syncToken) { try { localStorage.setItem('d1-sync-token', j.syncToken); } catch (e) {} }
-            if (j.deviceBound || j.syncToken) {
-              msg.style.color = '#06a847'; msg.textContent = T.ok;
-              try { localStorage.removeItem('onboard-flow-marker'); } catch (e) {}
-              setTimeout(function () { wrap.remove(); if (onProceed) onProceed(pending.code); }, 600);
-            } else { msg.textContent = T.notYet; }
-          }).catch(function () { msg.textContent = T.notYet; });
-        });
-      }).catch(function (e) { msg.textContent = (e && e.message) || T.fail; });
-    });
+            try { var M = window.MP || {}; M.clearLineLogoutFlag && M.clearLineLogoutFlag();
+              if (j.uid && M.setMyLineUserId) M.setMyLineUserId(j.uid); } catch (e) {}
+            msg.style.color = '#06a847'; msg.textContent = T.okBound;
+            try { localStorage.removeItem('onboard-flow-marker'); } catch (e) {}
+            setTimeout(function () { wrap.remove(); if (onProceed) onProceed(j.code || ''); }, 600);
+          } else if (j.ok && j.state === 'unbound') {
+            obSaveAuth(j, lang);
+            msg.style.color = '#06a847'; msg.textContent = T.okNew;
+            try { localStorage.removeItem('onboard-flow-marker'); } catch (e) {}
+            setTimeout(function () { wrap.remove(); if (onProceed) onProceed(''); }, 600);
+          } else { msg.style.color = '#c81e2b'; msg.textContent = j.ok ? T.notYet : (j.message || T.notYet); }
+        }).catch(function () { msg.style.color = '#c81e2b'; msg.textContent = T.notYet; });
+      });
+    }).catch(function (e) { msg.textContent = (e && e.message) || T.fail; });
   }
   window.__onboardLineFallback = obFallback;
   window.__onboardLineLogin = function (lang, onProceed) {

@@ -712,6 +712,14 @@ function Onboarding({
         setFieldErr(t.emailInvalid || 'Email 格式不正確');
         return;
       }
+      if (window.__onboardActiveBind) {
+        var br = await window.__onboardActiveBind(code, store, lang);
+        if (!br || !br.ok) {
+          setChecking(false);
+          setFieldErr(br && br.message || '');
+          return;
+        }
+      }
       var lineUid = getMyLineUserId();
       if (lineUid && !pendingActivateSettings) gasLogFlowEnter(code, 'lineUidObtained', store).catch(() => {});
       gasLogFlowEnter(code, 'newDeviceSetup', store).catch(() => {});

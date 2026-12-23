@@ -57,6 +57,7 @@ globalThis.fetch = async (url, opts = {}) => {
     const map = { 'tok-teacher': 'Uteacher122', 'tok-guest': 'Uguest1', 'tok-guest2': 'Uguest2' };
     return map[tok] ? Response.json({ userId: map[tok] }) : new Response('{}', { status: 401 });
   }
+  if (u.includes('/bot/profile/')) return Response.json({ userId: u.split('/').at(-1), displayName: '申請人小明' });
   if (u.includes('/bot/message/reply')) { sent.line.push(JSON.parse(opts.body)); return Response.json({}); }
   if (u.includes('/richmenu/')) { sent.menu.push(u); return Response.json({}); }
   if (u.includes('api.telegram.org')) { sent.tg.push(JSON.parse(opts.body)); return Response.json({ ok: true }); }
@@ -387,6 +388,54 @@ ok('裝置 token pair-check 已綁定', r.data.ok && r.data.paired === true && r
 r = await call('/api/booking/guest/submit', { code: '122', date: addDays(today, 12), time: '18:00',
   item: '腳底按摩 40分鐘', name: '裝置客人', phone: '0966000222', guestToken });
 ok('配對後裝置 token 可送預約', r.data.ok && !!r.data.id, JSON.stringify(r.data));
+
+
+console.log('== 歡迎頁主動式認證：不先輸入編號/分流/衝突通知 ==');
+db.prepare("INSERT INTO staff_codes VALUES ('126','龍山寺店',1)").run();
+r = await call('/api/booking/onboard/line-code', {});
+ok('不輸入編號直接產生綁定碼 6 碼帶前綴', r.data.ok && /^\d{6}$/.test(r.data.bindCode)
+  && r.data.pasteText === '綁定碼 ' + r.data.bindCode && !!r.data.claimToken, JSON.stringify(r.data));
+const obClaimBound = r.data.claimToken, obCodeBound = r.data.pasteText;
+r = await call('/api/booking/onboard/claim', { claimToken: obClaimBound });
+ok('貼碼前 claim pending', r.data.ok && r.data.state === 'pending');
+ok('已綁 userId 貼碼', await handleBookingLineEvent(env, lineEv('Uteacher122', obCodeBound)) === true
+  && JSON.stringify(sent.line.at(-1)).includes('已綁定 122 號老師'));
+r = await call('/api/booking/onboard/claim', { claimToken: obClaimBound });
+ok('綁過照 LINE 登入流程帶編號+syncToken', r.data.ok && r.data.state === 'bound'
+  && r.data.code === '122' && !!r.data.syncToken, JSON.stringify(r.data));
+r = await call('/api/booking/onboard/claim', { claimToken: obClaimBound });
+ok('claim 一次性不可重領', r.status === 404 && r.data.error === 'claim_not_found');
+r = await call('/api/booking/onboard/line-code', {});
+const obClaimNew = r.data.claimToken;
+ok('未綁 userId 貼碼', await handleBookingLineEvent(env, lineEv('UnewTeacher', r.data.pasteText)) === true
+  && JSON.stringify(sent.line.at(-1)).includes('填寫老師編號'));
+r = await call('/api/booking/onboard/claim', { claimToken: obClaimNew });
+ok('沒綁過進填表（發 onboardToken）', r.data.ok && r.data.state === 'unbound' && !!r.data.onboardToken,
+  JSON.stringify(r.data));
+const obTok = r.data.onboardToken;
+r = await call('/api/booking/onboard/bind', { onboardToken: obTok, code: '999', store: '龍山寺店' });
+ok('無效編號擋下', r.status === 404 && r.data.error === 'code_not_found', JSON.stringify(r.data));
+r = await call('/api/booking/onboard/bind', { onboardToken: obTok, code: '125', store: '龍山寺店' });
+ok('停用編號擋下', r.status === 403 && r.data.error === 'code_disabled');
+r = await call('/api/booking/onboard/bind', { onboardToken: obTok, code: '122', store: '龍山寺店' });
+ok('已啟用已綁 LINE 衝突擋下不放行', r.status === 409 && r.data.error === 'code_conflict'
+  && r.data.message === '這個編號已經啟用，且已綁定 LINE 帳號。如果是你本人，請按此聯絡主管處理。'
+  && db.prepare('SELECT line_uid FROM teacher_line WHERE teacher_code=?').get('122').line_uid === 'Uteacher122',
+  JSON.stringify(r.data));
+const tgConflictBefore = sent.tg.length;
+r = await call('/api/booking/onboard/conflict-notify', { onboardToken: obTok, code: '122' });
+ok('衝突 TG 通知 122 附編號/名稱/時間', r.data.ok && r.data.notified === true && r.data.notifyCode === '122'
+  && sent.tg.length === tgConflictBefore + 1 && String(sent.tg.at(-1).chat_id) === '555'
+  && sent.tg.at(-1).text.includes('申請編號：122') && sent.tg.at(-1).text.includes('申請人小明')
+  && /時間：\d{4}-\d{2}-\d{2}/.test(sent.tg.at(-1).text), JSON.stringify(r.data));
+r = await call('/api/booking/onboard/conflict-notify', { onboardToken: obTok, code: '122' });
+ok('衝突通知限流防重複', r.status === 429 && sent.tg.length === tgConflictBefore + 1);
+r = await call('/api/booking/onboard/bind', { onboardToken: obTok, code: '126', store: '龍山寺店' });
+ok('填表送出編號與 userId 綁一起', r.data.ok && r.data.code === '126' && !!r.data.syncToken
+  && db.prepare('SELECT line_uid FROM teacher_line WHERE teacher_code=?').get('126').line_uid === 'UnewTeacher',
+  JSON.stringify(r.data));
+r = await call('/api/booking/onboard/bind', { onboardToken: obTok, code: '126', store: '龍山寺店' });
+ok('onboardToken 一次性不可重用', r.status === 404 && r.data.error === 'onboard_not_found');
 
 console.log(`\n結果：${pass} 通過 / ${fail} 失敗`);
 process.exit(fail ? 1 : 0);

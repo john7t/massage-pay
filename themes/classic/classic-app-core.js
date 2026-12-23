@@ -343,6 +343,8 @@ function Onboarding({onComplete}){
     if(HIDE_COMPANY_FEATURES){
       const em=normEmail(email);
       if(em&&!isValidEmail(em)){setChecking(false);setFieldErr(t.emailInvalid||'Email 格式不正確');return}
+      // 主動式認證未綁者:按開始使用才把編號與userId送系統綁一起;衝突/無效編號不放行(booking.js跳通知主管面板)
+      if(window.__onboardActiveBind){const br=await window.__onboardActiveBind(code,store,lang);if(!br||!br.ok){setChecking(false);setFieldErr((br&&br.message)||'');return}}
       const lineUid=getMyLineUserId();
       if(lineUid&&!pendingActivateSettings)gasLogFlowEnter(code,'lineUidObtained',store).catch(()=>{}); // 事件3:純LINE路線,填表單那一刻才第一次確立userId對應的編號
       gasLogFlowEnter(code,'newDeviceSetup',store).catch(()=>{}); // 事件4:完成新裝置資料填寫
