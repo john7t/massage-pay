@@ -479,6 +479,32 @@ async function doPair(env, uid, pairCodeRaw) {
   return { ok: true, already: !!ex, teacher: info, status: await readStatus(env, info.code) };
 }
 
+// 名片預約按鈕門檻（Chuan 2026-12-24）：設備綁定過 + TG（通知APP）已綁，兩者都綁才附。
+// everDeviceBound＝sync_tokens 發過設備 token；只綁其一不附（客人送預約沒人收通知/老師沒認領設備）。
+export async function teacherBookingReady(env, code) {
+  const cv = codeVariants(code);
+  const [tg, dev] = await Promise.all([
+    q1(env, 'SELECT tg_chat_id FROM teacher_tg WHERE teacher_code=?', normCode(code)),
+    q1(env, `SELECT code FROM sync_tokens WHERE code IN (${inPh(cv)}) LIMIT 1`, ...cv),
+  ]);
+  return { tgBound: !!tg, everDeviceBound: !!dev, bookingReady: !!tg && !!dev };
+}
+// 客人是否已配對該老師：LINE uid（OA 輸入配對碼/LIFF）或客人裝置 token
+// （booking2 綁定畫面輸入配對碼後發，localStorage 存，後端只存雜湊於 guest_pairs）。
+async function guestPaired(env, code, body) {
+  const uid = await guestUid(env, body);
+  if (uid) {
+    const r = await q1(env, 'SELECT created_at FROM guest_pairs WHERE guest_line_uid=? AND teacher_code=?', uid, code);
+    if (r) return { paired: true, uid, via: 'line' };
+  }
+  if (body && body.guestToken) {
+    const devUid = 'dev:' + await sha256Hex(S(body.guestToken));
+    const r = await q1(env, 'SELECT created_at FROM guest_pairs WHERE guest_line_uid=? AND teacher_code=?', devUid, code);
+    if (r) return { paired: true, uid: devUid, via: 'device' };
+  }
+  return { paired: false, uid };
+}
+
 // ---------- API handlers ----------
 async function guestPage(env, codeRaw, daysRaw) {
   const info = await teacherInfo(env, codeRaw);
@@ -579,6 +605,9 @@ export async function handleBooking(req, env, ctx, url) {
   if (path === '/api/booking/guest/submit') {
     const info = await teacherInfo(env, body.code || body.teacherCode);
     if (!info) return err(req, 'unknown_teacher', '查無此老師', 404);
+    const gp = await guestPaired(env, info.code, body);
+    if (!gp.paired)
+      return err(req, 'need_pair', '尚未綁定，請先跟老師拿配對碼完成綁定後再預約', 403);
     const v = validateBookingInput(body, { self: false });
     if (v.error) return err(req, v.error, v.message);
     const ipHash = await sha256Hex(req.headers.get('CF-Connecting-IP') || '');
@@ -602,25 +631,50 @@ export async function handleBooking(req, env, ctx, url) {
     const conflicts = await findConflicts(env, info.code, v.date, v.time, v.durationMin, work);
     if (conflicts.length)
       return err(req, 'conflict', '該時段已被預約，請選其他時間', 409, { conflicts });
-    const uid = await guestUid(env, body);
+    const uid = gp.via === 'line' ? gp.uid : '';
     const id = await insertBooking(env, info.code, v,
       { source: 'guest', status: 'pending', guestUid: uid, ipHash });
-    if (uid) { try { await env.DB.prepare(
-      'INSERT OR IGNORE INTO guest_pairs (guest_line_uid,teacher_code,created_at) VALUES (?,?,?)')
-      .bind(uid, info.code, now()).run(); } catch (_e) {} }
     const notify = notifyTeacherTg(env, info.code,
       `🔴 新預約需求\n${v.name} 想約 ${info.code} 號老師\n📅 ${v.date} ${v.time}\n💆 ${v.item}\n📱 ${v.phone}`);
     if (ctx && ctx.waitUntil) ctx.waitUntil(notify); else await notify;
     return json(req, { ok: true, id, teacher: { code: info.code, store: info.store },
       date: v.date, time: v.time, item: v.item, message: '已送出，老師會與您確認，不代表已訂位成功' });
   }
+  if (path === '/api/booking/guest/pair-check') {
+    const info = await teacherInfo(env, body.code || body.teacherCode);
+    if (!info) return err(req, 'unknown_teacher', '查無此老師', 404);
+    const gp = await guestPaired(env, info.code, body);
+    return json(req, { ok: true, paired: gp.paired, via: gp.via || null,
+      teacher: { code: info.code, store: info.store } });
+  }
   if (path === '/api/booking/guest/pair') {
+    const rl = await bindGenRateLimit(req, env, normCode(body.code || body.teacherCode) || 'guest', 'bk-guest-pair');
+    if (rl.error) return err(req, rl.error, rl.message, rl.status);
+    await logBindGen(env, normCode(body.code || body.teacherCode) || 'guest', 'bk-guest-pair', rl.ipHash);
     const uid = await guestUid(env, body);
-    if (!uid) return err(req, 'login_required', '請先用 LINE 登入', 401);
-    const r = await doPair(env, uid, body.pairCode || body.code);
-    if (!r.ok) return err(req, r.error, r.message, r.error === 'unknown_teacher' ? 404 : 400);
-    return json(req, { ok: true, already: r.already,
-      teacher: { code: r.teacher.code, store: r.teacher.store }, status: r.status });
+    if (uid) {
+      const r = await doPair(env, uid, body.pairCode);
+      if (!r.ok) return err(req, r.error, r.message, r.error === 'unknown_teacher' ? 404 : 400);
+      return json(req, { ok: true, already: r.already,
+        teacher: { code: r.teacher.code, store: r.teacher.store }, status: r.status });
+    }
+    // 無 LINE 身分（名片直連 booking2，不觸發 LINE Login）：驗配對碼後發客人裝置 token，
+    // 存客人手機 localStorage，之後 pair-check/送預約憑 token 認已綁定。
+    const pc = normPairCode(body.pairCode);
+    if (!/^\d{8}$/.test(pc)) return err(req, 'bad_pair_code', '配對碼是 8 位數字，請跟老師拿配對碼');
+    const row = await q1(env, 'SELECT teacher_code FROM pair_codes WHERE pair_code=?', pc);
+    if (!row) return err(req, 'pair_code_not_found', '配對碼不正確，請跟老師確認後再輸入');
+    const info = await teacherInfo(env, row.teacher_code);
+    if (!info) return err(req, 'unknown_teacher', '查無此老師', 404);
+    const want = normCode(body.code || body.teacherCode);
+    if (want && want !== info.code)
+      return err(req, 'pair_code_mismatch', '這組配對碼不是這位老師的，請跟老師拿正確的配對碼');
+    const guestToken = randAlnum(32);
+    const devUid = 'dev:' + await sha256Hex(guestToken);
+    await env.DB.prepare('INSERT INTO guest_pairs (guest_line_uid,teacher_code,created_at) VALUES (?,?,?)')
+      .bind(devUid, info.code, now()).run();
+    return json(req, { ok: true, already: false, guestToken,
+      teacher: { code: info.code, store: info.store }, status: await readStatus(env, info.code) });
   }
   if (path === '/api/booking/guest/teachers') {
     const uid = await guestUid(env, body);
@@ -716,6 +770,7 @@ export async function handleBooking(req, env, ctx, url) {
         `SELECT code FROM sync_tokens WHERE code IN (${cv.map(() => '?').join(',')}) LIMIT 1`, ...cv);
       return json(req, { ok: true, code, store, lineBound, tgBound: !!tgRow,
         deviceBound: devBound, everDeviceBound: !!everRow,
+        bookingReady: !!tgRow && !!everRow,
         deviceLabel: devBound ? '已綁定設備' : '未綁定設備',
         lineName, syncToken,
         guestCount: guests ? Number(guests.n) || 0 : 0,

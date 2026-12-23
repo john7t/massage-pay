@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1, viewport-fit=cover">
-<title>員工專區 v1.13-214c</title>
+<title>員工專區 v1.13-214d</title>
 <meta property="og:title" content="員工專區">
 <meta property="og:description" content="公告、安全回報、拒接名單、手套團購、價目表等功能入口與說明">
 <meta property="og:type" content="website">
@@ -2524,6 +2524,7 @@ html.cf-snow [style*="gradient"],html.cf-snow [style*="gradient"] *{color:inheri
     const [err, setErr] = useState('');
     const INDEX_URL = 'https://john7t.github.io/massage-pay/index.html';
     useEffect(() => {
+      (async () => {
       let d = null;
       try {
         d = JSON.parse(data);
@@ -2539,6 +2540,20 @@ html.cf-snow [style*="gradient"],html.cf-snow [style*="gradient"] *{color:inheri
         setErr('此環境不支援分享功能，請在LINE App內開啟');
         return;
       }
+      // 名片預約按鈕門檻：老師設備綁定過 + TG（通知APP）已綁，兩者都綁才附（bookingReady）。
+      // 查不到/連不上視為未綁，不附按鈕，其餘名片內容不變。
+      let showBooking = false;
+      try {
+        const ctl = new AbortController();
+        const timer = setTimeout(() => ctl.abort(), 4000);
+        const br = await fetch('https://app.massage122-tw.workers.dev/api/booking/bind/status', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ code: String(d.c) }), signal: ctl.signal
+        });
+        clearTimeout(timer);
+        const bj = await br.json().catch(() => null);
+        showBooking = !!(bj && bj.ok && bj.bookingReady === true);
+      } catch (_e) { showBooking = false; }
       const tel = 'tel:' + String(d.p || '').replace(/[^0-9+]/g, '');
       const mapUri = /^https?:\/\//.test(d.m || '') ? d.m : 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(d.a || '');
       const appleUri = /^https?:\/\//.test(d.am || '') ? d.am : 'https://maps.apple.com/?q=' + encodeURIComponent(d.a || '');
@@ -2716,12 +2731,12 @@ html.cf-snow [style*="gradient"],html.cf-snow [style*="gradient"] *{color:inheri
             contents: [cell(shortTel, '訂位電話', tel), shareUri ? cell('分享給朋友', '', shareUri) : {
               type: 'filler'
             }]
-          }, {
+          }, ...(showBooking ? [{
             type: 'box',
             layout: 'horizontal',
             spacing: 'sm',
             contents: [cell('📅 預約', '老點直接預約', /^https:\/\//.test(d.bk || '') ? d.bk : 'https://app.massage122-tw.workers.dev/booking2.html?code=' + encodeURIComponent(String(d.c)))]
-          }]
+          }] : [])]
         }
       };
       const promoRule = t => ({
@@ -2889,6 +2904,7 @@ html.cf-snow [style*="gradient"],html.cf-snow [style*="gradient"] *{color:inheri
         setStatus('error');
         setErr(String(e && e.message || e));
       });
+      })();
     }, []);
     const goBack = () => {
       try {

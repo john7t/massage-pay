@@ -62,14 +62,16 @@ input,select{flex:1;border:1.5px solid var(--line);border-radius:12px;padding:11
 <div class="wrap" id="app"><div class="card"><h1>老點預約</h1><div class="sub">載入中…</div></div></div>
 <div class="snowman" id="snowman">⛄</div>
 <script>
-/* booking2.html v1.0-004 — 老點預約（客人頁 + 老師頁 + TG Mini App 同檔）
+/* booking2.html v1.0-005 — 老點預約（客人頁 + 老師頁 + TG Mini App 同檔）
    舊 booking.html 為老師自約舊頁（已整合進 index、隱藏保留不刪），故新頁用 2 系列命名。
    用法：客人 booking2.html?code=122 或 LIFF ?bk=122 ／ 老師 booking2.html?teacher=1&code=122 ／ TG Mini App 直接開啟（自動偵測）。
    後端介面（worker/booking.js 實際路徑；身分帶 code + LINE accessToken（若有）/
    syncToken（localStorage d1-sync-token，若有）/ TG Mini App tgInitData）：
      GET  /api/booking/guest?code=&days=14 -> {ok,teacher:{code,store},status:{busy,sinceText},
           items:[{name,durationMin}],workHours:{workStart,workEnd,source},days:[{date,weekday,rest,slots:[{time,label,dayOffset,past,available}]}]}
-     POST /api/booking/guest/submit {code,date,time,item,name,phone} -> {ok,id,message}
+     POST /api/booking/guest/pair-check {code,guestToken?} -> {ok,paired}（未配對先跳綁定畫面）
+     POST /api/booking/guest/pair {code,pairCode} -> {ok,guestToken}（存 localStorage bk-guest-token-<編號>）
+     POST /api/booking/guest/submit {code,date,time,item,name,phone,guestToken} -> {ok,id,message}（未配對 403）
      POST /api/booking/teacher/list {code,from,to} -> {ok,code,store,status,unhandledCount,
           bookings:[{id,date,time,durationMin,item,name,phone,source,status}],locks:[{date,time}],
           restDates:[date],workHours:{workStart,workEnd,source},slots:[{time,label,dayOffset}],items:[{name,durationMin}]}
@@ -134,6 +136,8 @@ input,select{flex:1;border:1.5px solid var(--line);border-radius:12px;padding:11
     var st = { busy: mock.busy, since: mock.busy ? Date.now() - 3600000 : null, sinceText: mock.busy ? mock.since : null };
     var items = MOCK_ITEMS; var work = { workStart: '17:00', workEnd: '05:00', source: 'profile' };
     if (path.indexOf('/api/booking/guest?') === 0) return { ok: true, teacher: { code: code, store: '龍山寺店' }, status: st, days: days, items: items, workHours: work };
+    if (path === '/api/booking/guest/pair-check') return { ok: true, paired: qs.get('pair') !== '0', teacher: { code: code, store: '龍山寺店' } };
+    if (path === '/api/booking/guest/pair') return { ok: true, guestToken: 'mock-guest-token', teacher: { code: code, store: '龍山寺店' } };
     if (path === '/api/booking/guest/submit') return { ok: true, id: 'bk-mock', message: '已送出，老師會與您確認，不代表已訂位成功' };
     if (path === '/api/booking/teacher/status/set') { mock.busy = !!body.busy; st.busy = mock.busy; st.sinceText = mock.busy ? '14:20' : null; return { ok: true, code: code, status: st }; }
     if (path === '/api/booking/teacher/list') return { ok: true, code: code, store: '龍山寺店', status: st, unhandledCount: 2,
@@ -155,6 +159,7 @@ input,select{flex:1;border:1.5px solid var(--line);border-radius:12px;padding:11
     body = body || {}; if (code) body.code = body.code || code;
     var tk = accessToken(); if (tk) body.accessToken = tk;
     try { var st = localStorage.getItem('d1-sync-token'); if (st) body.syncToken = st; } catch (e) {}
+    try { var gt = localStorage.getItem('bk-guest-token-' + code); if (gt) body.guestToken = gt; } catch (e) {}
     if (tg) body.tgInitData = tg.initData;
     if (MOCK) return Promise.resolve(mockApi(path, body));
     return fetch(API + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
@@ -229,6 +234,48 @@ input,select{flex:1;border:1.5px solid var(--line);border-radius:12px;padding:11
           '送出後老師會與您確認，不代表已訂位成功<br>請留意老師的聯繫，謝謝您</div></div>';
       }).catch(function (e) { btn.disabled = false; btn.textContent = '送出預約'; err.textContent = '送出失敗：' + (e && e.message || '請檢查網路後再試'); });
     }
+  }
+
+  /* ══ 客人綁定畫面（未配對先綁定，跟老師拿配對碼）══ */
+  function guestBindPage() {
+    app.innerHTML =
+      '<div class="card"><h1>綁定 ' + esc(code) + ' 號老師</h1>' +
+      '<div class="sub">這支手機還沒跟 ' + esc(code) + ' 號老師綁定。請跟老師拿 <b>8 位配對碼</b>（例：0122 4839），輸入完成綁定後就能預約。</div></div>' +
+      '<div class="card"><label>輸入配對碼</label>' +
+      '<input id="pairInput" inputmode="numeric" autocomplete="off" placeholder="0122 4839" style="text-align:center;font-size:22px;letter-spacing:3px;font-weight:700">' +
+      '<button class="btn" id="pairBtn" style="margin-top:12px">完成綁定</button><div class="err" id="pairErr"></div></div>' +
+      '<div class="card" style="text-align:center"><label style="text-align:left">或先加 LINE 官方帳號</label>' +
+      '<img src="./booking-oa-qr.svg" alt="LINE 官方帳號 QRcode" style="width:150px;height:150px">' +
+      '<div class="sub" style="margin:8px 0">掃 QR 加官方帳號，再把老師給的配對碼輸入聊天室，也能完成綁定。</div>' +
+      '<a class="btn" href="https://lin.ee/58Dsob3" target="_blank" rel="noopener" style="background:#06c755;box-shadow:none">開啟 LINE 官方帳號</a></div>';
+    var inp = document.getElementById('pairInput');
+    inp.addEventListener('input', function () {
+      var d = inp.value.replace(/\D/g, '').slice(0, 8);
+      inp.value = d.length > 4 ? d.slice(0, 4) + ' ' + d.slice(4) : d;
+    });
+    document.getElementById('pairBtn').addEventListener('click', function () {
+      var err = document.getElementById('pairErr');
+      var digits = inp.value.replace(/\D/g, '');
+      if (digits.length !== 8) { err.textContent = '配對碼是 8 位數字，請跟老師拿配對碼'; return; }
+      var btn = document.getElementById('pairBtn'); btn.disabled = true; btn.textContent = '綁定中…';
+      api('/api/booking/guest/pair', { pairCode: digits }).then(function (j) {
+        if (j.guestToken) { try { localStorage.setItem('bk-guest-token-' + code, j.guestToken); } catch (e) {} }
+        guestPage();
+      }).catch(function (e) {
+        btn.disabled = false; btn.textContent = '完成綁定';
+        err.textContent = (e && e.message) || '綁定失敗，請確認配對碼後再試';
+      });
+    });
+  }
+  function guestGate() {
+    api('/api/booking/guest/pair-check', {}).then(function (j) {
+      if (j && j.paired) guestPage(); else guestBindPage();
+    }).catch(function (e) {
+      // 查無老師顯示錯誤；查不到身分/連不上預設綁定畫面（不直接放行預約）
+      if (e && /查無此老師/.test(e.message || '')) {
+        app.innerHTML = '<div class="card"><h1>老點預約</h1><div class="sub">查無此老師，請向老師索取專屬預約連結。</div></div>';
+      } else guestBindPage();
+    });
   }
 
   /* ══ 老師頁（含 TG Mini App）══ */
@@ -376,7 +423,7 @@ input,select{flex:1;border:1.5px solid var(--line);border-radius:12px;padding:11
     if (tg) { try { tg.ready(); tg.expand(); } catch (e) {} teacherPage(); }
     else if (!code && !isTeacher) {
       app.innerHTML = '<div class="card"><h1>老點預約</h1><div class="sub">連結缺少老師編號，請向老師索取專屬預約連結。</div></div>';
-    } else if (isTeacher) teacherPage(); else guestPage();
+    } else if (isTeacher) teacherPage(); else guestGate();
   }
   /* 只在經 LIFF 開啟（帶 liff.state）時才 init 取得 accessToken。
      booking2 不是安全回報 LIFF（kemVP4Pi）的 endpoint，在 LINE 內建瀏覽器

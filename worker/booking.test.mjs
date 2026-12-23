@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { handleBooking, handleBookingLineEvent, handleTgUpdate,
-  normPairCode, effectiveStatus, verifyTgInitData, parseLineCodeText, slotTimesFor, absMin } from './booking.js';
+  normPairCode, effectiveStatus, verifyTgInitData, parseLineCodeText, slotTimesFor, absMin, teacherBookingReady } from './booking.js';
 
 let pass = 0, fail = 0;
 const ok = (name, cond, extra = '') => {
@@ -350,6 +350,31 @@ ok('舊暫定項目擋下', r.status === 400 && r.data.error === 'bad_item');
 r = await call('/api/booking/teacher/list', { accessToken: 'tok-teacher' });
 ok('老師清單帶 slots/workHours/items', r.data.ok && r.data.slots.length === 13
   && r.data.workHours.workStart === '17:00' && r.data.items.length === 8);
+
+console.log('== 名片預約按鈕門檻（設備+TG 都綁才附）/ 客人綁定檢查 ==');
+ok('124 未綁設備未綁 TG bookingReady=false', (await teacherBookingReady(env, '124')).bookingReady === false);
+r = await call('/api/booking/bind/status', { code: '124' });
+ok('bind/status 124 bookingReady=false', r.data.bookingReady === false && r.data.tgBound === false);
+r = await call('/api/booking/bind/status', { code: '122' });
+ok('122 設備+TG 都綁 bookingReady=true', r.data.bookingReady === true
+  && r.data.everDeviceBound === true && r.data.tgBound === true, JSON.stringify(r.data));
+r = await call('/api/booking/guest/pair-check', { code: '122' });
+ok('客人無身分 pair-check 未綁定', r.data.ok && r.data.paired === false);
+r = await call('/api/booking/guest/pair-check', { code: '122', accessToken: 'tok-guest' });
+ok('客人已配對（LINE）pair-check 已綁定', r.data.ok && r.data.paired === true);
+r = await call('/api/booking/guest/submit', { code: '122', date: addDays(today, 7), time: '18:00',
+  item: '腳底按摩 40分鐘', name: '未綁客人', phone: '0966000111' });
+ok('未配對送預約被擋 need_pair', r.status === 403 && r.data.error === 'need_pair', JSON.stringify(r.data));
+r = await call('/api/booking/guest/pair', { code: '124', pairCode: pair });
+ok('配對碼不是這位老師擋下', r.status === 400 && r.data.error === 'pair_code_mismatch', JSON.stringify(r.data));
+r = await call('/api/booking/guest/pair', { code: '122', pairCode: pair });
+ok('綁定畫面輸入配對碼發裝置 token', r.data.ok && !!r.data.guestToken, JSON.stringify(r.data));
+const guestToken = r.data.guestToken;
+r = await call('/api/booking/guest/pair-check', { code: '122', guestToken });
+ok('裝置 token pair-check 已綁定', r.data.ok && r.data.paired === true && r.data.via === 'device');
+r = await call('/api/booking/guest/submit', { code: '122', date: addDays(today, 12), time: '18:00',
+  item: '腳底按摩 40分鐘', name: '裝置客人', phone: '0966000222', guestToken });
+ok('配對後裝置 token 可送預約', r.data.ok && !!r.data.id, JSON.stringify(r.data));
 
 console.log(`\n結果：${pass} 通過 / ${fail} 失敗`);
 process.exit(fail ? 1 : 0);
