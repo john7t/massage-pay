@@ -1,4 +1,4 @@
-/* booking.js v1.0-007 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
+/* booking.js v1.0-009 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
    功能：頂部 #編號 旁「做事中（紅）/沒做事（灰）」切換、自約按鈕小紅點、
          預約設定入口（綁自己步驟1/2、給客人綁定、官方帳號 QR、TG 邀請、客人配對碼）。
    後端介面（worker/booking.js 實際路徑，POST JSON；身分帶 code + LINE accessToken
@@ -233,8 +233,10 @@
         '<button class="btn" id="bkStartBind">開始綁定自己</button><div id="bkStep1"></div>';
       document.getElementById('bkStartBind').addEventListener('click', startStep1);
     } else if (!bind.deviceBound) {
+      // 設備未認領＝步驟 1 未完成：不打勾，步驟 2 也不顯示完成/開啟
       el.innerHTML = deviceHtml() +
-        '<div class="step"><div class="num done">✓</div><div><b>LINE 官方帳號已綁定</b><span>客人配對碼已可使用</span></div></div>' +
+        '<div class="step"><div class="num">1</div><div><b>綁定 LINE 官方帳號</b><span>LINE 已綁定，還差認領這個設備，完成後步驟 1 才算完成</span></div></div>' +
+        '<div class="step"><div class="num wait">2</div><div><b>綁定 TG</b><span>完成步驟 1 後開啟</span></div></div>' +
         '<button class="btn" id="bkClaimDevice">認領此設備</button><div id="bkStep1"></div>';
       document.getElementById('bkClaimDevice').addEventListener('click', startStep1);
     } else if (!bind.tgBound) {
