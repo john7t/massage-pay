@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="zh-Hant">
+<html lang="zh-Hant" class="s2-booting">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1, viewport-fit=cover">
-<title>員工專區 v1.13-213c</title>
+<title>員工專區 v1.13-214c</title>
 <meta property="og:title" content="員工專區">
 <meta property="og:description" content="公告、安全回報、拒接名單、手套團購、價目表等功能入口與說明">
 <meta property="og:type" content="website">
@@ -76,7 +76,16 @@ else{var __u='';try{__u=localStorage.getItem('s2-ui')||''}catch(e){}if(__u!=='cl
 .ul-dr i{position:absolute;left:50%;top:50%;width:14%;height:14%;margin:-7%;border-radius:50%;background:var(--c1,#0071e3);transform:rotate(calc(var(--i) * 30deg)) translateY(calc(var(--s,72px) * -0.42));animation:ul-dr calc(1.2s / var(--k,1)) linear infinite;animation-delay:calc((var(--i) - 12) * 0.1s / var(--k,1))}
 @keyframes ul-dr{0%{opacity:1;scale:1}100%{opacity:.12;scale:.6}}
 @media (prefers-reduced-motion:reduce){.ul-dr i{animation:none;opacity:calc(1 - var(--i) * .07);scale:calc(1 - var(--i) * .035)}}
-.s2-boot{min-height:100vh;display:flex;align-items:center;justify-content:center;opacity:0;animation:s2bootin .3s ease .45s forwards}@keyframes s2bootin{to{opacity:1}}
+/* 開機骨架:程式載入期間中性底+框架,主題漸層等功能頁渲染後才出現,不閃全屏粉色/雪色 loading 頁 */
+html.s2-booting body{background:#f6f7f9 !important}
+html.s2-booting body::before,html.s2-booting body::after{display:none !important}
+.s2-boot{min-height:100vh;padding:18px 16px;box-sizing:border-box}
+.s2-boot .sk{background:linear-gradient(100deg,#e8eaee 35%,#f4f5f7 50%,#e8eaee 65%);background-size:300% 100%;animation:skShimmer 1.4s ease-in-out infinite;border-radius:14px}
+@keyframes skShimmer{0%{background-position:120% 0}100%{background-position:-120% 0}}
+.s2-boot .sk-h{height:26px;width:46%;margin:6px 0 18px}
+.s2-boot .sk-c{height:104px;margin-bottom:14px}
+.s2-boot .sk-spin{position:fixed;top:14px;right:14px;opacity:0;animation:s2bootin .3s ease .45s forwards}
+@keyframes s2bootin{to{opacity:1}}
 /* 2 系列白底主題(v1.13-048):預排休 PDF 頁(s2-nolight)不套用 */
 html:not(.s2-nolight) body{background:#ffffff !important;color:#111827 !important}
 html:not(.s2-nolight) .bg-gray-900{background-color:#ffffff !important}
@@ -230,7 +239,7 @@ html.cf-snow [style*="gradient"],html.cf-snow [style*="gradient"] *{color:inheri
 </style>
 </head>
 <body>
-<div id="root"><div class="s2-boot" role="status" aria-label="載入中"><div class="ul-dr" style="--s:72px;--k:1" aria-hidden="true"><i style="--i:0"></i><i style="--i:1"></i><i style="--i:2"></i><i style="--i:3"></i><i style="--i:4"></i><i style="--i:5"></i><i style="--i:6"></i><i style="--i:7"></i><i style="--i:8"></i><i style="--i:9"></i><i style="--i:10"></i><i style="--i:11"></i></div></div></div>
+<div id="root"><div class="s2-boot" role="status" aria-label="載入中"><div class="sk sk-h"></div><div class="sk sk-c"></div><div class="sk sk-c"></div><div class="sk sk-c"></div><div class="sk-spin"><div class="ul-dr" style="--s:30px;--k:1" aria-hidden="true"><i style="--i:0"></i><i style="--i:1"></i><i style="--i:2"></i><i style="--i:3"></i><i style="--i:4"></i><i style="--i:5"></i><i style="--i:6"></i><i style="--i:7"></i><i style="--i:8"></i><i style="--i:9"></i><i style="--i:10"></i><i style="--i:11"></i></div></div></div></div>
 
 <!-- 白畫面救援畫面(語法/執行錯誤時顯示) -->
 <div id="__fallback" style="display:none;position:fixed;inset:0;z-index:99999;background:#ffffff;flex-direction:column;align-items:center;justify-content:center;padding:24px;text-align:center;font-family:-apple-system,sans-serif">
@@ -3433,6 +3442,7 @@ html.cf-snow [style*="gradient"],html.cf-snow [style*="gradient"] *{color:inheri
         setPhase('error');
       });
     }, []);
+    try { document.documentElement.classList.toggle('s2-booting', phase === 'liffInit' || phase === 'loading'); } catch (_e) {}
     if (phase === 'intro') return React.createElement(IntroPage, null);
     if (phase === 'error') return React.createElement("div", {
       className: "min-h-screen flex items-center justify-center p-6"
@@ -3440,14 +3450,10 @@ html.cf-snow [style*="gradient"],html.cf-snow [style*="gradient"] *{color:inheri
       className: "text-sm text-red-400 text-center"
     }, liffErr));
     if (phase === 'liffInit' || phase === 'loading') return React.createElement("div", {
-      className: "min-h-screen flex flex-col items-center justify-center gap-4"
-    }, React.createElement("div", {
-      className: "text-amber-500"
-    }, React.createElement(Spinner, {
-      size: 40
-    })), React.createElement("p", {
-      className: "text-base text-gray-400"
-    }, "載入中…"));
+      className: "s2-boot",
+      role: "status",
+      "aria-label": "載入中"
+    }, React.createElement("div", { className: "sk sk-h" }), React.createElement("div", { className: "sk sk-c" }), React.createElement("div", { className: "sk sk-c" }), React.createElement("div", { className: "sk sk-c" }));
     if (phase === 'share') return React.createElement(ShareFlow, {
       sid: sid,
       liffId: liffId
