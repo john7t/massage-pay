@@ -1,4 +1,4 @@
-/* booking.js v1.0-013 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
+/* booking.js v1.0-014 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
    功能：頂部 #編號 旁「做事中（紅）/沒做事（灰）」切換、自約按鈕小紅點、
          預約設定入口（綁自己步驟1/2/3、給客人綁定、官方帳號 QR、TG 邀請、客人配對碼）。
    後端介面（worker/booking.js 實際路徑，POST JSON；身分帶 code + LINE accessToken
@@ -297,7 +297,6 @@
         box.innerHTML =
           '<div class="lbl" style="margin-top:12px">配 對 碼</div><div class="code" style="font-size:40px">' + esc(j.formatted || fmtPair(j.pairCode)) + '</div>' +
           '<div class="sub" style="text-align:center">客人加官方帳號後輸入這組 8 位配對碼</div>' +
-          '<a class="btn green" target="_blank" rel="noopener" href="' + esc(OA_FALLBACK) + '">開啟 LINE 官方帳號</a>' +
           '<button class="btn ghost" id="bkCopyPair">複製配對碼</button>';
         renderGuestCount();
         var b = document.getElementById('bkCopyPair');
