@@ -292,8 +292,10 @@ async function notifyTeacherTg(env, code, text) {
   if (!row) return false;
   return tgSend(env, row.tg_chat_id, text, miniAppBtn(env));
 }
+/* 客人預約頁免登入直連 booking2；不可走安全回報 LIFF（endpoint 是 safety-report，
+   ?bk= 落地無人接手，且 booking2 內 init 該 LIFF 會 redirect_uri 不符 400） */
 const bookingLiffUrl = (env, code) =>
-  'https://liff.line.me/' + (S(env.LIFF_ID) || LIFF_DEFAULT) + '?bk=' + encodeURIComponent(code);
+  'https://app.massage122-tw.workers.dev/booking2.html?code=' + encodeURIComponent(code);
 function teacherFlex(env, info, st) {
   return { type: 'flex', altText: `${info.code} 號老師${st.busy ? '做事中' : ''}`,
     contents: { type: 'bubble', body: { type: 'box', layout: 'vertical', spacing: 'sm', paddingAll: 'lg', contents: [

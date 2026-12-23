@@ -62,7 +62,7 @@ input,select{flex:1;border:1.5px solid var(--line);border-radius:12px;padding:11
 <div class="wrap" id="app"><div class="card"><h1>老點預約</h1><div class="sub">載入中…</div></div></div>
 <div class="snowman" id="snowman">⛄</div>
 <script>
-/* booking2.html v1.0-002 — 老點預約（客人頁 + 老師頁 + TG Mini App 同檔）
+/* booking2.html v1.0-003 — 老點預約（客人頁 + 老師頁 + TG Mini App 同檔）
    舊 booking.html 為老師自約舊頁（已整合進 index、隱藏保留不刪），故新頁用 2 系列命名。
    用法：客人 booking2.html?code=122 或 LIFF ?bk=122 ／ 老師 booking2.html?teacher=1&code=122 ／ TG Mini App 直接開啟（自動偵測）。
    後端介面（worker/booking.js 實際路徑；身分帶 code + LINE accessToken（若有）/
@@ -351,9 +351,12 @@ input,select{flex:1;border:1.5px solid var(--line);border-radius:12px;padding:11
       app.innerHTML = '<div class="card"><h1>老點預約</h1><div class="sub">連結缺少老師編號，請向老師索取專屬預約連結。</div></div>';
     } else if (isTeacher) teacherPage(); else guestPage();
   }
-  /* LIFF 開啟（?bk= 預約鈕）時先 init 取得 accessToken，客人送出可綁 LINE；
-     一般瀏覽器開 ?code= 連結 init 失敗/未登入都不擋客人頁。 */
-  if (!tg && !MOCK && window.liff && liff.init) {
+  /* 只在經 LIFF 開啟（帶 liff.state）時才 init 取得 accessToken。
+     booking2 不是安全回報 LIFF（kemVP4Pi）的 endpoint，在 LINE 內建瀏覽器
+     直開 booking2 時若 init，SDK 會以 booking2 網址當 redirect_uri 跳
+     LINE Login，與 LIFF 登記 endpoint 不符 → access.line.me 400。
+     客人免登入、老師靠 syncToken/code，都不需要強制 LINE 登入。 */
+  if (!tg && !MOCK && qs.get('liff.state') && window.liff && liff.init) {
     var started = false;
     var go = function () { if (!started) { started = true; start(); } };
     setTimeout(go, 2500);
