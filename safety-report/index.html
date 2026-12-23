@@ -2716,6 +2716,11 @@ html.cf-snow [style*="gradient"],html.cf-snow [style*="gradient"] *{color:inheri
             contents: [cell(shortTel, '訂位電話', tel), shareUri ? cell('分享給朋友', '', shareUri) : {
               type: 'filler'
             }]
+          }, {
+            type: 'box',
+            layout: 'horizontal',
+            spacing: 'sm',
+            contents: [cell('📅 預約', '老點直接預約', /^https:\/\//.test(d.bk || '') ? d.bk : 'https://app.massage122-tw.workers.dev/booking2.html?code=' + encodeURIComponent(String(d.c)))]
           }]
         }
       };

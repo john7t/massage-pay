@@ -1,0 +1,199 @@
+// 老點預約後端假 D1 測試（node:sqlite 記憶體 DB + fetch mock）
+// 跑法：node worker/booking.test.mjs（在 massage-pay 目錄下）
+import { readFileSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
+import { handleBooking, handleBookingLineEvent, handleTgUpdate,
+  normPairCode, effectiveStatus, verifyTgInitData } from './booking.js';
+
+let pass = 0, fail = 0;
+const ok = (name, cond, extra = '') => {
+  if (cond) { pass++; console.log('  ✓', name); }
+  else { fail++; console.log('  ✗', name, extra); }
+};
+
+// ---------- 假 D1 ----------
+const db = new DatabaseSync(':memory:');
+db.exec(readFileSync(new URL('../../d1-schema-booking-v1.md', import.meta.url), 'utf8'));
+db.exec(`
+CREATE TABLE s2_users (lineUserId TEXT, role TEXT, store TEXT, code TEXT, left TEXT);
+CREATE TABLE staff_codes (code TEXT, store TEXT, active INTEGER);
+CREATE TABLE lv2_leaves (code TEXT, date TEXT, status TEXT, store TEXT);
+CREATE TABLE lv2_long (code TEXT, kind TEXT, start TEXT, end TEXT, days TEXT, status TEXT, store TEXT);
+CREATE TABLE sync_tokens (token_hash TEXT, code TEXT);
+INSERT INTO s2_users VALUES ('Uteacher122','teacher','龍山寺店','122','');
+INSERT INTO staff_codes VALUES ('122','龍山寺店',1);
+`);
+const today = new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
+const addDays = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 86400e3).toISOString().slice(0, 10);
+const restDay = addDays(today, 2), bookDay = addDays(today, 1);
+db.prepare("INSERT INTO lv2_leaves VALUES ('122',?,'approved','龍山寺店')").run(restDay);
+
+function fakeDB() {
+  return { prepare(sql) {
+    let binds = [];
+    const stmt = {
+      bind(...a) { binds = a.map(x => x === undefined ? null : x); return stmt; },
+      async first() { return db.prepare(sql).get(...binds) || null; },
+      async all() { return { results: db.prepare(sql).all(...binds) }; },
+      async run() { const r = db.prepare(sql).run(...binds); return { meta: { changes: Number(r.changes) } }; },
+    };
+    return stmt;
+  } };
+}
+const env = { DB: fakeDB(), TG_BOT_TOKEN: 'test-bot-token', TG_BOT_USERNAME: 'yunxinge_bot',
+  LINE_CHANNEL_ACCESS_TOKEN: 'line-token', TG_MINIAPP_URL: 'https://app.massage122-tw.workers.dev/tg-booking' };
+
+// ---------- fetch mock（LINE profile/reply/richmenu、TG sendMessage） ----------
+const sent = { line: [], tg: [], menu: [] };
+globalThis.fetch = async (url, opts = {}) => {
+  const u = String(url);
+  if (u === 'https://api.line.me/v2/profile') {
+    const tok = (opts.headers.Authorization || '').replace('Bearer ', '');
+    const map = { 'tok-teacher': 'Uteacher122', 'tok-guest': 'Uguest1', 'tok-guest2': 'Uguest2' };
+    return map[tok] ? Response.json({ userId: map[tok] }) : new Response('{}', { status: 401 });
+  }
+  if (u.includes('/bot/message/reply')) { sent.line.push(JSON.parse(opts.body)); return Response.json({}); }
+  if (u.includes('/richmenu/')) { sent.menu.push(u); return Response.json({}); }
+  if (u.includes('api.telegram.org')) { sent.tg.push(JSON.parse(opts.body)); return Response.json({ ok: true }); }
+  return new Response('{}', { status: 404 });
+};
+
+const call = async (path, body, method = 'POST') => {
+  const req = new Request('https://app.massage122-tw.workers.dev' + path,
+    method === 'GET' ? { method } : { method, headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '1.2.3.4' },
+      body: JSON.stringify(body || {}) });
+  const r = await handleBooking(req, env, { waitUntil: p => p }, new URL(req.url));
+  return { status: r.status, data: await r.json() };
+};
+const lineEv = (uid, text) => ({ type: 'message', replyToken: 'rt-' + text,
+  source: { userId: uid }, message: { type: 'text', text } });
+
+console.log('== 配對碼正規化 ==');
+ok('空白/全形/連字號', normPairCode('0122 4839') === '01224839'
+  && normPairCode('０１２２-４８３９') === '01224839');
+
+console.log('== 老師身分與狀態 ==');
+let r = await call('/api/booking/teacher/status', { accessToken: 'tok-guest' });
+ok('客人 token 不能當老師', r.status === 401, JSON.stringify(r.data));
+r = await call('/api/booking/teacher/status/set', { accessToken: 'tok-teacher', busy: true });
+ok('切做事中', r.data.ok && r.data.status.busy === true && !!r.data.status.sinceText);
+r = await call('/api/booking/guest?code=122&days=4', null, 'GET');
+ok('客人頁看狀態/排休灰/不露個資', r.data.ok && r.data.status.busy
+  && r.data.days.find(d => d.date === restDay).rest === true
+  && !JSON.stringify(r.data).includes('phone'), JSON.stringify(r.data).slice(0, 200));
+
+console.log('== 狀態 3 小時逾時 ==');
+ok('effectiveStatus 逾時回灰', effectiveStatus({ busy: 1, started_at: Date.now() - 3 * 3600e3 - 1 }).busy === false
+  && effectiveStatus({ busy: 1, started_at: Date.now() - 3600e3 }).busy === true);
+db.prepare('UPDATE teacher_status SET started_at=? WHERE code=?').run(Date.now() - 4 * 3600e3, '122');
+r = await call('/api/booking/teacher/status', { accessToken: 'tok-teacher' });
+ok('讀取時逾時回灰', r.data.status.busy === false);
+
+console.log('== 綁定碼（LINE）產生/驗證/重用擋/過期 ==');
+r = await call('/api/booking/bind/line-code', { accessToken: 'tok-teacher' });
+const bindCode = r.data.bindCode;
+ok('產生 6 位綁定碼', /^\d{6}$/.test(bindCode));
+ok('LINE 貼碼驗證成功', await handleBookingLineEvent(env, lineEv('Uteacher122', bindCode)) === true
+  && !!db.prepare('SELECT * FROM teacher_line WHERE teacher_code=?').get('122'));
+ok('成功回覆含 TG 邀請', JSON.stringify(sent.line.at(-1)).includes('t.me/yunxinge_bot?start=bind_122_'));
+ok('重用被擋', await handleBookingLineEvent(env, lineEv('Uteacher122', bindCode)) === true
+  && JSON.stringify(sent.line.at(-1)).includes('已使用過'));
+r = await call('/api/booking/bind/line-code', { accessToken: 'tok-teacher' });
+db.prepare('UPDATE bind_codes SET expires_at=? WHERE value=?').run(Date.now() - 1000, r.data.bindCode);
+ok('過期被擋', await handleBookingLineEvent(env, lineEv('Uteacher122', r.data.bindCode)) === true
+  && JSON.stringify(sent.line.at(-1)).includes('已過期'));
+ok('查無的 6 位碼不接手（走 safety2）',
+  await handleBookingLineEvent(env, lineEv('Uguest1', '999999')) === false);
+ok('122 不接手', await handleBookingLineEvent(env, lineEv('Uteacher122', '122')) === false);
+
+console.log('== TG 邀請 /start bind_ 綁定 ==');
+r = await call('/api/booking/bind/tg-invite', { accessToken: 'tok-teacher' });
+ok('邀請連結格式', r.data.url === `https://t.me/yunxinge_bot?start=${r.data.param}`
+  && /^bind_122_/.test(r.data.param) && /^TG-/.test(r.data.manualCode));
+let t = await handleTgUpdate(env, { message: { chat: { id: 555 }, from: { id: 555 }, text: '/start ' + r.data.param } });
+ok('/start 綁定成功', t.handled === 'tg-bind-ok'
+  && db.prepare('SELECT tg_chat_id FROM teacher_tg WHERE teacher_code=?').get('122').tg_chat_id === '555');
+t = await handleTgUpdate(env, { message: { chat: { id: 777 }, from: { id: 777 }, text: '/start ' + r.data.param } });
+ok('邀請重用被擋', t.handled === 'tg-bind-used');
+
+console.log('== 客人配對碼 ==');
+r = await call('/api/booking/pair-code', { accessToken: 'tok-teacher' });
+const pair = r.data.pairCode;
+ok('配對碼前4補零編號', /^0122\d{4}$/.test(pair) && r.data.formatted === pair.slice(0, 4) + ' ' + pair.slice(4));
+ok('LINE 輸入配對碼（帶空白）配對', await handleBookingLineEvent(env, lineEv('Uguest1', r.data.formatted)) === true
+  && !!db.prepare('SELECT * FROM guest_pairs WHERE guest_line_uid=?').get('Uguest1'));
+r = await call('/api/booking/guest/pair', { accessToken: 'tok-guest2', pairCode: '0122 0000' });
+ok('錯配對碼擋下', r.status === 400 && r.data.error === 'pair_code_not_found');
+
+console.log('== 客人送預約 / 撞期 / 鎖定 / 排休 / 限流 ==');
+const submit = (over = {}) => call('/api/booking/guest/submit',
+  { code: '122', date: bookDay, time: '13:00', item: '全身指壓 90 分',
+    name: '王小姐', phone: '0912345678', accessToken: 'tok-guest', ...over });
+r = await submit();
+ok('送預約成功', r.data.ok && !!r.data.id, JSON.stringify(r.data));
+ok('TG 通知老師', sent.tg.some(m => String(m.chat_id) === '555' && m.text.includes('新預約需求')));
+r = await submit({ name: '陳先生', phone: '0922333444' });
+ok('撞期回衝突', r.status === 409 && r.data.error === 'conflict' && r.data.conflicts.length >= 1);
+r = await submit({ date: restDay, time: '10:00' });
+ok('排休日擋下', r.status === 409 && r.data.error === 'rest_day');
+r = await call('/api/booking/teacher/lock', { accessToken: 'tok-teacher', date: bookDay, time: '16:00', locked: true });
+ok('老師鎖定時段', r.data.ok && r.data.locked === true);
+r = await call('/api/booking/guest?code=122&days=4', null, 'GET');
+const day = r.data.days.find(d => d.date === bookDay);
+ok('鎖定+已預約時段客人不可選', day.slots.find(s => s.time === '16:00').available === false
+  && day.slots.find(s => s.time === '13:00').available === false
+  && day.slots.find(s => s.time === '10:00').available === true);
+r = await submit({ time: '16:30', phone: '0933555666' });
+ok('鎖定時段送出被擋', r.status === 409 && r.data.error === 'conflict');
+for (let i = 0; i < 5; i++) await submit({ date: addDays(today, 3 + i), time: '10:00', phone: '0944000111' });
+r = await submit({ date: addDays(today, 10), time: '10:00', phone: '0944000111' });
+ok('同電話限流', r.status === 429, JSON.stringify(r.data));
+
+console.log('== 老師清單/自己輸入/未處理/標記 ==');
+r = await call('/api/booking/teacher/list', { accessToken: 'tok-teacher' });
+ok('清單+未處理數+鎖定', r.data.ok && r.data.unhandledCount >= 1 && r.data.locks.length === 1
+  && r.data.bookings.some(b => b.source === 'guest' && b.phone === '0912345678'));
+const pendingId = r.data.bookings.find(b => b.status === 'pending').id;
+r = await call('/api/booking/teacher/add', { accessToken: 'tok-teacher', date: bookDay,
+  time: '14:30', item: '全身指壓 60 分', name: '櫃台預約' });
+ok('自己輸入（接近既有預約給警告）', r.data.ok && r.data.conflicts.length >= 1 && !!r.data.warning,
+  JSON.stringify(r.data));
+r = await call('/api/booking/teacher/handle', { accessToken: 'tok-teacher', id: pendingId });
+ok('標記已處理', r.data.ok && r.data.status === 'handled');
+r = await call('/api/booking/guest/my', { accessToken: 'tok-guest' });
+ok('客人查詢自己預約', r.data.ok && r.data.bookings.length >= 1
+  && !JSON.stringify(r.data).includes('0912345678'));
+ok('LINE 查詢指令接手', await handleBookingLineEvent(env, lineEv('Uguest1', '我的預約')) === true
+  && JSON.stringify(sent.line.at(-1)).includes('122'));
+
+console.log('== TG Mini App initData HMAC ==');
+async function makeInitData(botToken, userId, authDate) {
+  const pairs = ['auth_date=' + authDate, 'query_id=AAtest',
+    'user=' + JSON.stringify({ id: userId, first_name: 'T' })].sort();
+  const hmac = async (key, msg) => {
+    const k = await crypto.subtle.importKey('raw', key, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+    return new Uint8Array(await crypto.subtle.sign('HMAC', k, new TextEncoder().encode(msg)));
+  };
+  const secret = await hmac(new TextEncoder().encode('WebAppData'), botToken);
+  const hash = [...await hmac(secret, pairs.join('\n'))].map(b => b.toString(16).padStart(2, '0')).join('');
+  const p = new URLSearchParams();
+  p.set('query_id', 'AAtest'); p.set('user', JSON.stringify({ id: userId, first_name: 'T' }));
+  p.set('auth_date', String(authDate)); p.set('hash', hash);
+  return p.toString();
+}
+const initData = await makeInitData(env.TG_BOT_TOKEN, 555, Math.floor(Date.now() / 1000));
+ok('initData 驗證通過', (await verifyTgInitData(env, initData)).ok === true);
+ok('initData 竄改擋下', (await verifyTgInitData(env, initData.replace('555', '556'))).ok === false);
+ok('initData 過期擋下', (await verifyTgInitData(env,
+  await makeInitData(env.TG_BOT_TOKEN, 555, Math.floor(Date.now() / 1000) - 90000))).ok === false);
+r = await call('/api/booking/teacher/list', { tgInitData: initData });
+ok('Mini App initData 認老師', r.data.ok && r.data.code === '122', JSON.stringify(r.data).slice(0, 160));
+
+console.log('== Rich Menu 客人切換（RM_GUEST 未填略過/有填切換）==');
+ok('未填不切', sent.menu.length === 0);
+env.RM_GUEST = 'richmenu-guest-test';
+r = await call('/api/booking/guest/pair', { accessToken: 'tok-guest2', pairCode: pair });
+ok('有填配對後切選單', r.data.ok && sent.menu.some(u => u.includes('Uguest2') && u.includes('richmenu-guest-test')));
+
+console.log(`\n結果：${pass} 通過 / ${fail} 失敗`);
+process.exit(fail ? 1 : 0);
