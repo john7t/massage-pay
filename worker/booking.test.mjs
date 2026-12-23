@@ -22,6 +22,9 @@ CREATE TABLE lv2_long (code TEXT, kind TEXT, start TEXT, end TEXT, days TEXT, st
 CREATE TABLE sync_tokens (token_hash TEXT, code TEXT);
 INSERT INTO s2_users VALUES ('Uteacher122','teacher','龍山寺店','122','');
 INSERT INTO staff_codes VALUES ('122','龍山寺店',1);
+CREATE TABLE download_log (code TEXT, method TEXT, ip_hash TEXT, success INTEGER, created_at INTEGER);
+INSERT INTO staff_codes VALUES ('124','龍山寺店',1);
+INSERT INTO staff_codes VALUES ('125','龍山寺店',0);
 `);
 const today = new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
 const addDays = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 86400e3).toISOString().slice(0, 10);
@@ -124,6 +127,30 @@ ok('LINE 輸入配對碼（帶空白）配對', await handleBookingLineEvent(env
   && !!db.prepare('SELECT * FROM guest_pairs WHERE guest_line_uid=?').get('Uguest1'));
 r = await call('/api/booking/guest/pair', { accessToken: 'tok-guest2', pairCode: '0122 0000' });
 ok('錯配對碼擋下', r.status === 400 && r.data.error === 'pair_code_not_found');
+
+console.log('== 綁定前置編號驗證（無 LIFF token，只打編號）==');
+r = await call('/api/booking/bind/line-code', { code: '124' });
+ok('無 token 只打編號可產生綁定碼', r.data.ok && /^\d{6}$/.test(r.data.bindCode), JSON.stringify(r.data));
+r = await call('/api/booking/bind/status', { code: '124' });
+ok('無 token 可查綁定狀態', r.data.ok && r.data.lineBound === false && r.data.tgBound === false);
+r = await call('/api/booking/pair-code', { code: '124' });
+ok('無 token 可取配對碼', r.data.ok && /^0124\d{4}$/.test(r.data.pairCode));
+r = await call('/api/booking/bind/tg-invite', { code: '124' });
+ok('未綁 LINE 先擋 TG 邀請', r.status === 409 && r.data.error === 'line_bind_first');
+r = await call('/api/booking/bind/line-code', { code: '999' });
+ok('查無編號分清楚', r.status === 404 && r.data.error === 'code_not_found');
+r = await call('/api/booking/bind/line-code', { code: '125' });
+ok('停用編號分清楚', r.status === 403 && r.data.error === 'code_disabled');
+r = await call('/api/booking/bind/line-code', {});
+ok('未填編號分清楚', r.status === 400 && r.data.error === 'code_required');
+r = await call('/api/booking/bind/line-code', { code: '122' });
+ok('已綁定無身分換綁被擋', r.status === 409 && r.data.error === 'already_bound', JSON.stringify(r.data));
+r = await call('/api/booking/pair-code', { code: '124', regenerate: true });
+ok('無身分重產配對碼被擋', r.status === 401);
+for (let i = 0; i < 10; i++)
+  db.prepare("INSERT INTO download_log VALUES ('124','bk-bind','x',1,?)").run(Date.now());
+r = await call('/api/booking/bind/line-code', { code: '124' });
+ok('同編號產生限流 429', r.status === 429 && r.data.error === 'rate_limited');
 
 console.log('== 客人送預約 / 撞期 / 鎖定 / 排休 / 限流 ==');
 const submit = (over = {}) => call('/api/booking/guest/submit',

@@ -196,6 +196,48 @@ async function teacherAuth(env, body) {
 }
 const guestUid = async (env, body) => (body && body.accessToken) ? await who(env, body) : '';
 
+// ---------- 編號驗證（綁定前置流程用） ----------
+// index 在 GitHub Pages/Safari 非 LIFF 環境沒有 accessToken，老師只打編號；
+// 綁定碼本來就是去官方帳號貼碼驗證本人，所以產生綁定碼/查綁定狀態/取配對碼
+// 只驗編號存在且未停用（staff_codes active 或 s2_users 在職老師），綁定完成才認 userId。
+// 已綁定後的換綁/重產邀請仍要身分驗證，避免知道編號就能劫持綁定。
+const BIND_GEN_LIMIT_CODE_HOUR = 10;   // 產生綁定碼/邀請限流：同編號每小時
+const BIND_GEN_LIMIT_IP_HOUR = 30;     // 同 IP 每小時
+async function codeTeacher(env, codeRaw) {
+  const code = normCode(codeRaw);
+  if (!code) return { error: 'code_required', message: '尚未設定老師編號，請先在設定填編號', status: 400 };
+  const vs = codeVariants(codeRaw);
+  const u = await q1(env,
+    `SELECT code, store, lineUserId, left FROM s2_users WHERE code IN (${inPh(vs)}) AND role='teacher' LIMIT 1`, ...vs);
+  const s = await q1(env,
+    `SELECT code, store, active FROM staff_codes WHERE code IN (${inPh(vs)}) LIMIT 1`, ...vs);
+  const s2Active = u && S(u.left) !== '1';
+  const staffActive = s && Number(s.active) === 1;
+  if (s2Active || staffActive)
+    return { code, store: S((s2Active ? u : s).store), lineUid: s2Active ? S(u.lineUserId) : '' };
+  if (u || s) return { error: 'code_disabled', message: '此編號已停用（離職或停用中），請聯絡主管', status: 403 };
+  return { error: 'code_not_found', message: '查無此老師編號，請確認設定裡的編號', status: 404 };
+}
+// 產生類限流：借 download_log 記錄（method 區分，不影響覆蓋統計的 method='code'）
+async function bindGenRateLimit(req, env, code, method) {
+  const ipHash = await sha256Hex(req.headers.get('CF-Connecting-IP') || '');
+  const since = now() - 3600_000;
+  const byCode = await q1(env,
+    `SELECT COUNT(*) AS n FROM download_log WHERE method=? AND code=? AND created_at>?`, method, code, since);
+  if (byCode && Number(byCode.n) >= BIND_GEN_LIMIT_CODE_HOUR)
+    return { error: 'rate_limited', message: '產生太頻繁，請一小時後再試', status: 429 };
+  const byIp = await q1(env,
+    `SELECT COUNT(*) AS n FROM download_log WHERE method=? AND ip_hash=? AND created_at>?`, method, ipHash, since);
+  if (byIp && Number(byIp.n) >= BIND_GEN_LIMIT_IP_HOUR)
+    return { error: 'rate_limited', message: '產生太頻繁，請一小時後再試', status: 429 };
+  return { ipHash };
+}
+async function logBindGen(env, code, method, ipHash) {
+  try { await env.DB.prepare(
+    'INSERT INTO download_log (code,method,ip_hash,success,created_at) VALUES (?,?,?,?,?)')
+    .bind(code, method, ipHash, 1, now()).run(); } catch (_e) {}
+}
+
 // ---------- TG Mini App initData 驗證（HMAC，secret=HMAC("WebAppData", botToken)） ----------
 export async function verifyTgInitData(env, initData, atMs = now()) {
   if (!env.TG_BOT_TOKEN || !initData) return { ok: false, error: 'no_token_or_data' };
@@ -472,6 +514,59 @@ export async function handleBooking(req, env, ctx, url) {
       date: S(b.date), time: S(b.time), item: S(b.item), status: S(b.status), createdAt: Number(b.created_at) })) });
   }
 
+  // ----- 綁定前置（編號驗證即可，不要求 LIFF 登入；有身分時以身分為準） -----
+  if (['/api/booking/bind/line-code', '/api/booking/bind/tg-invite',
+       '/api/booking/bind/status', '/api/booking/pair-code'].includes(path)) {
+    const auth0 = await teacherAuth(env, body);
+    let code, store, lineUid = '';
+    if (auth0) { code = auth0.code; store = auth0.store; }
+    else {
+      const ct = await codeTeacher(env, body.code || body.teacherCode);
+      if (ct.error) return err(req, ct.error, ct.message, ct.status);
+      code = ct.code; store = ct.store; lineUid = ct.lineUid;
+    }
+    const [lineRow, tgRow] = await Promise.all([
+      q1(env, 'SELECT line_uid FROM teacher_line WHERE teacher_code=?', code),
+      q1(env, 'SELECT tg_chat_id FROM teacher_tg WHERE teacher_code=?', code),
+    ]);
+    const info0 = await teacherInfo(env, code);
+    const lineBound = !!lineRow || !!lineUid || !!(info0 && info0.lineUid);
+    if (path === '/api/booking/bind/status') {
+      const [guests, pc] = await Promise.all([
+        q1(env, 'SELECT COUNT(*) AS n FROM guest_pairs WHERE teacher_code=?', code),
+        q1(env, 'SELECT pair_code FROM pair_codes WHERE teacher_code=?', code),
+      ]);
+      return json(req, { ok: true, code, store, lineBound, tgBound: !!tgRow,
+        guestCount: guests ? Number(guests.n) || 0 : 0,
+        pairCode: pc ? S(pc.pair_code) : null,
+        status: await readStatus(env, code), unhandledCount: await unhandledCount(env, code) });
+    }
+    if (path === '/api/booking/pair-code') {
+      if (body.regenerate === true && !auth0)
+        return err(req, 'login_required', '重新產生配對碼需先完成綁定身分驗證', 401);
+      const pc = await pairCodeOf(env, code, body.regenerate === true);
+      return json(req, { ok: true, code, pairCode: pc,
+        formatted: pc.slice(0, 4) + ' ' + pc.slice(4) });
+    }
+    // 產生綁定碼/邀請：已綁定者換綁需身分，未綁定者編號驗證＋限流
+    const isLine = path === '/api/booking/bind/line-code';
+    if (!auth0 && isLine && lineBound)
+      return err(req, 'already_bound', '此編號已綁定 LINE，如需換綁請聯絡主管重置', 409);
+    if (!auth0 && !isLine && tgRow)
+      return err(req, 'already_bound', '此編號已綁定 TG，如需換綁請聯絡主管重置', 409);
+    if (!auth0 && !isLine && !lineBound)
+      return err(req, 'line_bind_first', '請先完成步驟 1 綁定 LINE 官方帳號', 409);
+    const method = isLine ? 'bk-bind' : 'bk-tg';
+    const rl = await bindGenRateLimit(req, env, code, method);
+    if (rl.error) return err(req, rl.error, rl.message, rl.status);
+    const r = await createBindCode(env, code, isLine ? 'line' : 'tg');
+    await logBindGen(env, code, method, rl.ipHash);
+    if (isLine)
+      return json(req, { ok: true, code, bindCode: r.value, expiresAt: r.expiresAt, ttlSec: BIND_TTL_MS / 1000 });
+    return json(req, { ok: true, code, param: r.value, manualCode: r.alt, url: r.url,
+      expiresAt: r.expiresAt, ttlSec: BIND_TTL_MS / 1000 });
+  }
+
   // ----- 老師（以下皆需身分） -----
   const auth = await teacherAuth(env, body);
   if (!auth) return err(req, 'unauthorized', '身分驗證失敗，請重新開啟', 401);
@@ -544,34 +639,6 @@ export async function handleBooking(req, env, ctx, url) {
     if (!r.meta || r.meta.changes !== 1) return err(req, 'not_found', '查無此預約', 404);
     return json(req, { ok: true, id, status: cancel ? 'cancelled' : 'handled',
       unhandledCount: await unhandledCount(env, code) });
-  }
-  if (path === '/api/booking/bind/line-code') {
-    const r = await createBindCode(env, code, 'line');
-    return json(req, { ok: true, code, bindCode: r.value, expiresAt: r.expiresAt, ttlSec: BIND_TTL_MS / 1000 });
-  }
-  if (path === '/api/booking/bind/tg-invite') {
-    const r = await createBindCode(env, code, 'tg');
-    return json(req, { ok: true, code, param: r.value, manualCode: r.alt, url: r.url,
-      expiresAt: r.expiresAt, ttlSec: BIND_TTL_MS / 1000 });
-  }
-  if (path === '/api/booking/bind/status') {
-    const [line, tg, guests, pc] = await Promise.all([
-      q1(env, 'SELECT line_uid FROM teacher_line WHERE teacher_code=?', code),
-      q1(env, 'SELECT tg_chat_id FROM teacher_tg WHERE teacher_code=?', code),
-      q1(env, 'SELECT COUNT(*) AS n FROM guest_pairs WHERE teacher_code=?', code),
-      q1(env, 'SELECT pair_code FROM pair_codes WHERE teacher_code=?', code),
-    ]);
-    const info = await teacherInfo(env, code);
-    return json(req, { ok: true, code, store: auth.store,
-      lineBound: !!line || !!(info && info.lineUid), tgBound: !!tg,
-      guestCount: guests ? Number(guests.n) || 0 : 0,
-      pairCode: pc ? S(pc.pair_code) : null,
-      status: await readStatus(env, code), unhandledCount: await unhandledCount(env, code) });
-  }
-  if (path === '/api/booking/pair-code') {
-    const pc = await pairCodeOf(env, code, body.regenerate === true);
-    return json(req, { ok: true, code, pairCode: pc,
-      formatted: pc.slice(0, 4) + ' ' + pc.slice(4) });
   }
   return json(req, { ok: false, error: 'not_found' }, 404);
 }
