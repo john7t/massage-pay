@@ -187,7 +187,7 @@ function getCardData(settings){
 }
 // 導去safety-report.html的LIFF網址代發名片Flex(同sendTicketFlex機制)
 function sendCardFlex(card){
-  const o={bm:card.brandMain,bs:card.brandSub,c:card.code,ws:card.workStart,we:card.workEnd,p:card.phone,a:card.addr,n:card.addrNote,m:card.mapUrl,am:card.appleUrl||'',st:card.store||''};
+  const o={bm:card.brandMain,bs:card.brandSub,c:card.code,bk:'https://app.massage122-tw.workers.dev/booking2.html?code='+encodeURIComponent(card.code||''),ws:card.workStart,we:card.workEnd,p:card.phone,a:card.addr,n:card.addrNote,m:card.mapUrl,am:card.appleUrl||'',st:card.store||''};
   stripLiffHashTokens();
   location.href='https://liff.line.me/'+TICKET_FLEX_LIFF_ID+'?cardShare='+encodeURIComponent(JSON.stringify(o));
 }

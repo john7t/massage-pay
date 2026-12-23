@@ -8,6 +8,7 @@ import { handleBatch2 } from './batch2.js';
 import { handleSafety2, handleLineWebhook, verifyLineSignature, syncMenus } from './safety2.js';
 import { handleLeaveFd, lv2AutoAdjustCron } from './leavefd.js';
 import { handleCounter2 } from './counter2.js';
+import { handleBooking, handleBookingLineEvent } from './booking.js';
 // D1 binding：DB（database_name: yunxinge）
 
 const ALLOWED_ORIGINS = [
@@ -462,6 +463,10 @@ export default {
     const path = url.pathname;
     if (req.method === 'OPTIONS') return new Response(null, { headers: corsHeaders(req) });
     try {
+      if (path.startsWith('/api/booking/') || path === '/api/tg/webhook') {
+        const br = await handleBooking(req, env, ctx, url);
+        if (br) return br;
+      }
       if (path === '/api/health') return json(req, { ok: true, service: 'yunxinge-app', ts: now() });
       if (path === '/api/health/tg') {
         const out = { hasToken: !!env.TG_BOT_TOKEN, hasChat: !!env.TG_CHAT_ID, botOk: false };
@@ -486,7 +491,14 @@ export default {
         if (!(await verifyLineSignature(env, raw, req.headers.get('x-line-signature') || '')))
           return json(req, { ok: false, error: 'bad_signature' }, 401);
         let body = {}; try { body = JSON.parse(raw); } catch { return json(req, { ok: false, error: 'bad_json' }, 400); }
-        return json(req, await handleLineWebhook(env, body));
+        // 老點預約先接綁定碼/配對碼/查詢指令，未命中事件再走原 safety2 邏輯
+        const rest = [];
+        for (const ev of body.events || []) {
+          let handled = false;
+          try { handled = await handleBookingLineEvent(env, ev); } catch (_e) { handled = false; }
+          if (!handled) rest.push(ev);
+        }
+        return json(req, rest.length ? await handleLineWebhook(env, { ...body, events: rest }) : { ok: true });
       }
       if (req.method === 'POST') {
         const body = await req.json().catch(() => ({}));

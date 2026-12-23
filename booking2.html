@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>老點預約</title>
+<script charset="utf-8" src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+*{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent;font-family:-apple-system,BlinkMacSystemFont,"Noto Sans TC",sans-serif}
+body{min-height:100dvh;color:var(--text);background:var(--bg);padding:14px 18px calc(env(safe-area-inset-bottom,0px) + 24px);position:relative}
+.wrap{max-width:460px;margin:0 auto;position:relative;z-index:2}
+.card{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:14px 16px;box-shadow:0 6px 20px rgba(70,130,180,.16);margin-bottom:10px}
+h1{font-size:22px}.sub{color:var(--sub);font-size:13px;margin-top:2px;line-height:1.5}
+label{font-size:14px;font-weight:700;display:block;margin-bottom:9px}
+.status{display:flex;align-items:center;gap:8px;margin-top:12px;border-radius:14px;padding:10px 12px;background:#fff0f0;border:1px solid #ffd2d2}
+.status.idle{background:#eef2f5;border-color:#d7dee4}
+.dot{width:12px;height:12px;border-radius:50%;background:#e63946;box-shadow:0 0 0 4px rgba(230,57,70,.18);flex:none}
+.status.idle .dot{background:#9aa7b1;box-shadow:none}
+.status b{color:#c81e2b;font-size:16px}.status.idle b{color:#7d8b96}.status span{color:var(--sub);font-size:13px}
+.dates{display:flex;gap:8px;overflow-x:auto;padding-bottom:2px}
+.date{flex:1;min-width:70px;text-align:center;background:var(--surface);border:1.5px solid var(--line);border-radius:14px;padding:9px 0;font-size:13px;color:var(--text);cursor:pointer}
+.date b{display:block;font-size:16px}.date.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.date.off{background:#e3e8ec;border-color:#e3e8ec;color:#9aa7b1;cursor:not-allowed}.date.off small{display:block;font-size:11px}
+.times{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.t{background:var(--surface);border:1.5px solid var(--line);border-radius:12px;text-align:center;padding:10px 0;font-size:15px;font-weight:600;color:var(--text);cursor:pointer}
+.t.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.t.off{background:#e3e8ec;border-color:#e3e8ec;color:#9aa7b1;text-decoration:line-through;cursor:not-allowed}
+.t.lock{background:#5b7d94;border-color:#5b7d94;color:#fff;text-decoration:none}
+.t small{display:block;font-size:10px;font-weight:400}
+.items{display:flex;flex-wrap:wrap;gap:8px}
+.it{background:var(--surface);border:1.5px solid var(--line);border-radius:999px;padding:8px 14px;font-size:14px;color:var(--text);cursor:pointer}
+.it.on{background:var(--soft);border-color:var(--accent);color:var(--accent);font-weight:700}
+.row{display:flex;gap:8px}
+input,select{flex:1;border:1.5px solid var(--line);border-radius:12px;padding:11px 12px;font-size:15px;background:var(--surface);color:var(--text);min-width:0;width:100%}
+.btn{display:block;width:100%;border:0;cursor:pointer;background:var(--accent);color:#fff;text-align:center;font-size:17px;font-weight:700;border-radius:16px;padding:13px;box-shadow:0 6px 16px rgba(11,132,198,.3)}
+.btn:disabled{opacity:.5}.btn.ghost{background:transparent;color:var(--accent);border:1.5px dashed var(--line);box-shadow:none;font-size:15px}
+.note{text-align:center;color:var(--sub);font-size:13px;margin-top:9px;line-height:1.6}
+.err{color:#c81e2b;font-size:13.5px;text-align:center;margin-top:10px;min-height:18px;line-height:1.5}
+.toggle{display:flex;background:var(--soft);border-radius:999px;padding:4px;margin-top:12px}
+.toggle button{flex:1;border:0;background:transparent;text-align:center;padding:10px 0;border-radius:999px;font-size:15px;font-weight:700;color:var(--sub);cursor:pointer}
+.toggle button.on{background:#e63946;color:#fff;box-shadow:0 3px 10px rgba(230,57,70,.35)}
+.toggle button.on.idle{background:#8aa3b5;box-shadow:none}
+.sec{display:flex;justify-content:space-between;align-items:center;margin:14px 2px 9px}
+.sec b{font-size:16.5px}.badge{background:#e63946;color:#fff;font-size:12px;font-weight:800;border-radius:999px;padding:2px 9px}
+.bk{display:flex;flex-wrap:wrap;align-items:center;gap:8px;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:11px 12px;margin-bottom:8px}
+.bk .tm{font-weight:800;color:var(--accent);font-size:14.5px;white-space:nowrap;text-align:center}
+.bk .tm small{display:block;color:var(--sub);font-size:11.5px;font-weight:400}
+.bk .who{flex:1 1 130px;font-size:14.5px;min-width:0;word-break:break-all}.bk .who small{display:block;color:var(--sub);font-size:12.5px;margin-top:1px}
+.tag{font-size:11.5px;font-weight:700;border-radius:999px;padding:3px 9px;white-space:nowrap}
+.tag.guest{background:#ffe3e6;color:#c81e2b}.tag.self{background:var(--soft);color:var(--accent)}
+.warn{background:#fff4e0;border:1px solid #ffd9a0;color:#8a5a00;border-radius:12px;padding:9px 12px;font-size:13px;margin-top:4px;line-height:1.5}
+.success{min-height:calc(100dvh - 40px);display:flex;flex-direction:column;justify-content:center;text-align:center}
+.success .big{font-size:56px}.success h1{margin-top:10px}
+.tgbar{display:flex;justify-content:space-between;align-items:center;color:var(--sub);font-size:13px;margin-bottom:4px}
+.tgbar b{color:var(--text);font-size:15px}
+.snowman{position:fixed;right:14px;bottom:12px;font-size:40px;z-index:1;pointer-events:none}
+.hidden{display:none!important}
+</style>
+</head>
+<body>
+<div class="wrap" id="app"><div class="card"><h1>老點預約</h1><div class="sub">載入中…</div></div></div>
+<div class="snowman" id="snowman">⛄</div>
+<script>
+/* booking2.html v1.0-002 — 老點預約（客人頁 + 老師頁 + TG Mini App 同檔）
+   舊 booking.html 為老師自約舊頁（已整合進 index、隱藏保留不刪），故新頁用 2 系列命名。
+   用法：客人 booking2.html?code=122 或 LIFF ?bk=122 ／ 老師 booking2.html?teacher=1&code=122 ／ TG Mini App 直接開啟（自動偵測）。
+   後端介面（worker/booking.js 實際路徑；身分帶 code + LINE accessToken（若有）/
+   syncToken（localStorage d1-sync-token，若有）/ TG Mini App tgInitData）：
+     GET  /api/booking/guest?code=&days=14 -> {ok,teacher:{code,store},status:{busy,sinceText},
+          items:[{name,durationMin}],days:[{date,weekday,rest,slots:[{time,available}]}]}
+     POST /api/booking/guest/submit {code,date,time,item,name,phone} -> {ok,id,message}
+     POST /api/booking/teacher/list {code,from,to} -> {ok,code,store,status,unhandledCount,
+          bookings:[{id,date,time,durationMin,item,name,phone,source,status}],locks:[{date,time}],
+          restDates:[date],slotTimes:[time],items:[{name,durationMin}]}
+     POST /api/booking/teacher/status/set {code,busy} -> {ok,status:{busy,sinceText}}
+     POST /api/booking/teacher/add {code,date,time,item,name,phone} -> {ok,id,conflicts,warning}
+     POST /api/booking/teacher/lock {code,date,time,locked} -> {ok,date,time,locked}
+     POST /api/booking/teacher/handle|cancel {code,id} -> {ok,id,status,unhandledCount}
+   ?mock=1 示範資料（截圖用）。主題跟隨 localStorage app-ui（snow 白雪預設 / card 粉紅 / classic 深色）。 */
+(function () {
+  'use strict';
+  var qs = new URLSearchParams(location.search);
+  var MOCK = qs.get('mock') === '1';
+  var API = 'https://app.massage122-tw.workers.dev';
+  var tg = (window.Telegram && Telegram.WebApp && Telegram.WebApp.initData) ? Telegram.WebApp : null;
+  var isTeacher = qs.get('teacher') === '1' || !!tg;
+  var code = qs.get('code') || qs.get('bk') || '';
+  if (!code) { try { code = String((JSON.parse(localStorage.getItem('app-settings') || '{}') || {}).code || ''); } catch (e) {} }
+  if (MOCK && !code) code = '122';
+
+  var ui = 'snow'; try { ui = localStorage.getItem('app-ui') || 'snow'; } catch (e) {}
+  var TH = ui === 'card'
+    ? { '--bg': 'linear-gradient(180deg,#fff5f9,#ffe3ef 55%,#ffd6e7)', '--card': 'rgba(255,255,255,.9)', '--surface': '#fff', '--text': '#4a2438', '--sub': '#96607c', '--accent': '#d6336c', '--line': 'rgba(214,51,108,.28)', '--soft': '#ffe3ef' }
+    : ui === 'classic'
+      ? { '--bg': 'linear-gradient(180deg,#111827,#030712)', '--card': 'rgba(31,41,55,.96)', '--surface': 'rgba(255,255,255,.06)', '--text': '#f3f4f6', '--sub': '#9ca3af', '--accent': '#d97706', '--line': 'rgba(255,255,255,.16)', '--soft': 'rgba(255,255,255,.08)' }
+      : { '--bg': 'linear-gradient(180deg,#f4faff,#dceefb 45%,#bcdcf5)', '--card': 'rgba(255,255,255,.82)', '--surface': '#fff', '--text': '#173a52', '--sub': '#5b7d94', '--accent': '#0b84c6', '--line': '#cfe3f2', '--soft': '#e1f2fd' };
+  Object.keys(TH).forEach(function (k) { document.documentElement.style.setProperty(k, TH[k]); });
+  if (ui !== 'snow') document.getElementById('snowman').textContent = ui === 'card' ? '🌸' : '';
+
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function accessToken() { try { return (window.liff && liff.getAccessToken && liff.getAccessToken()) || ''; } catch (e) { return ''; } }
+  var app = document.getElementById('app');
+
+  /* ── mock ── */
+  function mockDays() {
+    var times = ['10:00', '11:30', '13:00', '14:30', '16:00', '17:30', '19:00', '20:30'];
+    var base = new Date(); var out = [];
+    for (var i = 0; i < 14; i++) {
+      var d = new Date(base.getFullYear(), base.getMonth(), base.getDate() + i);
+      var iso = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+      var rest = i === 2;
+      out.push({ date: iso, weekday: d.getDay(), rest: rest,
+        slots: times.map(function (t) { return { time: t, available: !rest && !(i === 1 && t === '14:30') }; }) });
+    }
+    return out;
+  }
+  var mock = { busy: true, since: '14:20' };
+  function mockApi(path, body) {
+    var days = mockDays();
+    var st = { busy: mock.busy, since: mock.busy ? Date.now() - 3600000 : null, sinceText: mock.busy ? mock.since : null };
+    var items = [{ name: '全身指壓 60 分', durationMin: 60 }, { name: '全身指壓 90 分', durationMin: 90 }, { name: '腳底按摩', durationMin: 60 }, { name: '油壓', durationMin: 60 }];
+    if (path.indexOf('/api/booking/guest?') === 0) return { ok: true, teacher: { code: code, store: '龍山寺店' }, status: st, days: days, items: items };
+    if (path === '/api/booking/guest/submit') return { ok: true, id: 'bk-mock', message: '已送出，老師會與您確認，不代表已訂位成功' };
+    if (path === '/api/booking/teacher/status/set') { mock.busy = !!body.busy; st.busy = mock.busy; st.sinceText = mock.busy ? '14:20' : null; return { ok: true, code: code, status: st }; }
+    if (path === '/api/booking/teacher/list') return { ok: true, code: code, store: '龍山寺店', status: st, unhandledCount: 2,
+      bookings: [
+        { id: 'bk1', teacherCode: code, date: days[0].date, time: '19:00', durationMin: 60, name: '陳先生', phone: '0912345678', item: '腳底按摩', source: 'guest', status: 'pending' },
+        { id: 'bk2', teacherCode: code, date: days[1].date, time: '13:00', durationMin: 90, name: '王小姐', phone: '0987654321', item: '全身指壓 90 分', source: 'guest', status: 'pending' },
+        { id: 'bk3', teacherCode: code, date: days[1].date, time: '14:30', durationMin: 60, name: '櫃台預約', phone: '', item: '全身指壓 60 分', source: 'self', status: 'handled' }
+      ],
+      locks: [{ date: days[1].date, time: '17:30' }], restDates: [days[2].date],
+      slotTimes: ['10:00', '11:30', '13:00', '14:30', '16:00', '17:30', '19:00', '20:30'], items: items };
+    if (path === '/api/booking/teacher/add') return { ok: true, id: 'bk-mock2', conflicts: [], warning: null };
+    if (path === '/api/booking/teacher/lock') return { ok: true, date: body.date, time: body.time, locked: !!body.locked };
+    if (path === '/api/booking/teacher/handle') return { ok: true, id: body.id, status: 'handled', unhandledCount: 1 };
+    if (path === '/api/booking/teacher/cancel') return { ok: true, id: body.id, status: 'cancelled', unhandledCount: 1 };
+    return { ok: true };
+  }
+
+  function api(path, body) {
+    body = body || {}; if (code) body.code = body.code || code;
+    var tk = accessToken(); if (tk) body.accessToken = tk;
+    try { var st = localStorage.getItem('d1-sync-token'); if (st) body.syncToken = st; } catch (e) {}
+    if (tg) body.tgInitData = tg.initData;
+    if (MOCK) return Promise.resolve(mockApi(path, body));
+    return fetch(API + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+      .then(function (r) { return r.json().catch(function () { return { ok: false, error: 'bad_json' }; }); })
+      .then(function (j) { if (!j || j.ok === false) throw new Error((j && (j.message || j.error)) || 'api_error'); return j; });
+  }
+  function apiGet(path) {
+    if (MOCK) return Promise.resolve(mockApi(path, {}));
+    return fetch(API + path).then(function (r) { return r.json().catch(function () { return { ok: false, error: 'bad_json' }; }); })
+      .then(function (j) { if (!j || j.ok === false) throw new Error((j && (j.message || j.error)) || 'api_error'); return j; });
+  }
+  var WD = ['週日', '週一', '週二', '週三', '週四', '週五', '週六'];
+  function wdLabel(d, i) {
+    var w = typeof d.weekday === 'number' ? WD[d.weekday] : (d.weekday || '');
+    return w + (i === 0 ? '・今天' : '');
+  }
+  function fmtDate(iso) { var p = String(iso || '').split('-'); return p.length === 3 ? Number(p[1]) + '/' + Number(p[2]) : iso; }
+  function minutesOf(item) { var m = String(item || '').match(/(\d+)\s*分/); return m ? Number(m[1]) : 60; }
+  function toMin(t) { var p = String(t || '').split(':'); return Number(p[0]) * 60 + Number(p[1] || 0); }
+
+  /* ══ 客人頁 ══ */
+  function guestPage() {
+    var sel = { date: '', time: '', item: '' }, data = null;
+    apiGet('/api/booking/guest?code=' + encodeURIComponent(code) + '&days=14').then(function (j) {
+      data = j;
+      var first = (j.days || []).filter(function (d) { return !d.rest; })[0];
+      sel.date = first ? first.date : '';
+      sel.item = (j.items && j.items[1] && j.items[1].name) || (j.items && j.items[0] && j.items[0].name) || '';
+      render();
+    }).catch(function (e) {
+      app.innerHTML = '<div class="card"><h1>預約 ' + esc(code) + ' 號老師</h1><div class="sub">' + esc(e && e.message || '目前連不上預約系統，請稍後再試') + '，或直接與老師聯繫。</div></div>';
+    });
+    function day() { return (data.days || []).filter(function (d) { return d.date === sel.date; })[0] || {}; }
+    function render() {
+      var t = data.teacher || {}, st = data.status || {};
+      app.innerHTML =
+        '<div class="card"><h1>預約 ' + esc(t.code || code) + ' 號老師</h1><div class="sub">雲心閣・' + esc(t.store || '') + '</div>' +
+        '<div class="status' + (st.busy ? '' : ' idle') + '"><div class="dot"></div><b>' + (st.busy ? '做事中' : '沒做事') + '</b><span>' +
+        (st.busy ? '自 ' + esc(st.sinceText || '') + ' 開始服務中' : '目前未在服務中，仍可送出預約') + '</span></div></div>' +
+        '<div class="card"><label>選擇日期</label><div class="dates">' +
+        (data.days || []).map(function (d, i) {
+          return '<button type="button" class="date' + (d.rest ? ' off' : '') + (d.date === sel.date ? ' on' : '') + '" data-date="' + esc(d.date) + '"' + (d.rest ? ' disabled' : '') + '><b>' + esc(fmtDate(d.date)) + '</b>' + esc(wdLabel(d, i)) + (d.rest ? '<small>排休</small>' : '') + '</button>';
+        }).join('') + '</div></div>' +
+        '<div class="card"><label>選擇時間</label><div class="times">' +
+        (day().slots || []).map(function (s) {
+          return '<button type="button" class="t' + (!s.available ? ' off' : '') + (s.time === sel.time ? ' on' : '') + '" data-time="' + esc(s.time) + '"' + (!s.available ? ' disabled' : '') + '>' + esc(s.time) + '</button>';
+        }).join('') + '</div><div class="sub" style="margin-top:8px">灰色時段已預約或鎖定，無法選擇</div></div>' +
+        '<div class="card"><label>服務項目</label><div class="items">' +
+        (data.items || []).map(function (it) {
+          return '<button type="button" class="it' + (it.name === sel.item ? ' on' : '') + '" data-item="' + esc(it.name) + '">' + esc(it.name) + '</button>';
+        }).join('') + '</div></div>' +
+        '<div class="card"><label>您的稱呼與電話</label><div class="row">' +
+        '<input id="gName" placeholder="稱呼（如 王小姐）" autocomplete="name">' +
+        '<input id="gPhone" placeholder="電話" inputmode="tel" autocomplete="tel"></div></div>' +
+        '<button class="btn" id="gSubmit">送出預約</button>' +
+        '<div class="note">送出後老師會與您確認，不代表已訂位成功</div><div class="err" id="gErr"></div>';
+      app.querySelectorAll('[data-date]').forEach(function (b) { b.addEventListener('click', function () { sel.date = b.dataset.date; sel.time = ''; render(); }); });
+      app.querySelectorAll('[data-time]').forEach(function (b) { b.addEventListener('click', function () { sel.time = b.dataset.time; render(); }); });
+      app.querySelectorAll('[data-item]').forEach(function (b) { b.addEventListener('click', function () { sel.item = b.dataset.item; render(); }); });
+      document.getElementById('gSubmit').addEventListener('click', submit);
+    }
+    function submit() {
+      var name = document.getElementById('gName').value.trim();
+      var phone = document.getElementById('gPhone').value.trim();
+      var err = document.getElementById('gErr');
+      if (!sel.date || !sel.time) { err.textContent = '請先選擇日期與時間'; return; }
+      if (!name || !phone) { err.textContent = '請填寫稱呼與電話，老師確認時會聯繫您'; return; }
+      var btn = document.getElementById('gSubmit'); btn.disabled = true; btn.textContent = '送出中…';
+      api('/api/booking/guest/submit', { date: sel.date, time: sel.time, item: sel.item, name: name, phone: phone }).then(function () {
+        app.innerHTML = '<div class="success"><div class="big">✅</div><h1>預約已送出</h1>' +
+          '<div class="sub" style="font-size:15px;margin-top:10px">' + esc(fmtDate(sel.date)) + ' ' + esc(sel.time) + '・' + esc(sel.item) + '<br>' +
+          '送出後老師會與您確認，不代表已訂位成功<br>請留意老師的聯繫，謝謝您</div></div>';
+      }).catch(function (e) { btn.disabled = false; btn.textContent = '送出預約'; err.textContent = '送出失敗：' + (e && e.message || '請檢查網路後再試'); });
+    }
+  }
+
+  /* ══ 老師頁（含 TG Mini App）══ */
+  function teacherPage() {
+    var data = null, lockDate = '', showAdd = false;
+    function tpToday() {
+      try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Taipei' }).format(new Date()); }
+      catch (e) { var d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+    }
+    function addDays(iso, n) { var d = new Date(Date.parse(iso + 'T00:00:00Z') + n * 86400000); return d.toISOString().slice(0, 10); }
+    function buildDays(j, from) {
+      var rest = {}; (j.restDates || []).forEach(function (d) { rest[d] = true; });
+      var locks = {}; (j.locks || []).forEach(function (l) { locks[l.date + ' ' + l.time] = true; });
+      var out = [];
+      for (var i = 0; i < 14; i++) {
+        var date = addDays(from, i);
+        out.push({ date: date, weekday: new Date(date + 'T00:00:00Z').getUTCDay(), rest: !!rest[date],
+          slots: (j.slotTimes || []).map(function (time) {
+            var booked = (j.bookings || []).some(function (b) {
+              return b.date === date && toMin(time) < toMin(b.time) + (b.durationMin || minutesOf(b.item)) && toMin(b.time) < toMin(time) + 90;
+            });
+            return { time: time, locked: !!locks[date + ' ' + time], booked: booked };
+          }) });
+      }
+      return out;
+    }
+    function load() {
+      var from = tpToday();
+      api('/api/booking/teacher/list', { from: from, to: addDays(from, 13) }).then(function (j) {
+        data = j; data.days = buildDays(j, from);
+        if (j.code) code = String(j.code);
+        if (!lockDate || !data.days.some(function (d) { return d.date === lockDate; })) {
+          var f = data.days.filter(function (d) { return !d.rest; })[1] || data.days[0];
+          lockDate = f ? f.date : '';
+        }
+        render();
+      }).catch(function (e) {
+        app.innerHTML = '<div class="card"><h1>老點預約</h1><div class="sub">' + esc(e && e.message || '目前連不上預約系統，請稍後再試') +
+          (tg ? '。若尚未綁定 TG，請先到預約設定頁完成綁定。' : '。請確認已登入 LINE 或從老師頁開啟。') + '</div></div>';
+      });
+    }
+    function conflicts() {
+      var out = [];
+      var bs = (data.bookings || []).slice().sort(function (a, b) { return (a.date + a.time) < (b.date + b.time) ? -1 : 1; });
+      for (var i = 0; i < bs.length; i++) for (var k = i + 1; k < bs.length; k++) {
+        if (bs[i].date !== bs[k].date) continue;
+        var endI = toMin(bs[i].time) + (bs[i].durationMin || minutesOf(bs[i].item));
+        if (toMin(bs[k].time) <= endI) out.push('⚠ ' + fmtDate(bs[i].date) + ' ' + bs[i].time + ' ' + bs[i].item + ' 與 ' + bs[k].time + ' 預約接近，請確認是否撞期');
+      }
+      return out;
+    }
+    function render() {
+      var t = { code: data.code, store: data.store }, st = data.status || {}, pending = Number(data.unhandledCount) || 0;
+      var day = (data.days || []).filter(function (d) { return d.date === lockDate; })[0] || {};
+      app.innerHTML =
+        (tg ? '<div class="tgbar"><span>✕ 關閉</span><b>雲心閣預約頁</b><span>⋯</span></div>' : '') +
+        '<div class="card"><h1>' + esc(t.code || code) + ' 老師的預約</h1><div class="sub">' + esc(t.store || '') + '</div>' +
+        '<div class="toggle"><button type="button" id="tBusy" class="' + (st.busy ? 'on' : '') + '">● 做事中' + (st.busy && st.sinceText ? ' ' + esc(st.sinceText) + ' 起' : '') + '</button>' +
+        '<button type="button" id="tIdle" class="' + (!st.busy ? 'on idle' : '') + '">沒做事</button></div>' +
+        '<div class="note">客人端同步顯示你的狀態</div></div>' +
+        '<div class="sec"><b>近期預約</b>' + (pending ? '<span class="badge">未處理 ' + pending + '</span>' : '') + '</div>' +
+        ((data.bookings || []).length ? data.bookings.map(function (b) {
+          var pend = b.status === 'pending';
+          return '<div class="bk"><div class="tm">' + esc(b.time) + '<small>' + esc(fmtDate(b.date)) + '</small></div>' +
+            '<div class="who">' + esc(b.name) + (b.phone ? '・' + esc(b.phone) : '') + '<small>' + esc(b.item) + (pend ? '・待你確認後通知客人' : '') + '</small></div>' +
+            '<span class="tag ' + (b.source === 'guest' ? 'guest' : 'self') + '">' + (b.source === 'guest' ? '客人送出' : '自己輸入') + '</span>' +
+            (pend ? '<button type="button" class="tag" data-handle="' + esc(b.id) + '" style="border:0;background:#06c755;color:#fff;cursor:pointer">已確認</button>' : '') +
+            '<button type="button" class="tag" data-cancel="' + esc(b.id) + '" style="border:0;background:#e3e8ec;color:#7d8b96;cursor:pointer">取消</button></div>';
+        }).join('') : '<div class="card"><div class="sub">目前沒有預約</div></div>') +
+        conflicts().map(function (c) { return '<div class="warn">' + esc(c) + '</div>'; }).join('') +
+        '<div class="card" style="margin-top:12px"><label>' + esc(fmtDate(lockDate)) + ' 時段鎖定（點一下切換鎖定）</label>' +
+        '<div class="dates" style="margin-bottom:10px">' + (data.days || []).map(function (d, i) {
+          return '<button type="button" class="date' + (d.rest ? ' off' : '') + (d.date === lockDate ? ' on' : '') + '" data-lockdate="' + esc(d.date) + '"><b>' + esc(fmtDate(d.date)) + '</b>' + esc(wdLabel(d, i)) + (d.rest ? '<small>排休</small>' : '') + '</button>';
+        }).join('') + '</div><div class="times">' +
+        (day.slots || []).map(function (s) {
+          var cls = s.locked ? ' lock' : (s.booked ? ' off' : '');
+          var cap = s.locked ? '<small>已鎖定</small>' : (s.booked ? '<small>已預約</small>' : '');
+          return '<button type="button" class="t' + cls + '" data-lock="' + esc(s.time) + '">' + esc(s.time) + cap + '</button>';
+        }).join('') + '</div><div class="sub" style="margin-top:8px">鎖定後客人端該時段變灰不可點；排休日自動全灰；已預約時段取消預約後才釋放</div></div>' +
+        (showAdd
+          ? '<div class="card"><label>輸入櫃台拿到的預約</label>' +
+            '<div class="row" style="margin-bottom:8px"><input id="aName" placeholder="客人稱呼"><input id="aPhone" placeholder="電話（可空）" inputmode="tel"></div>' +
+            '<div class="row" style="margin-bottom:8px"><input id="aDate" type="date" value="' + esc(lockDate) + '"><input id="aTime" type="time" value="13:00"></div>' +
+            '<div class="row"><select id="aItem">' + (data.items || []).map(function (it, i) { return '<option' + (i === 1 ? ' selected' : '') + '>' + esc(it.name) + '</option>'; }).join('') + '</select></div>' +
+            '<button class="btn" id="aSubmit" style="margin-top:12px">新增預約</button><div class="err" id="aErr"></div></div>'
+          : '<button class="btn ghost" id="aOpen">＋ 輸入櫃台拿到的預約</button>');
+      document.getElementById('tBusy').addEventListener('click', function () { setBusy(true); });
+      document.getElementById('tIdle').addEventListener('click', function () { setBusy(false); });
+      app.querySelectorAll('[data-lockdate]').forEach(function (b) { b.addEventListener('click', function () { lockDate = b.dataset.lockdate; render(); }); });
+      app.querySelectorAll('[data-lock]').forEach(function (b) { b.addEventListener('click', function () { toggleLock(b.dataset.lock); }); });
+      app.querySelectorAll('[data-handle]').forEach(function (b) { b.addEventListener('click', function () { actBooking('/api/booking/teacher/handle', b.dataset.handle); }); });
+      app.querySelectorAll('[data-cancel]').forEach(function (b) { b.addEventListener('click', function () { if (confirm('確定取消這筆預約？')) actBooking('/api/booking/teacher/cancel', b.dataset.cancel); }); });
+      var open = document.getElementById('aOpen');
+      if (open) open.addEventListener('click', function () { showAdd = true; render(); });
+      var sub = document.getElementById('aSubmit');
+      if (sub) sub.addEventListener('click', addBooking);
+    }
+    function actBooking(path, id) {
+      api(path, { id: id }).then(function () { load(); })
+        .catch(function (e) { alert('操作失敗：' + (e && e.message || '請檢查網路後再試')); });
+    }
+    function setBusy(busy) {
+      api('/api/booking/teacher/status/set', { busy: busy }).then(function (j) {
+        data.status = j.status || { busy: busy, sinceText: null }; render();
+      }).catch(function (e) { alert('狀態切換失敗：' + (e && e.message || '請檢查網路後再試')); });
+    }
+    function toggleLock(time) {
+      var day = (data.days || []).filter(function (d) { return d.date === lockDate; })[0];
+      var slot = day && day.slots.filter(function (s) { return s.time === time; })[0];
+      if (!slot) return;
+      var next = !slot.locked; slot.locked = next; render();
+      api('/api/booking/teacher/lock', { date: lockDate, time: time, locked: next })
+        .catch(function (e) { slot.locked = !next; render(); alert('鎖定失敗：' + (e && e.message || '請檢查網路後再試')); });
+    }
+    function addBooking() {
+      var name = document.getElementById('aName').value.trim();
+      var err = document.getElementById('aErr');
+      if (!name) { err.textContent = '請填客人稱呼'; return; }
+      var body = { date: document.getElementById('aDate').value, time: document.getElementById('aTime').value,
+        item: document.getElementById('aItem').value, name: name, phone: document.getElementById('aPhone').value.trim() };
+      api('/api/booking/teacher/add', body).then(function (j) {
+        showAdd = false;
+        if (j.warning || (j.conflicts && j.conflicts.length)) alert('已新增，但' + (j.warning || '與既有預約接近，請確認是否撞期'));
+        load();
+      }).catch(function (e) { err.textContent = '新增失敗：' + (e && e.message || '請檢查網路後再試'); });
+    }
+    load();
+  }
+
+  function start() {
+    if (tg) { try { tg.ready(); tg.expand(); } catch (e) {} teacherPage(); }
+    else if (!code && !isTeacher) {
+      app.innerHTML = '<div class="card"><h1>老點預約</h1><div class="sub">連結缺少老師編號，請向老師索取專屬預約連結。</div></div>';
+    } else if (isTeacher) teacherPage(); else guestPage();
+  }
+  /* LIFF 開啟（?bk= 預約鈕）時先 init 取得 accessToken，客人送出可綁 LINE；
+     一般瀏覽器開 ?code= 連結 init 失敗/未登入都不擋客人頁。 */
+  if (!tg && !MOCK && window.liff && liff.init) {
+    var started = false;
+    var go = function () { if (!started) { started = true; start(); } };
+    setTimeout(go, 2500);
+    try { liff.init({ liffId: '2010673151-kemVP4Pi' }).then(go).catch(go); } catch (e) { go(); }
+  } else start();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,692 @@
+// 老點預約後端（booking）：老師做事中狀態、客人預約、時段鎖定、LINE 綁定碼、
+// TG 綁定/通知/Mini App、客人配對碼、客人查詢。只做後端，前端另接。
+// D1 表：teacher_status / bookings / slot_locks / bind_codes / guest_pairs /
+//        teacher_tg / pair_codes / teacher_line（schema 見 d1-schema-booking-v1.md）
+// 既有表唯讀引用：s2_users（身分/店別）、staff_codes（編號存在）、
+//        lv2_leaves / lv2_long（排休灰日期）、sync_tokens（編號+syncToken 驗證）
+// Secrets：TG_BOT_TOKEN（既有）、LINE_CHANNEL_ACCESS_TOKEN（既有）、
+//   TG_BOT_USERNAME（新，組 t.me 邀請連結）、TG_WEBHOOK_SECRET（新，選填，
+//   setWebhook 時的 secret_token）、TG_MINIAPP_URL（新，選填，TG 按鈕開的預約頁）、
+//   RM_GUEST（新，選填，客人配對後切換的 Rich Menu id，未填略過）、
+//   LIFF_ID（既有選填，LINE 回覆預約按鈕用 ?bk=<編號>）
+import { S, tpStr, who } from './gb2n2.js';
+
+const BUSY_TIMEOUT_MS = 3 * 3600_000;      // 做事中 3 小時自動逾時回灰
+const BIND_TTL_MS = 10 * 60_000;           // 綁定碼/邀請參數一次性 10 分鐘
+const SLOT_TIMES = ['10:00', '11:30', '13:00', '14:30', '16:00', '17:30', '19:00', '20:30'];
+const SLOT_MIN = 90;                        // 時段格長度（鎖定以此計）
+const ITEMS = [
+  { name: '全身指壓 60 分', durationMin: 60 },
+  { name: '全身指壓 90 分', durationMin: 90 },
+  { name: '腳底按摩', durationMin: 60 },
+  { name: '油壓', durationMin: 60 },
+];
+const GUEST_IP_LIMIT_HOUR = 10;             // 客人送預約限流：同 IP 每小時
+const GUEST_PHONE_LIMIT_DAY = 5;            // 同電話每 24 小時
+const QUERY_CMDS = ['預約', '我的預約', '查詢預約', '查看老師狀態', '老師狀態', '查預約'];
+const LIFF_DEFAULT = '2010673151-kemVP4Pi';
+
+// ---------- 小工具 ----------
+const now = () => Date.now();
+const todayTp = () => tpStr().slice(0, 10);
+export const normCode = v => { const d = S(v).replace(/\D/g, '').replace(/^0+(?=\d)/, ''); return d; };
+const codeVariants = v => [...new Set([normCode(v), S(v).trim(), normCode(v).padStart(4, '0')].filter(Boolean))];
+export const normPairCode = v => S(v)
+  .replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0))
+  .replace(/[\s\-－—]/g, '');
+const pad4 = code => normCode(code).padStart(4, '0');
+function randDigits(n) {
+  const a = crypto.getRandomValues(new Uint8Array(n));
+  return [...a].map(x => String(x % 10)).join('');
+}
+function randAlnum(n) {
+  const c = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789abcdefghjkmnpqrstuvwxyz';
+  const a = crypto.getRandomValues(new Uint8Array(n));
+  return [...a].map(x => c[x % c.length]).join('');
+}
+async function sha256Hex(s) {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(s)));
+  return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+async function hmacHex(keyBytes, msg) {
+  const key = await crypto.subtle.importKey('raw', keyBytes, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const mac = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(msg));
+  return [...new Uint8Array(mac)].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+const addDays = (date, n) => new Date(Date.parse(date + 'T00:00:00Z') + n * 86400_000).toISOString().slice(0, 10);
+const weekday = date => new Date(date + 'T00:00:00Z').getUTCDay();
+const isDate = v => /^\d{4}-\d{2}-\d{2}$/.test(S(v)) && !isNaN(Date.parse(S(v) + 'T00:00:00Z'));
+const isTime = v => /^([01]\d|2[0-3]):[0-5]\d$/.test(S(v));
+const toMin = t => { const [h, m] = S(t).split(':').map(Number); return h * 60 + m; };
+export const overlaps = (t1, d1, t2, d2) => toMin(t1) < toMin(t2) + d2 && toMin(t2) < toMin(t1) + d1;
+const durationOf = item => {
+  const hit = ITEMS.find(i => i.name === S(item).trim());
+  if (hit) return hit.durationMin;
+  const m = S(item).match(/(\d+)\s*分/);
+  return m ? Math.min(240, Math.max(15, parseInt(m[1], 10))) : 60;
+};
+const newId = () => 'bk' + now().toString(36) + randAlnum(8).toLowerCase();
+
+const ALLOWED_ORIGINS = ['https://john7t.github.io', 'https://app.massage122-tw.workers.dev', 'https://web.telegram.org'];
+function corsHeaders(req) {
+  const origin = req.headers.get('Origin') || '';
+  let host = ''; try { host = new URL(origin).hostname; } catch (_e) {}
+  const allow = ALLOWED_ORIGINS.includes(origin) || /\.workers\.dev$/.test(host) ? origin : ALLOWED_ORIGINS[1];
+  return { 'Access-Control-Allow-Origin': allow, 'Access-Control-Allow-Methods': 'GET,POST,OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type,Authorization', 'Vary': 'Origin' };
+}
+function json(req, data, status = 200) {
+  return new Response(JSON.stringify(data), { status,
+    headers: { 'Content-Type': 'application/json; charset=utf-8', ...corsHeaders(req) } });
+}
+const err = (req, code, message, status = 400, extra = {}) =>
+  json(req, { ok: false, error: code, message, ...extra }, status);
+
+// ---------- D1 存取（表未建時讀取類回空，不擋頁面） ----------
+async function q1(env, sql, ...bind) {
+  try { return await env.DB.prepare(sql).bind(...bind).first(); } catch (_e) { return null; }
+}
+async function qAll(env, sql, ...bind) {
+  try { return (await env.DB.prepare(sql).bind(...bind).all()).results || []; } catch (_e) { return []; }
+}
+const inPh = arr => arr.map(() => '?').join(',');
+
+// ---------- 老師存在/店別（s2_users 優先，staff_codes 次之） ----------
+async function teacherInfo(env, codeRaw) {
+  const code = normCode(codeRaw);
+  if (!code) return null;
+  const vs = codeVariants(codeRaw);
+  const u = await q1(env,
+    `SELECT code, store, lineUserId FROM s2_users WHERE code IN (${inPh(vs)}) AND role='teacher' AND COALESCE(left,'')<>'1' LIMIT 1`, ...vs);
+  if (u) return { code, store: S(u.store), lineUid: S(u.lineUserId) };
+  const s = await q1(env,
+    `SELECT code, store FROM staff_codes WHERE code IN (${inPh(vs)}) AND active=1 LIMIT 1`, ...vs);
+  if (s) return { code, store: S(s.store), lineUid: '' };
+  return null;
+}
+
+// ---------- 狀態（3 小時逾時，讀取時判斷並懶更新回灰） ----------
+export function effectiveStatus(row, atMs = now()) {
+  if (!row || !row.busy) return { busy: false, since: null, expiresAt: null };
+  const started = Number(row.started_at) || 0;
+  if (!started || atMs - started >= BUSY_TIMEOUT_MS) return { busy: false, since: null, expiresAt: null, expired: true };
+  return { busy: true, since: started, expiresAt: started + BUSY_TIMEOUT_MS };
+}
+async function readStatus(env, code) {
+  const row = await q1(env, 'SELECT * FROM teacher_status WHERE code=?', code);
+  const st = effectiveStatus(row);
+  if (st.expired) {
+    try { await env.DB.prepare('UPDATE teacher_status SET busy=0, started_at=NULL, updated_at=? WHERE code=?')
+      .bind(now(), code).run(); } catch (_e) {}
+  }
+  return { busy: st.busy, since: st.since,
+    sinceText: st.since ? tpStr(new Date(st.since)).slice(11, 16) : null, expiresAt: st.expiresAt };
+}
+
+// ---------- 排休灰日期（lv2_leaves 已核准 + lv2_long 長假/固定休/隔日休已核准） ----------
+async function restDates(env, code, from, to) {
+  const vs = codeVariants(code);
+  const out = new Set();
+  const leaves = await qAll(env,
+    `SELECT date FROM lv2_leaves WHERE code IN (${inPh(vs)}) AND status='approved' AND date>=? AND date<=?`,
+    ...vs, from, to);
+  leaves.forEach(r => { if (isDate(r.date)) out.add(S(r.date)); });
+  const longs = await qAll(env,
+    `SELECT kind, start, end, days FROM lv2_long WHERE code IN (${inPh(vs)}) AND status='approved'
+       AND kind IN ('leave','rest','fixed','alt') AND start<=? AND (COALESCE(end,'')='' OR end>=?)`,
+    ...vs, to, from);
+  for (let d = from; d <= to; d = addDays(d, 1)) {
+    for (const q of longs) {
+      if (S(q.start) > d || (S(q.end) && S(q.end) < d)) continue;
+      const hit = (q.kind === 'leave' || q.kind === 'rest') ? true
+        : q.kind === 'fixed' ? S(q.days).split(',').includes(String(weekday(d)))
+        : ((parseInt(d.slice(8), 10) % 2 === 1) === (S(q.days) === 'odd'));
+      if (hit) { out.add(d); break; }
+    }
+  }
+  return out;
+}
+
+// ---------- 撞期檢查（既有預約 + 鎖定時段；不回個資） ----------
+async function findConflicts(env, code, date, time, durationMin) {
+  const out = [];
+  const bks = await qAll(env,
+    `SELECT time, duration_min FROM bookings WHERE teacher_code=? AND date=? AND status<>'cancelled'`, code, date);
+  bks.forEach(b => { if (overlaps(time, durationMin, b.time, Number(b.duration_min) || 60))
+    out.push({ type: 'booking', time: S(b.time), durationMin: Number(b.duration_min) || 60 }); });
+  const locks = await qAll(env, 'SELECT time FROM slot_locks WHERE teacher_code=? AND date=?', code, date);
+  locks.forEach(l => { if (overlaps(time, durationMin, l.time, SLOT_MIN))
+    out.push({ type: 'lock', time: S(l.time), durationMin: SLOT_MIN }); });
+  return out;
+}
+
+// ---------- 身分 ----------
+// 老師：LINE accessToken→s2_users/teacher_line（沿用 who() 方式）、
+//       編號+syncToken（index 綁定後發的）、TG Mini App initData→teacher_tg。
+async function teacherAuth(env, body) {
+  let code = '', uid = '', via = '';
+  if (body && body.tgInitData) {
+    const v = await verifyTgInitData(env, S(body.tgInitData));
+    if (v.ok && v.user && v.user.id != null) {
+      const row = await q1(env, 'SELECT teacher_code FROM teacher_tg WHERE tg_user_id=? OR tg_chat_id=?',
+        String(v.user.id), String(v.user.id));
+      if (row) { code = normCode(row.teacher_code); via = 'tg'; }
+    }
+  }
+  if (!code && body && body.accessToken) {
+    uid = await who(env, body);
+    if (uid) {
+      const u = await q1(env,
+        `SELECT code FROM s2_users WHERE lineUserId=? AND COALESCE(code,'')<>'' AND COALESCE(left,'')<>'1' LIMIT 1`, uid);
+      if (u) { code = normCode(u.code); via = 'line-s2'; }
+      else {
+        const t = await q1(env, 'SELECT teacher_code FROM teacher_line WHERE line_uid=?', uid);
+        if (t) { code = normCode(t.teacher_code); via = 'line-bind'; }
+      }
+    }
+  }
+  if (!code && body && body.code && body.syncToken) {
+    const row = await q1(env, 'SELECT code FROM sync_tokens WHERE token_hash=?', await sha256Hex(S(body.syncToken)));
+    if (row && normCode(row.code) === normCode(body.code)) { code = normCode(row.code); via = 'sync-token'; }
+  }
+  if (!code) return null;
+  if (body && body.code && normCode(body.code) !== code) return null; // 身分與指定編號不符
+  const info = await teacherInfo(env, code);
+  return { code, store: info ? info.store : '', uid, via };
+}
+const guestUid = async (env, body) => (body && body.accessToken) ? await who(env, body) : '';
+
+// ---------- TG Mini App initData 驗證（HMAC，secret=HMAC("WebAppData", botToken)） ----------
+export async function verifyTgInitData(env, initData, atMs = now()) {
+  if (!env.TG_BOT_TOKEN || !initData) return { ok: false, error: 'no_token_or_data' };
+  const params = new URLSearchParams(initData);
+  const hash = params.get('hash') || '';
+  if (!hash) return { ok: false, error: 'no_hash' };
+  const pairs = [];
+  for (const [k, v] of params.entries()) if (k !== 'hash') pairs.push(k + '=' + v);
+  pairs.sort();
+  const secretHex = await hmacHex(new TextEncoder().encode('WebAppData'), env.TG_BOT_TOKEN);
+  const secretBytes = new Uint8Array(secretHex.match(/../g).map(h => parseInt(h, 16)));
+  const expected = await hmacHex(secretBytes, pairs.join('\n'));
+  if (expected.length !== hash.length) return { ok: false, error: 'bad_hash' };
+  let diff = 0;
+  for (let i = 0; i < expected.length; i++) diff |= expected.charCodeAt(i) ^ hash.charCodeAt(i);
+  if (diff !== 0) return { ok: false, error: 'bad_hash' };
+  const authDate = parseInt(params.get('auth_date') || '0', 10);
+  if (!authDate || atMs / 1000 - authDate > 86400 || authDate - atMs / 1000 > 300)
+    return { ok: false, error: 'stale' };
+  let user = null;
+  try { user = JSON.parse(params.get('user') || 'null'); } catch (_e) {}
+  return { ok: true, user, authDate };
+}
+
+// ---------- LINE / TG 發送 ----------
+async function lineReply(env, replyToken, messages) {
+  if (!env.LINE_CHANNEL_ACCESS_TOKEN || !replyToken) return false;
+  try {
+    const r = await fetch('https://api.line.me/v2/bot/message/reply', {
+      method: 'POST', headers: { 'Content-Type': 'application/json',
+        Authorization: 'Bearer ' + env.LINE_CHANNEL_ACCESS_TOKEN },
+      body: JSON.stringify({ replyToken, messages }) });
+    return r.ok;
+  } catch (_e) { return false; }
+}
+const replyText = (env, tok, text) => lineReply(env, tok, [{ type: 'text', text }]);
+async function tgSend(env, chatId, text, buttons) {
+  if (!env.TG_BOT_TOKEN || !chatId) return false;
+  const body = { chat_id: chatId, text };
+  if (buttons && buttons.length) body.reply_markup = { inline_keyboard: [buttons] };
+  try {
+    const r = await fetch(`https://api.telegram.org/bot${env.TG_BOT_TOKEN}/sendMessage`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    return r.ok;
+  } catch (_e) { return false; }
+}
+const miniAppBtn = env => env.TG_MINIAPP_URL
+  ? [{ text: '📅 開啟預約頁', web_app: { url: S(env.TG_MINIAPP_URL) } }] : null;
+async function notifyTeacherTg(env, code, text) {
+  const row = await q1(env, 'SELECT tg_chat_id FROM teacher_tg WHERE teacher_code=?', code);
+  if (!row) return false;
+  return tgSend(env, row.tg_chat_id, text, miniAppBtn(env));
+}
+const bookingLiffUrl = (env, code) =>
+  'https://liff.line.me/' + (S(env.LIFF_ID) || LIFF_DEFAULT) + '?bk=' + encodeURIComponent(code);
+function teacherFlex(env, info, st) {
+  return { type: 'flex', altText: `${info.code} 號老師${st.busy ? '做事中' : ''}`,
+    contents: { type: 'bubble', body: { type: 'box', layout: 'vertical', spacing: 'sm', paddingAll: 'lg', contents: [
+      { type: 'text', text: `✅ ${info.code} 號老師`, weight: 'bold', size: 'lg', wrap: true },
+      { type: 'text', text: [info.store, '雲心閣養生會館'].filter(Boolean).join('・'), size: 'sm', color: '#888888', wrap: true },
+      { type: 'text', text: st.busy ? `🔴 做事中，自 ${st.sinceText} 開始` : '⚪ 目前沒做事', size: 'md', wrap: true },
+      { type: 'text', text: '點下面預約，選日期、時間和項目送出，老師會與您確認。', size: 'sm', color: '#555555', wrap: true },
+    ] }, footer: { type: 'box', layout: 'vertical', paddingAll: 'lg', contents: [
+      { type: 'button', style: 'primary', color: '#6d4aa8', height: 'sm',
+        action: { type: 'uri', label: `📅 預約 ${info.code} 老師`, uri: bookingLiffUrl(env, info.code) } },
+    ] } } };
+}
+// 配對後切客人 Rich Menu（RM_GUEST 未填略過；已是員工帳號不切，避免蓋掉老師選單）
+async function applyGuestMenu(env, uid) {
+  if (!env.RM_GUEST || !env.LINE_CHANNEL_ACCESS_TOKEN || !uid) return false;
+  const staff = await q1(env, 'SELECT code FROM s2_users WHERE lineUserId=? LIMIT 1', uid);
+  if (staff) return false;
+  try {
+    const r = await fetch(`https://api.line.me/v2/bot/user/${uid}/richmenu/${env.RM_GUEST}`,
+      { method: 'POST', headers: { Authorization: 'Bearer ' + env.LINE_CHANNEL_ACCESS_TOKEN } });
+    return r.ok;
+  } catch (_e) { return false; }
+}
+
+// ---------- 綁定碼 / 配對碼 ----------
+async function createBindCode(env, code, purpose) {
+  await env.DB.prepare('DELETE FROM bind_codes WHERE teacher_code=? AND purpose=? AND used_at IS NULL')
+    .bind(code, purpose).run();
+  const expiresAt = now() + BIND_TTL_MS;
+  if (purpose === 'line') {
+    for (let i = 0; i < 10; i++) {
+      const value = randDigits(6);
+      try {
+        await env.DB.prepare('INSERT INTO bind_codes (value,alt_value,teacher_code,purpose,expires_at,used_at,created_at) VALUES (?,?,?,?,?,NULL,?)')
+          .bind(value, null, code, purpose, expiresAt, now()).run();
+        return { value, expiresAt };
+      } catch (_e) { /* 撞碼重試 */ }
+    }
+    throw new Error('bind_code_collision');
+  }
+  const value = `bind_${code}_${randAlnum(10)}`;
+  const alt = 'TG-' + randAlnum(6).toUpperCase();
+  await env.DB.prepare('INSERT INTO bind_codes (value,alt_value,teacher_code,purpose,expires_at,used_at,created_at) VALUES (?,?,?,?,?,NULL,?)')
+    .bind(value, alt, code, purpose, expiresAt, now()).run();
+  return { value, alt, expiresAt,
+    url: env.TG_BOT_USERNAME ? `https://t.me/${S(env.TG_BOT_USERNAME).replace(/^@/, '')}?start=${value}` : null };
+}
+// 回 {state:'ok'|'expired'|'used'|'not_found', row}
+async function consumeBindCode(env, value, purpose) {
+  const row = await q1(env, 'SELECT * FROM bind_codes WHERE (value=? OR alt_value=?) AND purpose=?', value, value, purpose);
+  if (!row) return { state: 'not_found' };
+  if (row.used_at) return { state: 'used', row };
+  if (now() > Number(row.expires_at)) return { state: 'expired', row };
+  const r = await env.DB.prepare('UPDATE bind_codes SET used_at=? WHERE value=? AND used_at IS NULL')
+    .bind(now(), row.value).run();
+  if (!r.meta || r.meta.changes !== 1) return { state: 'used', row };
+  return { state: 'ok', row };
+}
+async function pairCodeOf(env, code, regenerate) {
+  const ex = await q1(env, 'SELECT pair_code FROM pair_codes WHERE teacher_code=?', code);
+  if (ex && !regenerate) return S(ex.pair_code);
+  for (let i = 0; i < 20; i++) {
+    const pc = pad4(code) + randDigits(4);
+    try {
+      await env.DB.prepare(`INSERT INTO pair_codes (teacher_code,pair_code,created_at,updated_at) VALUES (?,?,?,?)
+        ON CONFLICT(teacher_code) DO UPDATE SET pair_code=excluded.pair_code, updated_at=excluded.updated_at`)
+        .bind(code, pc, now(), now()).run();
+      return pc;
+    } catch (_e) { /* 與他人撞碼重試 */ }
+  }
+  throw new Error('pair_code_collision');
+}
+async function doPair(env, uid, pairCodeRaw) {
+  const pc = normPairCode(pairCodeRaw);
+  if (!/^\d{8}$/.test(pc)) return { ok: false, error: 'bad_pair_code', message: '配對碼是 8 位數字' };
+  const row = await q1(env, 'SELECT teacher_code FROM pair_codes WHERE pair_code=?', pc);
+  if (!row) return { ok: false, error: 'pair_code_not_found', message: '配對碼不正確，請確認後再輸入' };
+  const info = await teacherInfo(env, row.teacher_code);
+  if (!info) return { ok: false, error: 'unknown_teacher', message: '查無此老師' };
+  const ex = await q1(env, 'SELECT created_at FROM guest_pairs WHERE guest_line_uid=? AND teacher_code=?', uid, info.code);
+  if (!ex) await env.DB.prepare('INSERT INTO guest_pairs (guest_line_uid,teacher_code,created_at) VALUES (?,?,?)')
+    .bind(uid, info.code, now()).run();
+  await applyGuestMenu(env, uid);
+  return { ok: true, already: !!ex, teacher: info, status: await readStatus(env, info.code) };
+}
+
+// ---------- API handlers ----------
+async function guestPage(env, codeRaw, daysRaw) {
+  const info = await teacherInfo(env, codeRaw);
+  if (!info) return { status: 404, data: { ok: false, error: 'unknown_teacher', message: '查無此老師' } };
+  const days = Math.min(30, Math.max(1, parseInt(daysRaw, 10) || 14));
+  const from = todayTp(), to = addDays(from, days - 1);
+  const [st, rest, bks, locks] = await Promise.all([
+    readStatus(env, info.code), restDates(env, info.code, from, to),
+    qAll(env, `SELECT date, time, duration_min FROM bookings WHERE teacher_code=? AND date>=? AND date<=? AND status<>'cancelled'`, info.code, from, to),
+    qAll(env, 'SELECT date, time FROM slot_locks WHERE teacher_code=? AND date>=? AND date<=?', info.code, from, to),
+  ]);
+  const dayList = [];
+  for (let i = 0; i < days; i++) {
+    const date = addDays(from, i), isRest = rest.has(date);
+    dayList.push({ date, weekday: weekday(date), rest: isRest,
+      slots: SLOT_TIMES.map(time => ({ time, available: !isRest
+        && !bks.some(b => S(b.date) === date && overlaps(time, SLOT_MIN, b.time, Number(b.duration_min) || 60))
+        && !locks.some(l => S(l.date) === date && overlaps(time, SLOT_MIN, l.time, SLOT_MIN)) })) });
+  }
+  return { status: 200, data: { ok: true, teacher: { code: info.code, store: info.store },
+    status: st, items: ITEMS, days: dayList } };
+}
+
+function validateBookingInput(body, { self }) {
+  const date = S(body.date).trim(), time = S(body.time).trim(), item = S(body.item).trim().slice(0, 40);
+  const name = S(body.name || body.guestName).trim().slice(0, 30);
+  const phone = S(body.phone).replace(/[\s\-()]/g, '');
+  if (!isDate(date) || date < todayTp() || date > addDays(todayTp(), 60))
+    return { error: 'bad_date', message: '日期不正確（限今天起 60 天內）' };
+  if (!isTime(time)) return { error: 'bad_time', message: '時間不正確' };
+  if (!item) return { error: 'bad_item', message: '請選服務項目' };
+  if (!self && !name) return { error: 'bad_name', message: '請填稱呼' };
+  if (!self && !/^0\d{8,9}$/.test(phone)) return { error: 'bad_phone', message: '電話格式不正確' };
+  return { date, time, item, durationMin: durationOf(item),
+    name: name || '櫃台預約', phone, note: S(body.note).trim().slice(0, 100) };
+}
+
+async function insertBooking(env, code, v, { source, status, guestUid: uid, ipHash }) {
+  const id = newId();
+  await env.DB.prepare(`INSERT INTO bookings
+    (id,teacher_code,date,time,duration_min,item,guest_name,phone,source,status,guest_line_uid,ip_hash,note,created_at,handled_at)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+    .bind(id, code, v.date, v.time, v.durationMin, v.item, v.name, v.phone, source, status,
+      uid || null, ipHash || null, v.note || null, now(), status === 'handled' ? now() : null).run();
+  return id;
+}
+const bookingOut = b => ({ id: S(b.id), teacherCode: S(b.teacher_code), date: S(b.date), time: S(b.time),
+  durationMin: Number(b.duration_min) || 60, item: S(b.item), name: S(b.guest_name), phone: S(b.phone),
+  source: S(b.source), status: S(b.status), note: S(b.note), createdAt: Number(b.created_at) || null });
+async function unhandledCount(env, code) {
+  const r = await q1(env,
+    `SELECT COUNT(*) AS n FROM bookings WHERE teacher_code=? AND status='pending' AND date>=?`, code, todayTp());
+  return r ? Number(r.n) || 0 : 0;
+}
+
+export async function handleBooking(req, env, ctx, url) {
+  const path = url.pathname;
+  if (path === '/api/tg/webhook') {
+    if (req.method !== 'POST') return json(req, { ok: false, error: 'method' }, 405);
+    if (env.TG_WEBHOOK_SECRET
+      && req.headers.get('x-telegram-bot-api-secret-token') !== S(env.TG_WEBHOOK_SECRET))
+      return json(req, { ok: false, error: 'bad_secret' }, 401);
+    const update = await req.json().catch(() => ({}));
+    return json(req, await handleTgUpdate(env, update));
+  }
+  if (!path.startsWith('/api/booking/')) return null;
+
+  if (req.method === 'GET' && path === '/api/booking/guest') {
+    const r = await guestPage(env, url.searchParams.get('code'), url.searchParams.get('days'));
+    return json(req, r.data, r.status);
+  }
+  if (req.method !== 'POST') return json(req, { ok: false, error: 'method' }, 405);
+  const body = await req.json().catch(() => ({}));
+
+  // ----- 客人 -----
+  if (path === '/api/booking/guest/submit') {
+    const info = await teacherInfo(env, body.code || body.teacherCode);
+    if (!info) return err(req, 'unknown_teacher', '查無此老師', 404);
+    const v = validateBookingInput(body, { self: false });
+    if (v.error) return err(req, v.error, v.message);
+    const ipHash = await sha256Hex(req.headers.get('CF-Connecting-IP') || '');
+    const ipCnt = await q1(env, 'SELECT COUNT(*) AS n FROM bookings WHERE ip_hash=? AND created_at>?',
+      ipHash, now() - 3600_000);
+    if (ipCnt && Number(ipCnt.n) >= GUEST_IP_LIMIT_HOUR)
+      return err(req, 'rate_limited', '送出太頻繁，請稍後再試', 429);
+    const phCnt = await q1(env, 'SELECT COUNT(*) AS n FROM bookings WHERE phone=? AND created_at>?',
+      v.phone, now() - 86400_000);
+    if (phCnt && Number(phCnt.n) >= GUEST_PHONE_LIMIT_DAY)
+      return err(req, 'rate_limited', '此電話今日送出次數已達上限', 429);
+    if ((await restDates(env, info.code, v.date, v.date)).has(v.date))
+      return err(req, 'rest_day', '老師該日排休，請選其他日期', 409);
+    const conflicts = await findConflicts(env, info.code, v.date, v.time, v.durationMin);
+    if (conflicts.length)
+      return err(req, 'conflict', '該時段已被預約，請選其他時間', 409, { conflicts });
+    const uid = await guestUid(env, body);
+    const id = await insertBooking(env, info.code, v,
+      { source: 'guest', status: 'pending', guestUid: uid, ipHash });
+    if (uid) { try { await env.DB.prepare(
+      'INSERT OR IGNORE INTO guest_pairs (guest_line_uid,teacher_code,created_at) VALUES (?,?,?)')
+      .bind(uid, info.code, now()).run(); } catch (_e) {} }
+    const notify = notifyTeacherTg(env, info.code,
+      `🔴 新預約需求\n${v.name} 想約 ${info.code} 號老師\n📅 ${v.date} ${v.time}\n💆 ${v.item}\n📱 ${v.phone}`);
+    if (ctx && ctx.waitUntil) ctx.waitUntil(notify); else await notify;
+    return json(req, { ok: true, id, teacher: { code: info.code, store: info.store },
+      date: v.date, time: v.time, item: v.item, message: '已送出，老師會與您確認，不代表已訂位成功' });
+  }
+  if (path === '/api/booking/guest/pair') {
+    const uid = await guestUid(env, body);
+    if (!uid) return err(req, 'login_required', '請先用 LINE 登入', 401);
+    const r = await doPair(env, uid, body.pairCode || body.code);
+    if (!r.ok) return err(req, r.error, r.message, r.error === 'unknown_teacher' ? 404 : 400);
+    return json(req, { ok: true, already: r.already,
+      teacher: { code: r.teacher.code, store: r.teacher.store }, status: r.status });
+  }
+  if (path === '/api/booking/guest/teachers') {
+    const uid = await guestUid(env, body);
+    if (!uid) return err(req, 'login_required', '請先用 LINE 登入', 401);
+    const pairs = await qAll(env, 'SELECT teacher_code FROM guest_pairs WHERE guest_line_uid=? ORDER BY created_at', uid);
+    const teachers = [];
+    for (const p of pairs) {
+      const info = await teacherInfo(env, p.teacher_code);
+      if (info) teachers.push({ code: info.code, store: info.store, status: await readStatus(env, info.code) });
+    }
+    return json(req, { ok: true, teachers });
+  }
+  if (path === '/api/booking/guest/my') {
+    const uid = await guestUid(env, body);
+    if (!uid) return err(req, 'login_required', '請先用 LINE 登入', 401);
+    const rows = await qAll(env,
+      `SELECT * FROM bookings WHERE guest_line_uid=? AND status<>'cancelled' AND date>=?
+       ORDER BY date, time LIMIT 50`, uid, addDays(todayTp(), -7));
+    return json(req, { ok: true, bookings: rows.map(b => ({ id: S(b.id), teacherCode: S(b.teacher_code),
+      date: S(b.date), time: S(b.time), item: S(b.item), status: S(b.status), createdAt: Number(b.created_at) })) });
+  }
+
+  // ----- 老師（以下皆需身分） -----
+  const auth = await teacherAuth(env, body);
+  if (!auth) return err(req, 'unauthorized', '身分驗證失敗，請重新開啟', 401);
+  const code = auth.code;
+
+  if (path === '/api/booking/teacher/status')
+    return json(req, { ok: true, code, store: auth.store, status: await readStatus(env, code),
+      unhandledCount: await unhandledCount(env, code) });
+  if (path === '/api/booking/teacher/status/set') {
+    const busy = body.busy === true || body.busy === 1 || body.busy === '1';
+    const cur = await readStatus(env, code);
+    const startedAt = busy ? (cur.busy ? cur.since : now()) : null;
+    await env.DB.prepare(`INSERT INTO teacher_status (code,busy,started_at,updated_at) VALUES (?,?,?,?)
+      ON CONFLICT(code) DO UPDATE SET busy=excluded.busy, started_at=excluded.started_at, updated_at=excluded.updated_at`)
+      .bind(code, busy ? 1 : 0, startedAt, now()).run();
+    return json(req, { ok: true, code, status: await readStatus(env, code) });
+  }
+  if (path === '/api/booking/teacher/list') {
+    const from = isDate(body.from) ? S(body.from) : todayTp();
+    const to = isDate(body.to) ? S(body.to) : addDays(from, 14);
+    const [rows, locks, rest] = await Promise.all([
+      qAll(env, `SELECT * FROM bookings WHERE teacher_code=? AND date>=? AND date<=? AND status<>'cancelled'
+                 ORDER BY date, time`, code, from, to),
+      qAll(env, 'SELECT date, time FROM slot_locks WHERE teacher_code=? AND date>=? AND date<=? ORDER BY date, time', code, from, to),
+      restDates(env, code, from, to),
+    ]);
+    return json(req, { ok: true, code, store: auth.store, status: await readStatus(env, code),
+      unhandledCount: await unhandledCount(env, code),
+      bookings: rows.map(bookingOut),
+      locks: locks.map(l => ({ date: S(l.date), time: S(l.time) })),
+      restDates: [...rest].sort(), slotTimes: SLOT_TIMES, items: ITEMS });
+  }
+  if (path === '/api/booking/teacher/add') {
+    const v = validateBookingInput(body, { self: true });
+    if (v.error) return err(req, v.error, v.message);
+    // 自己輸入不擋：重疊或間隔 <30 分都回警告（預覽 p2 撞期提醒）
+    const conflicts = await findConflicts(env, code, v.date, v.time, v.durationMin);
+    if (!conflicts.length) {
+      const nm = Math.max(0, toMin(v.time) - 30);
+      const nearTime = String(Math.floor(nm / 60)).padStart(2, '0') + ':' + String(nm % 60).padStart(2, '0');
+      const near = await findConflicts(env, code, v.date, nearTime, v.durationMin + 60);
+      near.forEach(c => conflicts.push({ ...c, type: 'near' }));
+    }
+    const id = await insertBooking(env, code, v, { source: 'self', status: 'handled' });
+    return json(req, { ok: true, id, conflicts,
+      warning: conflicts.length ? '與既有預約/鎖定接近或重疊，請確認是否撞期' : null });
+  }
+  if (path === '/api/booking/teacher/lock') {
+    const date = S(body.date).trim(), time = S(body.time).trim();
+    if (!isDate(date) || !isTime(time)) return err(req, 'bad_params', '日期/時間不正確');
+    let locked = body.locked;
+    if (locked === undefined) { // 未指定＝切換
+      const ex = await q1(env, 'SELECT time FROM slot_locks WHERE teacher_code=? AND date=? AND time=?', code, date, time);
+      locked = !ex;
+    }
+    if (locked) await env.DB.prepare(
+      'INSERT OR IGNORE INTO slot_locks (teacher_code,date,time,created_at) VALUES (?,?,?,?)')
+      .bind(code, date, time, now()).run();
+    else await env.DB.prepare('DELETE FROM slot_locks WHERE teacher_code=? AND date=? AND time=?')
+      .bind(code, date, time).run();
+    return json(req, { ok: true, date, time, locked: !!locked });
+  }
+  if (path === '/api/booking/teacher/handle' || path === '/api/booking/teacher/cancel') {
+    const id = S(body.id).trim();
+    if (!id) return err(req, 'bad_params', '缺少預約 id');
+    const cancel = path.endsWith('/cancel');
+    const r = await env.DB.prepare(
+      `UPDATE bookings SET status=?, handled_at=? WHERE id=? AND teacher_code=? AND status<>'cancelled'`)
+      .bind(cancel ? 'cancelled' : 'handled', now(), id, code).run();
+    if (!r.meta || r.meta.changes !== 1) return err(req, 'not_found', '查無此預約', 404);
+    return json(req, { ok: true, id, status: cancel ? 'cancelled' : 'handled',
+      unhandledCount: await unhandledCount(env, code) });
+  }
+  if (path === '/api/booking/bind/line-code') {
+    const r = await createBindCode(env, code, 'line');
+    return json(req, { ok: true, code, bindCode: r.value, expiresAt: r.expiresAt, ttlSec: BIND_TTL_MS / 1000 });
+  }
+  if (path === '/api/booking/bind/tg-invite') {
+    const r = await createBindCode(env, code, 'tg');
+    return json(req, { ok: true, code, param: r.value, manualCode: r.alt, url: r.url,
+      expiresAt: r.expiresAt, ttlSec: BIND_TTL_MS / 1000 });
+  }
+  if (path === '/api/booking/bind/status') {
+    const [line, tg, guests, pc] = await Promise.all([
+      q1(env, 'SELECT line_uid FROM teacher_line WHERE teacher_code=?', code),
+      q1(env, 'SELECT tg_chat_id FROM teacher_tg WHERE teacher_code=?', code),
+      q1(env, 'SELECT COUNT(*) AS n FROM guest_pairs WHERE teacher_code=?', code),
+      q1(env, 'SELECT pair_code FROM pair_codes WHERE teacher_code=?', code),
+    ]);
+    const info = await teacherInfo(env, code);
+    return json(req, { ok: true, code, store: auth.store,
+      lineBound: !!line || !!(info && info.lineUid), tgBound: !!tg,
+      guestCount: guests ? Number(guests.n) || 0 : 0,
+      pairCode: pc ? S(pc.pair_code) : null,
+      status: await readStatus(env, code), unhandledCount: await unhandledCount(env, code) });
+  }
+  if (path === '/api/booking/pair-code') {
+    const pc = await pairCodeOf(env, code, body.regenerate === true);
+    return json(req, { ok: true, code, pairCode: pc,
+      formatted: pc.slice(0, 4) + ' ' + pc.slice(4) });
+  }
+  return json(req, { ok: false, error: 'not_found' }, 404);
+}
+
+// ---------- TG webhook（/start bind_… 或手動 TG-…） ----------
+export async function handleTgUpdate(env, update) {
+  const msg = update && update.message;
+  if (!msg || !msg.chat || msg.chat.id == null) return { ok: true, ignored: true };
+  const chatId = String(msg.chat.id);
+  const userId = msg.from && msg.from.id != null ? String(msg.from.id) : chatId;
+  const text = S(msg.text).trim();
+  const m = text.match(/^\/start(?:@\S+)?\s+(\S+)$/) || text.match(/^(TG-[A-Za-z0-9]{6})$/i);
+  if (m) {
+    const value = m[1].toUpperCase().startsWith('TG-') ? m[1].toUpperCase() : m[1];
+    const r = await consumeBindCode(env, value, 'tg');
+    if (r.state === 'not_found') {
+      await tgSend(env, chatId, '這個綁定連結不正確，請回預約設定頁重新產生邀請連結。');
+      return { ok: true, handled: 'tg-bind-not-found' };
+    }
+    if (r.state !== 'ok') {
+      await tgSend(env, chatId, r.state === 'used'
+        ? '這個綁定連結已使用過，請回預約設定頁重新產生。'
+        : '這個綁定連結已過期（10 分鐘），請回預約設定頁重新產生。');
+      return { ok: true, handled: 'tg-bind-' + r.state };
+    }
+    const code = normCode(r.row.teacher_code);
+    await env.DB.prepare('DELETE FROM teacher_tg WHERE tg_chat_id=? AND teacher_code<>?').bind(chatId, code).run();
+    await env.DB.prepare(`INSERT INTO teacher_tg (teacher_code,tg_chat_id,tg_user_id,bound_at) VALUES (?,?,?,?)
+      ON CONFLICT(teacher_code) DO UPDATE SET tg_chat_id=excluded.tg_chat_id,
+        tg_user_id=excluded.tg_user_id, bound_at=excluded.bound_at`)
+      .bind(code, chatId, userId, now()).run();
+    await tgSend(env, chatId,
+      `🎉 ${code} 號老師綁定完成！\n客人送預約時會通知到這裡，點下面開啟你的預約頁。`, miniAppBtn(env));
+    return { ok: true, handled: 'tg-bind-ok', code };
+  }
+  const bound = await q1(env, 'SELECT teacher_code FROM teacher_tg WHERE tg_chat_id=?', chatId);
+  if (bound) {
+    const n = await unhandledCount(env, normCode(bound.teacher_code));
+    await tgSend(env, chatId,
+      `${normCode(bound.teacher_code)} 號老師，目前未處理預約 ${n} 筆。客人送預約時會通知到這裡。`, miniAppBtn(env));
+  } else {
+    await tgSend(env, chatId, '這是雲心閣預約通知 bot。請從預約設定頁點邀請連結加入，完成綁定後客人預約會通知到這裡。');
+  }
+  return { ok: true, handled: 'tg-info' };
+}
+
+// ---------- LINE webhook 前置處理（綁定碼/配對碼/查詢指令；未命中回 false 走 safety2） ----------
+export async function handleBookingLineEvent(env, ev) {
+  if (!ev || ev.type !== 'message' || !ev.message || ev.message.type !== 'text') return false;
+  const uid = S(ev.source && ev.source.userId || '');
+  if (!uid) return false;
+  const text = S(ev.message.text).trim();
+  const digits = normPairCode(text);
+
+  // 6 位綁定碼（查有此碼才接手，含過期/已用也要回覆；查無不接手）
+  if (/^\d{6}$/.test(digits)) {
+    const row = await q1(env, 'SELECT * FROM bind_codes WHERE value=? AND purpose=?', digits, 'line');
+    if (!row) return false;
+    const r = await consumeBindCode(env, digits, 'line');
+    if (r.state !== 'ok') {
+      await replyText(env, ev.replyToken, r.state === 'used'
+        ? '這組綁定碼已使用過，請回預約設定頁重新產生。'
+        : '這組綁定碼已過期（10 分鐘），請回預約設定頁重新產生。');
+      return true;
+    }
+    const code = normCode(r.row.teacher_code);
+    await env.DB.prepare('DELETE FROM teacher_line WHERE line_uid=? AND teacher_code<>?').bind(uid, code).run();
+    await env.DB.prepare(`INSERT INTO teacher_line (teacher_code,line_uid,bound_at) VALUES (?,?,?)
+      ON CONFLICT(teacher_code) DO UPDATE SET line_uid=excluded.line_uid, bound_at=excluded.bound_at`)
+      .bind(code, uid, now()).run();
+    let tgLine = '';
+    try {
+      const inv = await createBindCode(env, code, 'tg');
+      tgLine = inv.url
+        ? `\n✈️ 加入 Telegram 完成通知綁定（10 分鐘內有效）：\n${inv.url}\n或加入 bot 後輸入個人唯一碼：${inv.alt}`
+        : `\n✈️ 加入 Telegram 預約通知 bot 後，輸入個人唯一碼完成綁定（10 分鐘內有效）：${inv.alt}`;
+    } catch (_e) {}
+    await replyText(env, ev.replyToken,
+      `✅ ${code} 號老師，確認碼正確！LINE 官方帳號已綁定，客人配對碼已可使用。${tgLine}`);
+    return true;
+  }
+
+  // 8 位客人配對碼（前 4 位為補零編號；老師存在才接手）
+  if (/^\d{8}$/.test(digits)) {
+    const row = await q1(env, 'SELECT teacher_code FROM pair_codes WHERE pair_code=?', digits);
+    if (!row && !(await teacherInfo(env, digits.slice(0, 4)))) return false;
+    const r = await doPair(env, uid, digits);
+    if (!r.ok) { await replyText(env, ev.replyToken, r.message + '（配對碼格式：0122 4839）'); return true; }
+    await lineReply(env, ev.replyToken, [
+      { type: 'text', text: r.already ? `你已配對 ${r.teacher.code} 號老師 ✅` : `已新增 ${r.teacher.code} 號老師 ✅` },
+      teacherFlex(env, r.teacher, r.status),
+    ]);
+    return true;
+  }
+
+  // 查詢指令
+  if (QUERY_CMDS.includes(text)) {
+    const pairs = await qAll(env, 'SELECT teacher_code FROM guest_pairs WHERE guest_line_uid=? ORDER BY created_at', uid);
+    if (!pairs.length) {
+      await replyText(env, ev.replyToken,
+        '你還沒有配對老師。請輸入老師給的 8 位配對碼（例：0122 4839），配對後就能預約。');
+      return true;
+    }
+    const msgs = [];
+    for (const p of pairs.slice(0, 4)) {
+      const info = await teacherInfo(env, p.teacher_code);
+      if (info) msgs.push(teacherFlex(env, info, await readStatus(env, info.code)));
+    }
+    const mine = await qAll(env,
+      `SELECT teacher_code, date, time, item, status FROM bookings
+       WHERE guest_line_uid=? AND status<>'cancelled' AND date>=? ORDER BY date, time LIMIT 5`, uid, todayTp());
+    if (mine.length) msgs.push({ type: 'text', text: '你的預約：\n' + mine.map(b =>
+      `・${b.date} ${b.time} ${b.teacher_code} 號老師 ${b.item}${b.status === 'pending' ? '（待老師確認）' : ''}`).join('\n') });
+    await lineReply(env, ev.replyToken, msgs.slice(0, 5));
+    return true;
+  }
+  return false;
+}
