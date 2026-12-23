@@ -1,6 +1,6 @@
-/* booking.js v1.0-012 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
+/* booking.js v1.0-013 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
    功能：頂部 #編號 旁「做事中（紅）/沒做事（灰）」切換、自約按鈕小紅點、
-         預約設定入口（綁自己步驟1/2、給客人綁定、官方帳號 QR、TG 邀請、客人配對碼）。
+         預約設定入口（綁自己步驟1/2/3、給客人綁定、官方帳號 QR、TG 邀請、客人配對碼）。
    後端介面（worker/booking.js 實際路徑，POST JSON；身分帶 code + LINE accessToken
    （若有）+ syncToken（localStorage d1-sync-token，若有））：
      /api/booking/teacher/status     {code} -> {ok,code,store,status:{busy,sinceText},unhandledCount}
@@ -149,7 +149,7 @@
   if (document.readyState !== 'loading') inject(); else document.addEventListener('DOMContentLoaded', inject);
   setInterval(refreshStatus, 60000);
 
-  /* ── 預約設定 overlay（p10 入口 / p11 步驟1 / p12 步驟2 / p13 給客人綁定）── */
+  /* ── 預約設定 overlay（p10 入口 / p11 步驟1-2 / p12 步驟3 / p13 給客人綁定）── */
   var overlay = null, pollTimer = null, countTimer = null, bind = {}, pair = {}, claimToken = '';
   function fmtPair(c) { c = String(c || '').replace(/\s/g, ''); return c.length === 8 ? c.slice(0, 4) + ' ' + c.slice(4) : c; }
   function copyText(t, btn) {
@@ -212,6 +212,12 @@
         : '產生綁定碼貼到 LINE 官方帳號完成綁定，把預約系統綁到你這台設備上，之後你可以透過已配對的設備，產生配對碼，提供給客人來配對到你的號碼上，才能進行老點預約。') +
       '</span></div></div>';
   }
+  function step3WaitHtml() {
+    return '<div class="step"><div class="num wait">3</div><div><b>綁定 TG</b><span>完成步驟 1、2 後開啟，客人送預約 TG 立刻通知你</span></div></div>';
+  }
+  function step2DoneHtml() {
+    return '<div class="step"><div class="num done">✓</div><div><b>到官方帳號貼上送出</b><span>已驗證完成</span></div></div>';
+  }
   function renderSelf(force) {
     var el = document.getElementById('bkSelf'); if (!el) return;
     if (bind.lineBound) el.dataset.busy = '';
@@ -221,19 +227,17 @@
     el.dataset.sig = sig;
     if (!bind.lineBound) {
       el.innerHTML = step1Html() +
-        '<div class="step"><div class="num wait">2</div><div><b>綁定 TG</b><span>完成步驟 1 後開啟，客人送預約 TG 立刻通知你</span></div></div>' +
-        '<button class="btn" id="bkStartBind">開始綁定自己</button><div id="bkStep1"></div>';
+        '<button class="btn" id="bkStartBind">開始綁定自己</button><div id="bkStep1"></div>' + step3WaitHtml();
       document.getElementById('bkStartBind').addEventListener('click', startStep1);
     } else if (!bind.deviceBound) {
-      // 設備未認領＝步驟 1 未完成：不打勾，步驟 2 也不顯示完成/開啟
+      // 設備未認領＝步驟 1、2 未完成：不打勾，步驟 3 也不顯示完成/開啟
       el.innerHTML = step1Html() +
-        '<div class="step"><div class="num wait">2</div><div><b>綁定 TG</b><span>完成步驟 1 後開啟</span></div></div>' +
-        '<button class="btn" id="bkClaimDevice">認領此設備</button><div id="bkStep1"></div>';
+        '<button class="btn" id="bkClaimDevice">認領此設備</button><div id="bkStep1"></div>' + step3WaitHtml();
       document.getElementById('bkClaimDevice').addEventListener('click', startStep1);
     } else if (!bind.tgBound) {
       ensureTgInvite();
-      el.innerHTML = step1Html() +
-        '<div class="step"><div class="num">2</div><div><b>綁定 TG 收預約通知</b><span>點邀請連結加入，自動帶入你的個人參數，不用再輸入代碼</span></div></div>' +
+      el.innerHTML = step1Html() + step2DoneHtml() +
+        '<div class="step"><div class="num">3</div><div><b>綁定 TG 收預約通知</b><span>點邀請連結加入，自動帶入你的個人參數，不用再輸入代碼</span></div></div>' +
         (bind.tgInviteUrl ? '<div class="linkbox">' + esc(bind.tgInviteUrl) + '</div>' +
           '<a class="btn" target="_blank" rel="noopener" href="' + esc(bind.tgInviteUrl) + '">開啟 Telegram 加入</a>' +
           '<button class="btn ghost" id="bkCopyTg">複製邀請連結</button>' +
@@ -244,7 +248,7 @@
       var b = document.getElementById('bkCopyTg');
       if (b) b.addEventListener('click', function () { copyText(bind.tgInviteUrl, b); });
     } else {
-      el.innerHTML = step1Html() +
+      el.innerHTML = step1Html() + step2DoneHtml() +
         '<div class="step"><div class="num done">✓</div><div><b>TG 綁定完成</b><span>客人送預約會通知你的 TG</span></div></div>' +
         '<a class="btn ghost" href="./booking2.html?teacher=1&amp;code=' + encodeURIComponent(code()) + '">開啟我的預約頁</a>';
     }
@@ -260,7 +264,7 @@
         '<div class="lbl" style="margin-top:14px">綁 定 碼</div><div class="code">' + esc(j.bindCode || '') + '</div>' +
         '<div class="count" id="bkCount"></div>' +
         '<button class="btn ghost" id="bkCopyBind">複製綁定碼</button>' +
-        '<div class="step"><div class="num">2</div><div><b>到官方帳號貼上送出</b><span>' + (j.reclaim ? '驗證正確即完成設備認領' : '驗證正確即完成綁定，自動跳步驟 2') + '</span></div></div>' +
+        '<div class="step"><div class="num">2</div><div><b>到官方帳號貼上送出</b><span>' + (j.reclaim ? '驗證正確即完成設備認領' : '驗證正確即完成綁定，自動跳步驟 3') + '</span></div></div>' +
         '<a class="btn green" target="_blank" rel="noopener" href="' + esc(OA_FALLBACK) + '">開啟 LINE 官方帳號</a>';
       document.getElementById('bkCopyBind').addEventListener('click', function () { copyText(String(j.bindCode || ''), this); });
       var exp = Number(j.expiresAt) || (Date.now() + 600000);
