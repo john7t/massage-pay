@@ -730,6 +730,23 @@ function Onboarding({
           return;
         }
       }
+      if (window.__restoreCloudIfEmpty) {
+        var rr = await window.__restoreCloudIfEmpty(code, lang);
+        if (rr && rr.restored) {
+          setChecking(false);
+          doActivate(Object.assign({}, rr.settings || baseSettings(), {
+            code,
+            email: normEmail(email) || (rr.settings && rr.settings.email) || '',
+            deviceId: devId
+          }));
+          return;
+        }
+        if (rr && !rr.ok) {
+          setChecking(false);
+          setFieldErr(rr.message || '雲端備份還原失敗，請再試一次');
+          return;
+        }
+      }
       var lineUid = getMyLineUserId();
       if (lineUid && !pendingActivateSettings) gasLogFlowEnter(code, 'lineUidObtained', store).catch(() => {});
       gasLogFlowEnter(code, 'newDeviceSetup', store).catch(() => {});

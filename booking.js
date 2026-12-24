@@ -1,4 +1,4 @@
-/* booking.js v1.0-029 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
+/* booking.js v1.0-030 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
    功能：頂部 #編號 旁「做事中（紅）/沒做事（灰）」切換、自約按鈕小紅點、
          預約設定入口（老師端 TG-only：1綁TG 2認領此設備，完成後收合並顯示給客人綁定；
          LINE 綁定保留為備份認證次要入口：方式一 LINE 登入按鈕、方式二主動式認證貼碼）。
@@ -658,6 +658,46 @@
       return j;
     }).catch(function () { return { ok: false, error: 'network', message: obTexts(lang || auth.lang).fail }; });
   };
+
+  /* 本機空資料時自動下載雲端備份還原（PWA/新瀏覽器 LINE 登入後）。
+     以 line-lookup/主動式認證發的 syncToken 下載，失敗再試 LINE accessToken；
+     雲端無備份（新老師）回 notFound 放行全新開始，其他失敗回 message 不可靜默空白。 */
+  window.__restoreCloudIfEmpty = function (codeIn, lang) {
+    var M = window.MP || {};
+    var vi = lang === 'vi';
+    var failMsg = function (e) {
+      if (e === 'rate_limited') return vi ? 'Tải sao lưu quá nhiều lần, vui lòng thử lại sau' : '備份下載次數過多，請稍後再試';
+      if (e === 'broken_backup') return vi ? 'Bản sao lưu trên đám mây bị hỏng, vui lòng liên hệ quản lý' : '雲端備份內容毀損，請聯絡主管處理';
+      if (e === 'already_bound' || e === 'forbidden') return vi ? 'Sao lưu của mã này đã liên kết tài khoản khác, vui lòng đăng nhập lại LINE rồi thử lại' : '此編號的備份已綁定其他帳號，請重新登入 LINE 後再試';
+      return vi ? 'Khôi phục sao lưu thất bại, vui lòng kiểm tra mạng rồi thử lại' : '雲端備份還原失敗，請檢查網路後再試';
+    };
+    if (!codeIn || !M.d1BackupFetch || !M.restorePersonalBackup) return Promise.resolve({ ok: true, restored: false, skipped: true });
+    var year = M.bizParts ? M.bizParts().y : new Date().getFullYear();
+    try { if (M.localHasPersonalData && M.localHasPersonalData(codeIn, year)) return Promise.resolve({ ok: true, restored: false, skipped: true }); } catch (e) {}
+    var syncToken = ''; try { syncToken = localStorage.getItem('d1-sync-token') || ''; } catch (e) {}
+    var tk = accessToken();
+    if (MOCK) return Promise.resolve({ ok: true, restored: false, skipped: true });
+    if (!syncToken && !tk) return Promise.resolve({ ok: true, restored: false, skipped: true });
+    var attempt = function (method, extra) {
+      return M.d1BackupFetch(codeIn, method, Object.assign({ year: year }, extra)).catch(function () { return { ok: false, error: 'network' }; });
+    };
+    var first = syncToken ? attempt('token', { syncToken: syncToken }) : attempt('line', { accessToken: tk });
+    return first.then(function (j) {
+      if (j && j.ok) return j;
+      if (j && j.error === 'not_found') return j;
+      if (syncToken && tk) return attempt('line', { accessToken: tk });
+      return j;
+    }).then(function (j) {
+      if (j && j.ok && j.parsed) {
+        M.restorePersonalBackup(j.parsed);
+        return { ok: true, restored: true, updatedAt: j.updatedAt || '',
+          settings: (j.parsed.data && j.parsed.data.settings) || null };
+      }
+      if (j && j.error === 'not_found') return { ok: true, restored: false, notFound: true };
+      return { ok: false, restored: false, error: (j && j.error) || 'network', message: failMsg(j && j.error) };
+    });
+  };
+
   function obFallback(lang, onProceed, mode) {
     var T = obTexts(lang);
     var old = document.getElementById('obLineFallback'); if (old) old.remove();
@@ -905,9 +945,57 @@
       if (j && !j.lineBound) lbShow();
     }).catch(function () { lbChecking = false; /* 查不到不跳，60 秒後再查 */ });
   }
-  new MutationObserver(function () { lbCheck(); }).observe(document.documentElement, { childList: true, subtree: true });
-  setInterval(lbCheck, 60000);
-  if (document.readyState !== 'loading') lbCheck(); else document.addEventListener('DOMContentLoaded', lbCheck);
+
+  /* 已啟用但本機空資料（例如新建 PWA 登入後空白）：自動還原雲端備份。
+     每個編號每個分頁只查一次；還原成功提示後重新整理，失敗顯示原因＋重試，不靜默空白。 */
+  var crChecking = false;
+  function crPanel(msg, isErr, lang) {
+    var old = document.getElementById('crPanel'); if (old) old.remove();
+    var wrap = document.createElement('div'); wrap.id = 'crPanel';
+    wrap.style.cssText = 'position:fixed;left:0;right:0;bottom:0;z-index:99996;background:#fff;color:#173a52;border-radius:22px 22px 0 0;box-shadow:0 -8px 32px rgba(20,60,90,.25);padding:20px 20px calc(env(safe-area-inset-bottom,0px) + 20px);font-family:-apple-system,BlinkMacSystemFont,sans-serif';
+    wrap.innerHTML = '<div style="max-width:460px;margin:0 auto;text-align:center">' +
+      '<div style="font-size:16.5px;font-weight:700;line-height:1.55;color:' + (isErr ? '#c81e2b' : '#06a847') + '">' + esc(msg) + '</div>' +
+      (isErr ? '<button id="crRetry" style="display:block;width:100%;border:0;cursor:pointer;background:#0b84c6;color:#fff;font-size:16px;font-weight:700;border-radius:16px;padding:13px;margin-top:14px">' + (lang === 'vi' ? 'Thử khôi phục lại' : '重新還原') + '</button>' +
+        '<button id="crClose" style="display:block;width:100%;border:0;cursor:pointer;background:transparent;color:#5b7d94;font-size:14px;font-weight:600;padding:10px">' + (lang === 'vi' ? 'Đóng' : '關閉') + '</button>' : '') +
+      '</div>';
+    document.body.appendChild(wrap);
+    if (isErr) {
+      wrap.querySelector('#crClose').addEventListener('click', function () { wrap.remove(); });
+      wrap.querySelector('#crRetry').addEventListener('click', function () {
+        try { sessionStorage.removeItem('cloud-restore-checked'); } catch (e) {}
+        wrap.remove(); crCheck(true);
+      });
+    }
+    return wrap;
+  }
+  function crCheck(force) {
+    var c = code();
+    if (!c || crChecking) return;
+    if (!document.getElementById('bkPill')) return; /* 只在 index 主畫面 */
+    var lang = lbLang();
+    try {
+      if (!force && sessionStorage.getItem('cloud-restore-checked') === c) return;
+    } catch (e) {}
+    var M = window.MP || {};
+    var year = M.bizParts ? M.bizParts().y : new Date().getFullYear();
+    try { if (M.localHasPersonalData && M.localHasPersonalData(c, year)) return; } catch (e) {}
+    var syncToken = ''; try { syncToken = localStorage.getItem('d1-sync-token') || ''; } catch (e) {}
+    if (!syncToken && !accessToken()) return; /* 無身分不查，等登入綁定後下輪 */
+    crChecking = true;
+    try { sessionStorage.setItem('cloud-restore-checked', c); } catch (e) {}
+    window.__restoreCloudIfEmpty(c, lang).then(function (j) {
+      crChecking = false;
+      if (j && j.restored) {
+        crPanel(lang === 'vi' ? '✓ Đã khôi phục sao lưu đám mây, đang tải lại…' : '✓ 已還原雲端備份，重新整理中…', false, lang);
+        setTimeout(function () { location.reload(); }, 900);
+      } else if (j && !j.ok) {
+        crPanel(j.message || (lang === 'vi' ? 'Khôi phục sao lưu thất bại' : '雲端備份還原失敗'), true, lang);
+      }
+    }).catch(function () { crChecking = false; });
+  }
+  new MutationObserver(function () { lbCheck(); crCheck(); }).observe(document.documentElement, { childList: true, subtree: true });
+  setInterval(function () { lbCheck(); crCheck(); }, 60000);
+  if (document.readyState !== 'loading') { lbCheck(); crCheck(); } else document.addEventListener('DOMContentLoaded', function () { lbCheck(); crCheck(); });
 
   window.__bookingOpenSettings = openSettings;
 })();

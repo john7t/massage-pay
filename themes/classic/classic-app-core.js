@@ -280,6 +280,7 @@ function Onboarding({onComplete}){
   // 抽成共用函式,啟動完成(doActivate)、匯入本地備份檔完成 這兩個「雲端可能還沒有這份最新資料」的情境都會呼叫
   const autoBackupIfLineBound=(settings)=>{
     try{
+      if(window.__restoreCloudIfEmpty){const rr=await window.__restoreCloudIfEmpty(code,lang);if(rr&&rr.restored){setChecking(false);doActivate(Object.assign({},rr.settings||baseSettings(),{code,email:normEmail(email)||(rr.settings&&rr.settings.email)||'',deviceId:devId}));return}if(rr&&!rr.ok){setChecking(false);setFieldErr(rr.message||'雲端備份還原失敗，請再試一次');return}}
       const lineUid=getMyLineUserId();
       if(lineUid&&backupUploadAllowed(settings.code,settings.year||bizParts().y)){
         const obj=makePersonalBackup(settings.code,settings.year||bizParts().y);
