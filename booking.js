@@ -1,4 +1,4 @@
-/* booking.js v1.0-034 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
+/* booking.js v1.0-035 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
    功能：頂部工作狀態滑動開關（沒做事藍 #0077D6 圓鈕左／做事中紅 #E53935 圓鈕右）、自約按鈕小紅點、
          右側自約改老點預約頁（未綁設備前進頁面都是綁自己設備頁；綁自己完成後
          頁面改預約頁，原設定頁收到預約頁最下面，老師端 TG-only：1綁TG 2認領此設備；
@@ -174,13 +174,21 @@
     '#bkOverlay .notice p:last-child{margin-bottom:0}',
     '#bkOverlay .sec{display:flex;align-items:center;gap:8px;max-width:460px;margin:16px auto 0;font-size:16px}',
     '#bkOverlay .badge{background:#e63946;color:#fff;font-size:12px;font-weight:700;border-radius:99px;padding:2px 9px}',
-    '#bkOverlay .bk{display:flex;align-items:center;gap:10px;background:' + TH.card + ';border:1px solid ' + TH.line + ';border-radius:16px;padding:12px 14px;margin:10px auto 0;max-width:460px;box-sizing:border-box;flex-wrap:wrap}',
-    '#bkOverlay .bk .tm{font-size:18px;font-weight:800;color:' + TH.accent + ';text-align:center;flex:none}',
-    '#bkOverlay .bk .tm small{display:block;font-size:11px;color:' + TH.sub + ';font-weight:600}',
-    '#bkOverlay .bk .who{flex:1 1 150px;min-width:0;font-size:15px;font-weight:700}',
-    '#bkOverlay .bk .who small{display:block;font-size:12.5px;color:' + TH.sub + ';font-weight:500;margin-top:2px}',
+    '#bkOverlay .bk{display:flex;align-items:center;gap:10px;background:' + TH.card + ';border:1px solid ' + TH.line + ';border-radius:16px;padding:12px 14px;margin:10px auto 0;max-width:460px;box-sizing:border-box;flex-wrap:wrap;box-shadow:0 3px 10px rgba(70,130,180,.10)}',
+    '#bkOverlay .bk .dbadge{flex:none;width:50px;text-align:center;border:1px solid ' + TH.line + ';border-radius:10px;overflow:hidden;background:#fff;color:#173a52}',
+    '#bkOverlay .bk .dbadge .mo{display:block;background:#e63946;color:#fff;font-size:12px;font-weight:800;padding:2px 0}',
+    '#bkOverlay .bk .dbadge .dy{display:block;font-size:26px;font-weight:900;line-height:1.25}',
+    '#bkOverlay .bk .tm{flex:none;text-align:center;font-size:17px;font-weight:800;color:' + TH.accent + ';font-variant-numeric:tabular-nums;line-height:1.25}',
+    '#bkOverlay .bk .tm .sep{display:block;color:' + TH.sub + ';font-size:12px;font-weight:500;line-height:1}',
+    '#bkOverlay .bk .who{flex:1 1 150px;min-width:0}',
+    '#bkOverlay .bk .who .r1{display:flex;align-items:center;gap:6px;font-size:15.5px;white-space:nowrap;font-weight:800}',
+    '#bkOverlay .bk .who .r2{display:flex;align-items:center;gap:5px;margin-top:5px;font-size:13.5px;white-space:nowrap;color:' + TH.text + ';flex-wrap:wrap}',
+    '#bkOverlay .bk .who svg{flex:none;color:' + TH.sub + '}',
+    '#bkOverlay .bk .who .ph{font-variant-numeric:tabular-nums;font-weight:700}',
+    '#bkOverlay .bk .pend{color:#c81e2b;font-size:12.5px;font-weight:700}',
+    '#bkOverlay .bk .acts{flex:1 1 100%;display:flex;justify-content:flex-end;gap:8px}',
     '#bkOverlay .bk .tag{flex:none}',
-    '#bkOverlay .bk button.tag{border:0;cursor:pointer;font:inherit}',
+    '#bkOverlay .bk button.tag{border:0;cursor:pointer;font:inherit;padding:6px 14px}',
     '#bkOverlay .wkrow{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:14px}',
     '#bkOverlay .wkrow b{font-size:17px}',
     '#bkOverlay .wkSwitch{position:relative;flex:none;width:176px;height:48px;border:0;cursor:pointer;border-radius:99px;padding:0;color:#fff;font:700 17px/1 -apple-system,sans-serif;transition:background .25s ease}',
@@ -672,14 +680,19 @@
       '<div class="card"><h1>老點預約（測試版）</h1><div class="sub">' + esc(code()) + ' 老師・' + esc(bkData.store || '') + '</div>' +
       '<div class="wkrow"><b>目前工作狀態</b><button type="button" id="bkSwitch" class="wkSwitch ' + (st.busy ? 'busy' : 'idle') + '" aria-label="' + (st.busy ? '做事中，點一下切換為沒做事' : '沒做事，點一下切換為做事中') + '"><span class="knob"></span><span class="lab">' + (st.busy ? '做事中' : '沒做事') + '</span></button></div>' +
       '<div class="sub" style="margin-top:8px">客人端同步顯示：' + (st.busy ? '忙碌中' + (st.sinceText ? '（自 ' + esc(st.sinceText) + ' 開始）' : '') : '空閒中（可預約）') + '</div></div>' +
-      '<div class="sec"><b>近期預約</b>' + (pending ? '<span class="badge">未處理 ' + pending + '</span>' : '') + '</div>' +
+      '<div class="sec"><b>近期預約 (' + (bkData.bookings || []).length + ')</b>' + (pending ? '<span class="badge">未處理 ' + pending + '</span>' : '') + '</div>' +
       ((bkData.bookings || []).length ? bkData.bookings.map(function (b) {
         var pend = b.status === 'pending';
-        return '<div class="bk"><div class="tm">' + esc(b.time) + '<small>' + esc(bkFmtDate(b.date)) + '</small></div>' +
-          '<div class="who">' + esc(b.name) + (b.phone ? '・' + esc(b.phone) : '') + '<small>' + esc(b.item) + (pend ? '・待你確認後通知客人' : '') + '</small></div>' +
-          '<span class="tag">' + (b.source === 'guest' ? '客人送出' : '自己輸入') + '</span>' +
-          (pend ? '<button type="button" class="tag" data-bkhandle="' + esc(b.id) + '" style="background:#06c755;color:#fff">已確認</button>' : '') +
-          '<button type="button" class="tag" data-bkcancel="' + esc(b.id) + '" style="background:#e3e8ec;color:#7d8b96">取消</button></div>';
+        var dp = String(b.date || '').split('-');
+        var endMin = bkToMin(b.time) + (b.durationMin || bkMinutesOf(b.item));
+        var endT = String(Math.floor(endMin / 60) % 24).padStart(2, '0') + ':' + String(endMin % 60).padStart(2, '0');
+        return '<div class="bk"><div class="dbadge"><span class="mo">' + esc(Number(dp[1]) || '') + '月</span><span class="dy">' + esc(Number(dp[2]) || '') + '</span></div>' +
+          '<div class="tm">' + esc(b.time) + '<span class="sep">|</span>' + esc(endT) + '</div>' +
+          '<div class="who"><div class="r1"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5"/></svg>' + esc(b.name) + (b.phone ? '<span class="ph">' + esc(bkFmtPhone(b.phone)) + '</span>' : '') + '</div>' +
+          '<div class="r2"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.8 2.8 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>' + esc(b.item) +
+          '<span class="tag">' + (b.source === 'guest' ? '客人送出' : '櫃台輸入') + '</span>' + '</div></div>' +
+          '<div class="acts">' + (pend ? '<span class="pend" style="margin-right:auto;align-self:center">待你確認後通知客人</span>' : '') + (pend ? '<button type="button" class="tag" data-bkhandle="' + esc(b.id) + '" style="background:#06c755;color:#fff">已確認</button>' : '') +
+          '<button type="button" class="tag" data-bkcancel="' + esc(b.id) + '" style="background:#e3e8ec;color:#7d8b96">取消</button></div></div>';
       }).join('') : '<div class="card"><div class="sub">目前沒有預約</div></div>') +
       bkConflicts().map(function (c) { return '<div class="warn">' + esc(c) + '</div>'; }).join('') +
       '<div class="card"><label>' + esc(bkFmtDate(bkLockDate)) + ' 時段鎖定（點一下切換鎖定）</label>' +
