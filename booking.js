@@ -1,4 +1,4 @@
-/* booking.js v1.0-028 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
+/* booking.js v1.0-029 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
    功能：頂部 #編號 旁「做事中（紅）/沒做事（灰）」切換、自約按鈕小紅點、
          預約設定入口（老師端 TG-only：1綁TG 2認領此設備，完成後收合並顯示給客人綁定；
          LINE 綁定保留為備份認證次要入口：方式一 LINE 登入按鈕、方式二主動式認證貼碼）。
@@ -77,6 +77,11 @@
       var obState = (location.search.match(/[?&]obstate=(\w+)/) || [])[1] || 'unbound';
       if (obState === 'bound') return { ok: true, state: 'bound', code: '122', store: '龍山寺店', uid: 'Umock122', syncToken: 'mock-sync' };
       if (obState === 'pending') return { ok: true, state: 'pending' };
+      return { ok: true, state: 'unbound', uid: 'UmockNew', onboardToken: 'mock-onboard' };
+    }
+    if (path === '/api/booking/onboard/line-lookup') {
+      var lkState = (location.search.match(/[?&]obstate=(\w+)/) || [])[1] || 'unbound';
+      if (lkState === 'bound') return { ok: true, state: 'bound', code: '122', store: '龍山寺店', uid: 'Umock122', syncToken: 'mock-sync', onboardToken: 'mock-onboard' };
       return { ok: true, state: 'unbound', uid: 'UmockNew', onboardToken: 'mock-onboard' };
     }
     if (path === '/api/booking/onboard/bind') {
@@ -701,24 +706,44 @@
     }).catch(function (e) { msg.textContent = (e && e.message) || T.fail; });
   }
   window.__onboardLineFallback = obFallback;
-  window.__onboardLineLogin = function (lang, onProceed) {
+  window.__onboardLineLogin = function (lang, onProceed, opts) {
     var M = window.MP || {};
-    if (M.getMyLineUserId && M.getMyLineUserId()) { if (onProceed) onProceed(''); return; }
     try { localStorage.setItem('onboard-flow-marker', 'initial'); } catch (e) {}
-    var done = false, wentHidden = false, visibleSince = Date.now();
+    var done = false, wentHidden = false, visibleSince = Date.now(), lookingUp = false;
     var waitSec = MOCK ? (parseFloat((location.search.match(/[?&]obwait=([\d.]+)/) || [])[1]) || OB_WAIT_SEC) : OB_WAIT_SEC;
     function cleanup() {
       document.removeEventListener('visibilitychange', onVis);
       clearInterval(timer);
     }
+    /* 登入成功不直接進填表：先以 accessToken 向後端查 userId 綁定編號。
+       已綁帶編號（122 已綁同 userId 就帶 122，不再空號碼）；未綁才進填表，
+       並存 onboardToken 供填表送出時綁編號+userId。查不到/驗證失敗走主動式認證，不假登入。 */
     function succeed(uid) {
-      if (done) return; done = true; cleanup();
-      try { M.clearLineLogoutFlag && M.clearLineLogoutFlag(); M.setMyLineUserId && M.setMyLineUserId(uid); } catch (e) {}
-      if (onProceed) onProceed('');
+      if (done || lookingUp) return; lookingUp = true;
+      var tk = accessToken();
+      if (!tk && !MOCK) { lookingUp = false; fail(); return; }
+      obApi('/api/booking/onboard/line-lookup', { accessToken: tk }).then(function (j) {
+        if (done) return;
+        if (!j || !j.ok) { lookingUp = false; fail(); return; }
+        done = true; cleanup();
+        try { M.clearLineLogoutFlag && M.clearLineLogoutFlag();
+          if ((j.uid || uid) && M.setMyLineUserId) M.setMyLineUserId(j.uid || uid); } catch (e) {}
+        if (j.syncToken) { try { localStorage.setItem('d1-sync-token', j.syncToken); } catch (e) {} }
+        if (j.onboardToken) obSaveAuth(j, lang);
+        try { localStorage.removeItem('onboard-flow-marker'); } catch (e) {}
+        if (onProceed) onProceed(j.state === 'bound' ? (j.code || '') : '');
+      }).catch(function () { if (!done) { lookingUp = false; fail(); } });
     }
     function fail() {
       if (done) return; done = true; cleanup();
       obFallback(lang, onProceed);
+    }
+    function checkLoggedIn() {
+      if (window.liff && liff.isLoggedIn && liff.isLoggedIn()) {
+        liff.getProfile().then(function (p) { p && p.userId ? succeed(p.userId) : fail(); }).catch(fail);
+        return true;
+      }
+      return false;
     }
     function onVis() {
       if (document.visibilityState === 'hidden') { wentHidden = true; }
@@ -728,10 +753,7 @@
           /* 跳去 LINE 又回來仍在本頁：給 2 秒緩衝確認登入狀態，仍未登入就顯示主動式認證 */
           setTimeout(function () {
             if (done) return;
-            if (M.getMyLineUserId && M.getMyLineUserId()) succeed(M.getMyLineUserId());
-            else if (window.liff && liff.isLoggedIn && liff.isLoggedIn()) {
-              liff.getProfile().then(function (p) { p && p.userId ? succeed(p.userId) : fail(); }).catch(fail);
-            } else fail();
+            if (!checkLoggedIn()) fail();
           }, 2000);
         }
       }
@@ -739,7 +761,6 @@
     document.addEventListener('visibilitychange', onVis);
     var timer = setInterval(function () {
       if (done) { clearInterval(timer); return; }
-      if (M.getMyLineUserId && M.getMyLineUserId()) { succeed(M.getMyLineUserId()); return; }
       /* 只算畫面可見的時間：在 LINE app 驗證期間頁面隱藏，不誤判卡住 */
       if (document.visibilityState === 'visible' && Date.now() - visibleSince >= waitSec * 1000) fail();
     }, 500);
@@ -747,11 +768,17 @@
       try {
         if (typeof liff === 'undefined') throw new Error('no liff');
         await liff.init({ liffId: M.INDEX_LIFF_ID });
-        if (liff.isLoggedIn()) {
+        /* 曾在設定頁登出：Safari LIFF 快取可能靜默復原登入，不可視為已驗證。
+           先清 LIFF 登入狀態，再走 liff.login 重新驗證（使用者自己按登入鈕才進到這裡）。 */
+        var wasLogout = !!(M.getLineLogoutFlag && M.getLineLogoutFlag());
+        if (wasLogout && liff.isLoggedIn()) { try { liff.logout(); } catch (e) {} }
+        if (wasLogout) { try { M.clearLineLogoutFlag && M.clearLineLogoutFlag(); } catch (e) {} }
+        else if (liff.isLoggedIn()) {
           var p = await liff.getProfile();
           if (p && p.userId) { succeed(p.userId); return; }
           throw new Error('no profile');
         }
+        if (opts && opts.returned) { fail(); return; } /* 跳轉回來仍未登入：不重複導轉，改主動式認證 */
         var inLineApp = /Line\//i.test(navigator.userAgent || '');
         var inLiff = !!(liff.isInClient && liff.isInClient());
         if (inLineApp && !inLiff) { location.href = 'https://liff.line.me/' + M.INDEX_LIFF_ID; return; }
@@ -759,7 +786,6 @@
       } catch (e) { fail(); }
     })();
   };
-
 
   /* ── index 未綁 LINE 搬家彈窗（Chuan 2026-12-24 核准 p36）──
      已設定編號的老師進 index，以編號查 bind/status lineBound，未綁才跳；

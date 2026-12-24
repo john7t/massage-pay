@@ -437,5 +437,22 @@ ok('填表送出編號與 userId 綁一起', r.data.ok && r.data.code === '126' 
 r = await call('/api/booking/onboard/bind', { onboardToken: obTok, code: '126', store: '龍山寺店' });
 ok('onboardToken 一次性不可重用', r.status === 404 && r.data.error === 'onboard_not_found');
 
+
+console.log('== 歡迎頁 LINE 登入 lookup：已綁帶編號/未綁填表/假 token 擋 ==');
+r = await call('/api/booking/onboard/line-lookup', { accessToken: 'tok-teacher' });
+ok('LINE 已登入且已綁 122 帶編號+syncToken', r.data.ok && r.data.state === 'bound'
+  && r.data.code === '122' && !!r.data.syncToken && !!r.data.onboardToken, JSON.stringify(r.data));
+const lkTok = r.data.onboardToken;
+db.prepare("INSERT INTO staff_codes VALUES ('127','龍山寺店',1)").run();
+r = await call('/api/booking/onboard/bind', { onboardToken: lkTok, code: '127', store: '龍山寺店' });
+ok('已綁 userId 改填別編號被擋', r.status === 409 && r.data.error === 'uid_already_bound', JSON.stringify(r.data));
+r = await call('/api/booking/onboard/line-lookup', { accessToken: 'tok-guest' });
+ok('LINE 已登入未綁進填表（發 onboardToken）', r.data.ok && r.data.state === 'unbound' && !!r.data.onboardToken,
+  JSON.stringify(r.data));
+r = await call('/api/booking/onboard/line-lookup', { accessToken: 'tok-fake' });
+ok('假/過期 token 不假登入擋下', r.status === 401 && r.data.error === 'line_verify_failed', JSON.stringify(r.data));
+r = await call('/api/booking/onboard/line-lookup', {});
+ok('無 token 擋下', r.status === 401, JSON.stringify(r.data));
+
 console.log(`\n結果：${pass} 通過 / ${fail} 失敗`);
 process.exit(fail ? 1 : 0);

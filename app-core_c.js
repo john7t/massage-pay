@@ -481,6 +481,16 @@ function Onboarding({
       }
     })();
     if (!marker) return;
+    if (marker === 'initial' && window.__onboardLineLogin) {
+      window.__onboardLineLogin(lang, c => {
+        if (c) setCode(c);
+        setMode('new');
+        setCodeCheck('new');
+      }, {
+        returned: true
+      });
+      return;
+    }
     var uid = getMyLineUserId();
     if (!uid) {
       /* LINE 登入驗證後跳回本頁：主動查 LIFF 登入狀態，成功直接進下一畫面；

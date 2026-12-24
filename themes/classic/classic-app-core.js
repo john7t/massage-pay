@@ -243,6 +243,12 @@ function Onboarding({onComplete}){
     if(!HIDE_COMPANY_FEATURES)return;
     const marker=(()=>{try{return localStorage.getItem('onboard-flow-marker')}catch(_e){return null}})();
     if(!marker)return;
+    // LINE 登入跳轉回來（或本機殘留 userId）：一律走 booking.js 查 userId 綁定編號，
+    // 已綁帶編號進填表、未綁才空號碼填表，不可憑快取登入直接進空號碼畫面
+    if(marker==='initial'&&window.__onboardLineLogin){
+      window.__onboardLineLogin(lang,c=>{if(c)setCode(c);setMode('new');setCodeCheck('new')},{returned:true});
+      return;
+    }
     const uid=getMyLineUserId();
     if(!uid){ // LINE 登入驗證後跳回本頁:查 LIFF 登入狀態,成功直接進下一畫面;仍未登入顯示主動式認證入口
       (async()=>{try{

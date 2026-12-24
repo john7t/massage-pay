@@ -602,7 +602,9 @@ async function boundCodeByUid(env, uid) {
   if (t) return normCode(t.teacher_code);
   const u = await q1(env,
     `SELECT code FROM s2_users WHERE lineUserId=? AND COALESCE(code,'')<>'' AND COALESCE(left,'')<>'1' LIMIT 1`, uid);
-  return u ? normCode(u.code) : '';
+  if (u) return normCode(u.code);
+  const b = await q1(env, 'SELECT code FROM personal_backups WHERE bound_line_user_id=? LIMIT 1', uid);
+  return b ? normCode(b.code) : '';
 }
 async function boundUidByCode(env, code) {
   const t = await q1(env, 'SELECT line_uid FROM teacher_line WHERE teacher_code=?', code);
@@ -646,6 +648,31 @@ export async function handleBooking(req, env, ctx, url) {
   if (req.method !== 'POST') return json(req, { ok: false, error: 'method' }, 405);
   const body = await req.json().catch(() => ({}));
 
+  // ----- 歡迎頁 LINE 登入：accessToken 驗 userId 後查綁定編號分流 -----
+  // Safari LIFF 快取可能靜默已登入，前端不可只憑 isLoggedIn/getMyLineUserId 進填表；
+  // 已綁帶編號、未綁發 onboardToken 供填表送出綁定（與主動式認證同一套）。
+  if (path === '/api/booking/onboard/line-lookup') {
+    const uid = await who(env, body);
+    if (!uid) return err(req, 'line_verify_failed', 'LINE 登入驗證失敗，請重新登入或改以主動式認證方式驗證', 401);
+    const onboardToken = randAlnum(32);
+    let inserted = false;
+    for (let i = 0; i < 30 && !inserted; i++) {
+      try {
+        await env.DB.prepare('INSERT INTO bind_codes (value,alt_value,teacher_code,purpose,expires_at,used_at,created_at) VALUES (?,?,?,?,?,?,?)')
+          .bind(randDigits(6), 'onboard:' + await sha256Hex(onboardToken), 'uid:' + uid,
+            'line-onboard', now() + 30 * 60_000, now(), now()).run();
+        inserted = true;
+      } catch (_e) { /* 撞碼重試 */ }
+    }
+    if (!inserted) return err(req, 'internal', '系統忙碌，請稍後再試', 500);
+    const code = await boundCodeByUid(env, uid);
+    if (code) {
+      const info = await teacherInfo(env, code);
+      const syncToken = await issueDeviceToken(env, code, uid);
+      return json(req, { ok: true, state: 'bound', code, store: info ? info.store : '', uid, syncToken, onboardToken });
+    }
+    return json(req, { ok: true, state: 'unbound', uid, onboardToken });
+  }
   // ----- 歡迎頁主動式認證：不先輸入編號，貼碼後依 userId 分流 -----
   if (path === '/api/booking/onboard/line-code') {
     const rl = await bindGenRateLimit(req, env, 'onboard', 'bk-onboard');
