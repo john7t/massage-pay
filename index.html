@@ -40,7 +40,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" content="#ffffff">
-<title>支數記錄 CF v1.14-049</title>
+<title>支數記錄 CF v1.14-050</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.3.1/umd/react.production.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.3.1/umd/react-dom.production.min.js"></script>
 <link rel="stylesheet" href="./tailwind-static.css?v=1.14-020">
@@ -249,6 +249,10 @@ html[data-skin="snow"] [data-light] [class*="border-amber-"],html[data-skin="sno
 html[data-skin="snow"] [data-light] [class*="ring-amber-"],html[data-skin="snow"] [data-light] [class*="ring-orange-"],html[data-skin="snow"] [data-light] [class*="ring-pink-"],html[data-skin="snow"] [data-light] [class*="ring-purple-"]{--tw-ring-color:rgba(14,165,233,0.55)!important}
 html[data-skin="snow"] [data-light] [class*="text-[#aab2c0]"]{color:#64849c!important}
 html[data-skin="snow"] [data-light] nav{border-top-color:rgba(70,120,165,0.18)!important}
+/* 通知彈窗(已有新的綁定設備)深底任意色 bg-[#1a1d29] 未被主題覆寫,文字卻改深色→深底深字。淺色主題改淺底:粉紅粉白、白雪純白;classic 無 data-light 維持原樣 */
+[data-light] [class*="bg-[#1a1d29]"]{background-color:#fff7fb!important;box-shadow:0 18px 50px rgba(80,30,100,0.25)}
+html[data-skin="snow"] [data-light] [class*="bg-[#1a1d29]"]{background-color:#ffffff!important;box-shadow:0 18px 50px rgba(13,34,54,0.28)}
+html[data-skin="snow"] [data-light] [class*="bg-[#1a1d29]"] .text-gray-500{color:#476a86!important}
 
 /* 這個主題也是淺色系,沿用[data-light]的基礎邏輯,但用更高specificity的組合選擇器覆蓋掉預設的紫色調,改成中性灰階 */
 </style>
