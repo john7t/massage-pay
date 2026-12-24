@@ -55,6 +55,7 @@ input,select{flex:1;border:1.5px solid var(--line);border-radius:12px;padding:11
 .tgbar{display:flex;justify-content:space-between;align-items:center;color:var(--sub);font-size:13px;margin-bottom:4px}
 .tgbar b{color:var(--text);font-size:15px}
 .snowman{position:fixed;right:14px;bottom:12px;font-size:40px;z-index:1;pointer-events:none}
+.custhits{margin:-2px 0 8px}.custhit{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;border:1.5px solid var(--line);background:var(--soft);color:var(--text);border-radius:12px;padding:11px 13px;font-size:15px;cursor:pointer;margin-top:6px;text-align:left}.custhit b{color:var(--accent);font-variant-numeric:tabular-nums;white-space:nowrap}.custhit span{font-weight:700}
 .hidden{display:none!important}
 </style>
 </head>
@@ -62,7 +63,7 @@ input,select{flex:1;border:1.5px solid var(--line);border-radius:12px;padding:11
 <div class="wrap" id="app"><div class="card"><h1>老點預約</h1><div class="sub">載入中…</div></div></div>
 <div class="snowman" id="snowman">⛄</div>
 <script>
-/* booking2.html v1.0-006 — 老點預約（客人頁 + 老師頁 + TG Mini App 同檔）
+/* booking2.html v1.0-007 — 老點預約（客人頁 + 老師頁 + TG Mini App 同檔）
    舊 booking.html 為老師自約舊頁（已整合進 index、隱藏保留不刪），故新頁用 2 系列命名。
    用法：客人 booking2.html?code=122 或 LIFF ?bk=122 ／ 老師 booking2.html?teacher=1&code=122 ／ TG Mini App 直接開啟（自動偵測）。
    後端介面（worker/booking.js 實際路徑；身分帶 code + LINE accessToken（若有）/
@@ -341,6 +342,39 @@ input,select{flex:1;border:1.5px solid var(--line);border-radius:12px;padding:11
       }
       return out;
     }
+    /* 客戶管理老點搜尋：只讀本機自己編號 custdb-<code>/customers-<code>，不跨老師 */
+    function fmtPhone(ph) { var d = String(ph || '').replace(/\D/g, ''); return d.length === 10 ? d.slice(0,4)+'-'+d.slice(4,7)+'-'+d.slice(7) : String(ph || ''); }
+    function searchCustomers(q) {
+      var digits = String(q || '').replace(/\D/g, ''); if (digits.length < 3) return [];
+      var out = [], seen = {};
+      function push(name, title, phone, lastAt) {
+        var d = String(phone || '').replace(/\D/g, '');
+        if (!d || d.indexOf(digits) === -1 || seen[d]) return; seen[d] = true;
+        var tt = ({ sir:'先生', ms:'小姐', couple:'情侶', group:'團客' })[title] || String(title || '');
+        var nm = String(name || '').trim(); tt = tt.trim();
+        out.push({ name: nm && tt && nm.slice(-tt.length) !== tt ? nm + tt : (nm || tt), phone: fmtPhone(phone), lastAt: Number(lastAt) || 0 });
+      }
+      if (MOCK) { push('林','先生','0912-345-678',3); push('陳','小姐','0912-888-999',2); }
+      else {
+        try { var db = JSON.parse(localStorage.getItem('custdb-' + code) || '{}') || {};
+          Object.keys(db).forEach(function (k) { var c = db[k] || {}; push(c.custName, c.custTitle, c.custPhone, c.lastAt); }); } catch (e) {}
+        try { (JSON.parse(localStorage.getItem('customers-' + code) || '[]') || []).forEach(function (c) {
+          if (c) push(c.name, c.title, c.phone, c.lastServedAt || c.updatedAt); }); } catch (e) {}
+      }
+      return out.sort(function (a,b) { return b.lastAt - a.lastAt; }).slice(0, 6);
+    }
+    function wireCustSearch() {
+      var phoneInp = document.getElementById('aPhone'), nameInp = document.getElementById('aName'), box = document.getElementById('custHits');
+      if (!phoneInp || !box) return;
+      phoneInp.addEventListener('input', function () {
+        var hits = searchCustomers(phoneInp.value);
+        box.innerHTML = hits.map(function (c, i) { return '<button type="button" class="custhit" data-custhit="' + i + '"><b>' + esc(c.phone) + '</b><span>' + esc(c.name) + '</span></button>'; }).join('');
+        box.querySelectorAll('[data-custhit]').forEach(function (b) { b.addEventListener('click', function () {
+          var c = hits[Number(b.dataset.custhit)]; if (!c) return;
+          phoneInp.value = c.phone; if (nameInp) nameInp.value = c.name; box.innerHTML = '';
+        }); });
+      });
+    }
     function render() {
       var t = { code: data.code, store: data.store }, st = data.status || {}, pending = Number(data.unhandledCount) || 0;
       var day = (data.days || []).filter(function (d) { return d.date === lockDate; })[0] || {};
@@ -371,7 +405,8 @@ input,select{flex:1;border:1.5px solid var(--line);border-radius:12px;padding:11
         }).join('') + '</div><div class="sub" style="margin-top:8px">' + ((data.workHours && data.workHours.source === 'fallback') ? '上下工未設定，暫用 09:00~21:00；' : '依在店資訊上下工') + '每 1 小時列出，24:00 後為隔日凌晨歸屬當日班別；已過時間變灰，鎖定後客人端變灰不可點；排休日自動全灰</div></div>' +
         (showAdd
           ? '<div class="card"><label>輸入櫃台拿到的預約</label>' +
-            '<div class="row" style="margin-bottom:8px"><input id="aName" placeholder="客人稱呼"><input id="aPhone" placeholder="電話（可空）" inputmode="tel"></div>' +
+            '<div class="row" style="margin-bottom:8px"><input id="aName" placeholder="客人稱呼"><input id="aPhone" placeholder="電話（可空，輸入搜尋老點）" inputmode="tel" autocomplete="off"></div>' +
+            '<div class="custhits" id="custHits"></div>' +
             '<div class="row" style="margin-bottom:8px"><input id="aDate" type="date" value="' + esc(nowTpParts().date) + '"><input id="aTime" type="time" value="' + esc(nowTpParts().time) + '"></div>' +
             '<div class="row"><select id="aItem">' + (data.items || []).map(function (it, i) { return '<option' + (i === 2 ? ' selected' : '') + '>' + esc(it.name) + '</option>'; }).join('') + '</select></div>' +
             '<button class="btn" id="aSubmit" style="margin-top:12px">新增預約</button><div class="err" id="aErr"></div></div>'
@@ -386,6 +421,7 @@ input,select{flex:1;border:1.5px solid var(--line);border-radius:12px;padding:11
       if (open) open.addEventListener('click', function () { showAdd = true; render(); });
       var sub = document.getElementById('aSubmit');
       if (sub) sub.addEventListener('click', addBooking);
+      wireCustSearch();
     }
     function actBooking(path, id) {
       api(path, { id: id }).then(function () { load(); })

@@ -1,4 +1,4 @@
-/* booking.js v1.0-032 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
+/* booking.js v1.0-033 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
    功能：頂部 #編號 旁「做事中（紅）/沒做事（灰）」切換、自約按鈕小紅點、
          右側自約改老點預約頁（未綁設備前進頁面都是綁自己設備頁；綁自己完成後
          頁面改預約頁，原設定頁收到預約頁最下面，老師端 TG-only：1綁TG 2認領此設備；
@@ -196,6 +196,10 @@
     '#bkOverlay .row{display:flex;gap:8px}#bkOverlay .row>*{flex:1;min-width:0}',
     '#bkOverlay .card input,#bkOverlay .card select{width:100%;box-sizing:border-box;border:1.5px solid ' + TH.line + ';border-radius:12px;padding:11px;font-size:15px;color:' + TH.text + ';background:#fff}',
     '#bkOverlay .card label{font-size:14px;font-weight:700;display:block;margin-bottom:10px}',
+    '#bkOverlay .custhits{margin:-2px 0 8px}',
+    '#bkOverlay .custhit{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;box-sizing:border-box;border:1.5px solid '+TH.line+';background:'+TH.soft+';color:'+TH.text+';border-radius:12px;padding:11px 13px;font-size:15px;cursor:pointer;margin-top:6px;text-align:left}',
+    '#bkOverlay .custhit b{color:'+TH.accent+';font-variant-numeric:tabular-nums;white-space:nowrap}',
+    '#bkOverlay .custhit span{font-weight:700}',
     '#bkOverlay .warn{background:#fff3e0;border:1px solid #ffcc80;color:#7a4a00;border-radius:14px;padding:10px 13px;font-size:13px;margin:10px auto 0;max-width:460px;box-sizing:border-box}'
   ].join('');
   document.head.appendChild(style);
@@ -596,6 +600,63 @@
     }
     return out;
   }
+  /* 客戶管理老點搜尋：只讀本機自己編號的 custdb-<code>（客管）與
+     customers-<code>（舊客戶清單），不跨老師、不送後端。 */
+  function bkFmtPhone(ph) {
+    var d = String(ph || '').replace(/\D/g, '');
+    return d.length === 10 ? d.slice(0, 4) + '-' + d.slice(4, 7) + '-' + d.slice(7) : String(ph || '');
+  }
+  function bkCustTitle(t) {
+    return { sir: '先生', ms: '小姐', couple: '情侶', group: '團客' }[t] || String(t || '');
+  }
+  function bkSearchCustomers(q) {
+    var digits = String(q || '').replace(/\D/g, '');
+    if (digits.length < 3) return [];
+    var out = [], seen = {};
+    function push(name, title, phone, lastAt) {
+      var d = String(phone || '').replace(/\D/g, '');
+      if (!d || d.indexOf(digits) === -1 || seen[d]) return;
+      seen[d] = true;
+      var nm = String(name || '').trim(), tt = bkCustTitle(title).trim();
+      var full = nm && tt && nm.slice(-tt.length) !== tt ? nm + tt : (nm || tt);
+      out.push({ name: full, phone: bkFmtPhone(phone), lastAt: Number(lastAt) || 0 });
+    }
+    if (MOCK) {
+      push('林', '先生', '0912-345-678', 3);
+      push('陳', '小姐', '0912-888-999', 2);
+      push('王', '先生', '0987-654-321', 1);
+      return out.sort(function (a, b) { return b.lastAt - a.lastAt; }).slice(0, 6);
+    }
+    try {
+      var db = JSON.parse(localStorage.getItem('custdb-' + code()) || '{}') || {};
+      Object.keys(db).forEach(function (k) { var c = db[k] || {}; push(c.custName, c.custTitle, c.custPhone, c.lastAt); });
+    } catch (e) {}
+    try {
+      var list = JSON.parse(localStorage.getItem('customers-' + code()) || '[]') || [];
+      list.forEach(function (c) { if (c) push(c.name, c.title, c.phone, c.lastServedAt || c.updatedAt); });
+    } catch (e) {}
+    return out.sort(function (a, b) { return b.lastAt - a.lastAt; }).slice(0, 6);
+  }
+  function bkWireCustSearch() {
+    var phoneInp = document.getElementById('bkAPhone');
+    var nameInp = document.getElementById('bkAName');
+    var box = document.getElementById('bkCustHits');
+    if (!phoneInp || !box) return;
+    phoneInp.addEventListener('input', function () {
+      var hits = bkSearchCustomers(phoneInp.value);
+      box.innerHTML = hits.map(function (c, i) {
+        return '<button type="button" class="custhit" data-custhit="' + i + '"><b>' + esc(c.phone) + '</b><span>' + esc(c.name) + '</span></button>';
+      }).join('');
+      box.querySelectorAll('[data-custhit]').forEach(function (b) {
+        b.addEventListener('click', function () {
+          var c = hits[Number(b.dataset.custhit)]; if (!c) return;
+          phoneInp.value = c.phone;
+          if (nameInp) nameInp.value = c.name;
+          box.innerHTML = '';
+        });
+      });
+    });
+  }
   function renderTeacherPage() {
     var el = document.getElementById('bkBooking'); if (!el || !bkData) return;
     var st = bkData.status || {}, pending = Number(bkData.unhandledCount) || 0;
@@ -629,7 +690,8 @@
       '每 1 小時列出，24:00 後為隔日凌晨歸屬當日班別；已過時間變灰，鎖定後客人端變灰不可點；排休日自動全灰</div></div>' +
       (bkShowAdd
         ? '<div class="card"><label>輸入櫃台拿到的預約</label>' +
-          '<div class="row" style="margin-bottom:8px"><input id="bkAName" placeholder="客人稱呼"><input id="bkAPhone" placeholder="電話（可空）" inputmode="tel"></div>' +
+          '<div class="row" style="margin-bottom:8px"><input id="bkAName" placeholder="客人稱呼"><input id="bkAPhone" placeholder="電話（可空，輸入搜尋老點）" inputmode="tel" autocomplete="off"></div>' +
+          '<div class="custhits" id="bkCustHits"></div>' +
           '<div class="row" style="margin-bottom:8px"><input id="bkADate" type="date" value="' + esc(bkNowParts().date) + '"><input id="bkATime" type="time" value="' + esc(bkNowParts().time) + '"></div>' +
           '<div class="row"><select id="bkAItem">' + (bkData.items || []).map(function (it, i) { return '<option' + (i === 2 ? ' selected' : '') + '>' + esc(it.name) + '</option>'; }).join('') + '</select></div>' +
           '<button class="btn" id="bkASubmit" style="margin-top:12px">新增預約</button><div class="err" id="bkAErr"></div></div>'
@@ -644,6 +706,7 @@
     if (open) open.addEventListener('click', function () { bkShowAdd = true; renderTeacherPage(); });
     var sub = document.getElementById('bkASubmit');
     if (sub) sub.addEventListener('click', bkAddBooking);
+    bkWireCustSearch();
   }
   function bkAct(path, id) {
     api(path, { id: id }).then(function () { bkData = null; loadTeacherPage(); refreshStatus(); })
