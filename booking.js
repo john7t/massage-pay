@@ -1,5 +1,5 @@
-/* booking.js v1.0-033 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
-   功能：頂部 #編號 旁「做事中（紅）/沒做事（灰）」切換、自約按鈕小紅點、
+/* booking.js v1.0-034 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
+   功能：頂部工作狀態滑動開關（沒做事藍 #0077D6 圓鈕左／做事中紅 #E53935 圓鈕右）、自約按鈕小紅點、
          右側自約改老點預約頁（未綁設備前進頁面都是綁自己設備頁；綁自己完成後
          頁面改預約頁，原設定頁收到預約頁最下面，老師端 TG-only：1綁TG 2認領此設備；
          LINE 綁定保留為備份認證次要入口：方式一 LINE 登入按鈕、方式二主動式認證貼碼）。
@@ -40,7 +40,7 @@
   function accessToken() { try { return (window.liff && liff.getAccessToken && liff.getAccessToken()) || ''; } catch (e) { return ''; } }
 
   var mockKind = (location.search.match(/[?&]state=(\w+)/) || [])[1] || '';
-  var mockState = { busy: true, since: '14:20', pending: 2, lineBound: true, tgBound: false, pairedGuests: 18, deviceBound: false, everDeviceBound: /[?&]ever=1/.test(location.search) };
+  var mockState = { busy: !/[?&]busy=0/.test(location.search), since: '14:20', pending: 2, lineBound: true, tgBound: false, pairedGuests: 18, deviceBound: false, everDeviceBound: /[?&]ever=1/.test(location.search) };
   if (mockKind === 'start') { mockState.lineBound = false; }
   if (mockKind === 'existing') { mockState.everDeviceBound = true; mockState.tgBound = true; }
   if (mockKind === 'done') { mockState.deviceBound = true; mockState.tgBound = true; mockState.everDeviceBound = true; }
@@ -124,9 +124,11 @@
   var style = document.createElement('style');
   style.textContent = [
     '.ch-hd .st{flex:1 1 auto;min-width:0}',
-    '#bkPill{display:inline-flex;align-items:center;gap:4px;margin-left:5px;border:0;cursor:pointer;font:700 12px/1 -apple-system,sans-serif;border-radius:99px;padding:5px 9px;white-space:nowrap;vertical-align:middle}',
-    '#bkPill.busy{background:#e63946;color:#fff}#bkPill.idle{background:#d7dee4;color:#7d8b96}',
-    '#bkPill .d{width:8px;height:8px;border-radius:50%;background:#fff}#bkPill.idle .d{background:#9aa7b1}',
+    '#bkPill{position:relative;flex:none;width:94px;height:30px;margin-left:5px;border:0;cursor:pointer;font:700 12.5px/1 -apple-system,sans-serif;border-radius:99px;padding:0;white-space:nowrap;vertical-align:middle;color:#fff;transition:background .25s ease}',
+    '#bkPill.busy{background:#E53935}#bkPill.idle{background:#0077D6}',
+    '#bkPill .knob{position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.25);transition:transform .25s ease}',
+    '#bkPill.busy .knob{transform:translateX(64px)}',
+    '#bkPill .lab{display:block;text-align:center;transition:padding .25s ease}#bkPill.idle .lab{padding-left:27px}#bkPill.busy .lab{padding-right:27px}',
     '#bkGear{display:inline-flex;align-items:center;margin-left:auto;border:0;cursor:pointer;font-size:13px;line-height:1;border-radius:99px;padding:5px 6px;background:' + TH.soft + ';color:' + TH.accent + ';vertical-align:middle}',
     '.bkDot{position:absolute;top:6px;right:10px;width:11px;height:11px;border-radius:50%;background:#e63946;border:2px solid #fff;pointer-events:none;z-index:2}',
     '#bkOverlay{position:fixed;inset:0;z-index:99995;overflow-y:auto;background:' + TH.bg + ';color:' + TH.text + ';font-family:-apple-system,BlinkMacSystemFont,sans-serif;padding:16px 18px calc(env(safe-area-inset-bottom,0px) + 28px)}',
@@ -179,10 +181,13 @@
     '#bkOverlay .bk .who small{display:block;font-size:12.5px;color:' + TH.sub + ';font-weight:500;margin-top:2px}',
     '#bkOverlay .bk .tag{flex:none}',
     '#bkOverlay .bk button.tag{border:0;cursor:pointer;font:inherit}',
-    '#bkOverlay .toggle{display:flex;gap:10px;margin-top:12px}',
-    '#bkOverlay .toggle button{flex:1;border:1.5px solid ' + TH.line + ';background:transparent;color:' + TH.sub + ';border-radius:14px;padding:12px;font-size:15.5px;font-weight:700;cursor:pointer}',
-    '#bkOverlay .toggle button.on{background:#e63946;border-color:#e63946;color:#fff}',
-    '#bkOverlay .toggle button.on.idle{background:#d7dee4;border-color:#d7dee4;color:#5b6b76}',
+    '#bkOverlay .wkrow{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:14px}',
+    '#bkOverlay .wkrow b{font-size:17px}',
+    '#bkOverlay .wkSwitch{position:relative;flex:none;width:176px;height:48px;border:0;cursor:pointer;border-radius:99px;padding:0;color:#fff;font:700 17px/1 -apple-system,sans-serif;transition:background .25s ease}',
+    '#bkOverlay .wkSwitch.busy{background:#E53935}#bkOverlay .wkSwitch.idle{background:#0077D6}',
+    '#bkOverlay .wkSwitch .knob{position:absolute;top:4px;left:4px;width:40px;height:40px;border-radius:50%;background:#fff;box-shadow:0 1px 5px rgba(0,0,0,.25);transition:transform .25s ease}',
+    '#bkOverlay .wkSwitch.busy .knob{transform:translateX(128px)}',
+    '#bkOverlay .wkSwitch .lab{display:block;text-align:center;transition:padding .25s ease}#bkOverlay .wkSwitch.idle .lab{padding-left:44px}#bkOverlay .wkSwitch.busy .lab{padding-right:44px}',
     '#bkOverlay .dates{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px}',
     '#bkOverlay .date{flex:none;border:1.5px solid ' + TH.line + ';background:transparent;color:' + TH.text + ';border-radius:14px;padding:8px 10px;font-size:13px;cursor:pointer;text-align:center}',
     '#bkOverlay .date b{display:block;font-size:15px}#bkOverlay .date small{display:block;color:#c81e2b;font-size:11px}',
@@ -211,7 +216,8 @@
     if (!pill) return;
     var busy = !!state.busy;
     pill.className = busy ? 'busy' : 'idle'; pill.id = 'bkPill';
-    pill.innerHTML = '<span class="d"></span>' + (busy ? '做事中' : '沒做事');
+    pill.innerHTML = '<span class="knob"></span><span class="lab">' + (busy ? '做事中' : '沒做事') + '</span>';
+    pill.setAttribute('aria-label', busy ? '做事中，點一下切換為沒做事' : '沒做事，點一下切換為做事中');
     pill.title = busy && state.since ? '自 ' + state.since + ' 開始，點一下切換' : '點一下切換做事中／沒做事';
   }
   function renderBadge() {
@@ -664,9 +670,8 @@
     var wd = ['日', '一', '二', '三', '四', '五', '六'];
     el.innerHTML =
       '<div class="card"><h1>老點預約（測試版）</h1><div class="sub">' + esc(code()) + ' 老師・' + esc(bkData.store || '') + '</div>' +
-      '<div class="toggle"><button type="button" id="bkBusy" class="' + (st.busy ? 'on' : '') + '">● 做事中' + (st.busy && st.sinceText ? ' ' + esc(st.sinceText) + ' 起' : '') + '</button>' +
-      '<button type="button" id="bkIdle" class="' + (!st.busy ? 'on idle' : '') + '">沒做事</button></div>' +
-      '<div class="sub" style="margin-top:8px">客人端同步顯示你的狀態</div></div>' +
+      '<div class="wkrow"><b>目前工作狀態</b><button type="button" id="bkSwitch" class="wkSwitch ' + (st.busy ? 'busy' : 'idle') + '" aria-label="' + (st.busy ? '做事中，點一下切換為沒做事' : '沒做事，點一下切換為做事中') + '"><span class="knob"></span><span class="lab">' + (st.busy ? '做事中' : '沒做事') + '</span></button></div>' +
+      '<div class="sub" style="margin-top:8px">客人端同步顯示：' + (st.busy ? '忙碌中' + (st.sinceText ? '（自 ' + esc(st.sinceText) + ' 開始）' : '') : '空閒中（可預約）') + '</div></div>' +
       '<div class="sec"><b>近期預約</b>' + (pending ? '<span class="badge">未處理 ' + pending + '</span>' : '') + '</div>' +
       ((bkData.bookings || []).length ? bkData.bookings.map(function (b) {
         var pend = b.status === 'pending';
@@ -696,8 +701,7 @@
           '<div class="row"><select id="bkAItem">' + (bkData.items || []).map(function (it, i) { return '<option' + (i === 2 ? ' selected' : '') + '>' + esc(it.name) + '</option>'; }).join('') + '</select></div>' +
           '<button class="btn" id="bkASubmit" style="margin-top:12px">新增預約</button><div class="err" id="bkAErr"></div></div>'
         : '<div style="max-width:460px;margin:0 auto"><button class="btn ghost" id="bkAOpen">＋ 輸入櫃台拿到的預約</button></div>');
-    document.getElementById('bkBusy').addEventListener('click', function () { bkSetBusy(true); });
-    document.getElementById('bkIdle').addEventListener('click', function () { bkSetBusy(false); });
+    document.getElementById('bkSwitch').addEventListener('click', function () { bkSetBusy(!st.busy); });
     el.querySelectorAll('[data-bklockdate]').forEach(function (b) { b.addEventListener('click', function () { bkLockDate = b.dataset.bklockdate; renderTeacherPage(); }); });
     el.querySelectorAll('[data-bklock]').forEach(function (b) { b.addEventListener('click', function () { bkToggleLock(b.dataset.bklock); }); });
     el.querySelectorAll('[data-bkhandle]').forEach(function (b) { b.addEventListener('click', function () { bkAct('/api/booking/teacher/handle', b.dataset.bkhandle); }); });

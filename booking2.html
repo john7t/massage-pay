@@ -37,10 +37,12 @@ input,select{flex:1;border:1.5px solid var(--line);border-radius:12px;padding:11
 .btn:disabled{opacity:.5}.btn.ghost{background:transparent;color:var(--accent);border:1.5px dashed var(--line);box-shadow:none;font-size:15px}
 .note{text-align:center;color:var(--sub);font-size:13px;margin-top:9px;line-height:1.6}
 .err{color:#c81e2b;font-size:13.5px;text-align:center;margin-top:10px;min-height:18px;line-height:1.5}
-.toggle{display:flex;background:var(--soft);border-radius:999px;padding:4px;margin-top:12px}
-.toggle button{flex:1;border:0;background:transparent;text-align:center;padding:10px 0;border-radius:999px;font-size:15px;font-weight:700;color:var(--sub);cursor:pointer}
-.toggle button.on{background:#e63946;color:#fff;box-shadow:0 3px 10px rgba(230,57,70,.35)}
-.toggle button.on.idle{background:#8aa3b5;box-shadow:none}
+.wkrow{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:14px}.wkrow b{font-size:17px}
+.wkSwitch{position:relative;flex:none;width:176px;height:48px;border:0;cursor:pointer;border-radius:999px;padding:0;color:#fff;font:700 17px/1 -apple-system,sans-serif;transition:background .25s ease}
+.wkSwitch.busy{background:#E53935}.wkSwitch.idle{background:#0077D6}
+.wkSwitch .knob{position:absolute;top:4px;left:4px;width:40px;height:40px;border-radius:50%;background:#fff;box-shadow:0 1px 5px rgba(0,0,0,.25);transition:transform .25s ease}
+.wkSwitch.busy .knob{transform:translateX(128px)}
+.wkSwitch .lab{display:block;text-align:center;transition:padding .25s ease}.wkSwitch.idle .lab{padding-left:44px}.wkSwitch.busy .lab{padding-right:44px}
 .sec{display:flex;justify-content:space-between;align-items:center;margin:14px 2px 9px}
 .sec b{font-size:16.5px}.badge{background:#e63946;color:#fff;font-size:12px;font-weight:800;border-radius:999px;padding:2px 9px}
 .bk{display:flex;flex-wrap:wrap;align-items:center;gap:8px;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:11px 12px;margin-bottom:8px}
@@ -63,7 +65,7 @@ input,select{flex:1;border:1.5px solid var(--line);border-radius:12px;padding:11
 <div class="wrap" id="app"><div class="card"><h1>老點預約</h1><div class="sub">載入中…</div></div></div>
 <div class="snowman" id="snowman">⛄</div>
 <script>
-/* booking2.html v1.0-007 — 老點預約（客人頁 + 老師頁 + TG Mini App 同檔）
+/* booking2.html v1.0-008 — 老點預約（客人頁 + 老師頁 + TG Mini App 同檔）
    舊 booking.html 為老師自約舊頁（已整合進 index、隱藏保留不刪），故新頁用 2 系列命名。
    用法：客人 booking2.html?code=122 或 LIFF ?bk=122 ／ 老師 booking2.html?teacher=1&code=122 ／ TG Mini App 直接開啟（自動偵測）。
    後端介面（worker/booking.js 實際路徑；身分帶 code + LINE accessToken（若有）/
@@ -131,7 +133,7 @@ input,select{flex:1;border:1.5px solid var(--line);border-radius:12px;padding:11
     }
     return out;
   }
-  var mock = { busy: true, since: '14:20' };
+  var mock = { busy: qs.get('busy') !== '0', since: '14:20' };
   function mockApi(path, body) {
     var days = mockDays();
     var st = { busy: mock.busy, since: mock.busy ? Date.now() - 3600000 : null, sinceText: mock.busy ? mock.since : null };
@@ -381,9 +383,8 @@ input,select{flex:1;border:1.5px solid var(--line);border-radius:12px;padding:11
       app.innerHTML =
         (tg ? '<div class="tgbar"><span>✕ 關閉</span><b>雲心閣預約頁</b><span>⋯</span></div>' : '') +
         '<div class="card"><h1>' + esc(t.code || code) + ' 老師的預約</h1><div class="sub">' + esc(t.store || '') + '</div>' +
-        '<div class="toggle"><button type="button" id="tBusy" class="' + (st.busy ? 'on' : '') + '">● 做事中' + (st.busy && st.sinceText ? ' ' + esc(st.sinceText) + ' 起' : '') + '</button>' +
-        '<button type="button" id="tIdle" class="' + (!st.busy ? 'on idle' : '') + '">沒做事</button></div>' +
-        '<div class="note">客人端同步顯示你的狀態</div></div>' +
+        '<div class="wkrow"><b>目前工作狀態</b><button type="button" id="tSwitch" class="wkSwitch ' + (st.busy ? 'busy' : 'idle') + '" aria-label="' + (st.busy ? '做事中，點一下切換為沒做事' : '沒做事，點一下切換為做事中') + '"><span class="knob"></span><span class="lab">' + (st.busy ? '做事中' : '沒做事') + '</span></button></div>' +
+        '<div class="note">客人端同步顯示：' + (st.busy ? '忙碌中' + (st.sinceText ? '（自 ' + esc(st.sinceText) + ' 開始）' : '') : '空閒中（可預約）') + '</div></div>' +
         '<div class="sec"><b>近期預約</b>' + (pending ? '<span class="badge">未處理 ' + pending + '</span>' : '') + '</div>' +
         ((data.bookings || []).length ? data.bookings.map(function (b) {
           var pend = b.status === 'pending';
@@ -411,8 +412,7 @@ input,select{flex:1;border:1.5px solid var(--line);border-radius:12px;padding:11
             '<div class="row"><select id="aItem">' + (data.items || []).map(function (it, i) { return '<option' + (i === 2 ? ' selected' : '') + '>' + esc(it.name) + '</option>'; }).join('') + '</select></div>' +
             '<button class="btn" id="aSubmit" style="margin-top:12px">新增預約</button><div class="err" id="aErr"></div></div>'
           : '<button class="btn ghost" id="aOpen">＋ 輸入櫃台拿到的預約</button>');
-      document.getElementById('tBusy').addEventListener('click', function () { setBusy(true); });
-      document.getElementById('tIdle').addEventListener('click', function () { setBusy(false); });
+      document.getElementById('tSwitch').addEventListener('click', function () { setBusy(!st.busy); });
       app.querySelectorAll('[data-lockdate]').forEach(function (b) { b.addEventListener('click', function () { lockDate = b.dataset.lockdate; render(); }); });
       app.querySelectorAll('[data-lock]').forEach(function (b) { b.addEventListener('click', function () { toggleLock(b.dataset.lock); }); });
       app.querySelectorAll('[data-handle]').forEach(function (b) { b.addEventListener('click', function () { actBooking('/api/booking/teacher/handle', b.dataset.handle); }); });
