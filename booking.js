@@ -1,4 +1,4 @@
-/* booking.js v1.0-030 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
+/* booking.js v1.0-031 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
    功能：頂部 #編號 旁「做事中（紅）/沒做事（灰）」切換、自約按鈕小紅點、
          預約設定入口（老師端 TG-only：1綁TG 2認領此設備，完成後收合並顯示給客人綁定；
          LINE 綁定保留為備份認證次要入口：方式一 LINE 登入按鈕、方式二主動式認證貼碼）。
@@ -698,6 +698,17 @@
     });
   };
 
+
+  /* 主動式認證 pending 持久化（PWA 修復 2026-12-24）：claim/綁定碼存 localStorage，
+     切去 LINE 貼碼、PWA 被系統回收重開後同碼續查，不重產新碼、不空白。 */
+  var OB_PENDING_KEY = 'onboard-pending-v1';
+  function obSavePending(p) { try { localStorage.setItem(OB_PENDING_KEY, JSON.stringify(p)); } catch (e) {} }
+  function obLoadPending() {
+    try { var p = JSON.parse(localStorage.getItem(OB_PENDING_KEY) || 'null');
+      /* 已貼碼驗證的 claim 過期後後端仍可領（used 分支不查到期），寬限 30 分鐘續查 */
+      return p && p.claimToken && p.bindCode && p.expiresAt + 30 * 60000 > Date.now() ? p : null; } catch (e) { return null; }
+  }
+  function obClearPending() { try { localStorage.removeItem(OB_PENDING_KEY); } catch (e) {} }
   function obFallback(lang, onProceed, mode) {
     var T = obTexts(lang);
     var old = document.getElementById('obLineFallback'); if (old) old.remove();
@@ -712,11 +723,32 @@
       '<div id="obMsg" style="color:#c81e2b;font-size:13px;text-align:center;margin-top:10px;min-height:16px"></div>' +
       '</div>';
     document.body.appendChild(wrap);
-    var msg = wrap.querySelector('#obMsg'), pending = null, obClaim = '';
-    obApi('/api/booking/onboard/line-code', {}).then(function (j) {
-      if (!j.ok) throw new Error(j.message || T.fail);
-      obClaim = j.claimToken || '';
-      pending = { value: String(j.bindCode || ''), pasteText: j.pasteText || ('綁定碼 ' + String(j.bindCode || '')) };
+    var msg = wrap.querySelector('#obMsg'), pending = null, obClaim = '', checking = false, finished = false;
+    function doCheck(auto) {
+      if (checking || finished || !obClaim) return;
+      checking = true;
+      if (!auto) { msg.style.color = '#6b6b70'; msg.textContent = T.checking; }
+      obApi('/api/booking/onboard/claim', { claimToken: obClaim }).then(function (j) {
+        checking = false;
+        if (j.ok && j.state === 'bound') {
+          finished = true; obClearPending();
+          if (j.syncToken) { try { localStorage.setItem('d1-sync-token', j.syncToken); } catch (e) {} }
+          try { var M = window.MP || {}; M.clearLineLogoutFlag && M.clearLineLogoutFlag();
+            if (j.uid && M.setMyLineUserId) M.setMyLineUserId(j.uid); } catch (e) {}
+          msg.style.color = '#06a847'; msg.textContent = T.okBound;
+          try { localStorage.removeItem('onboard-flow-marker'); } catch (e) {}
+          setTimeout(function () { wrap.remove(); if (onProceed) onProceed(j.code || ''); }, 600);
+        } else if (j.ok && j.state === 'unbound') {
+          finished = true; obClearPending();
+          obSaveAuth(j, lang);
+          msg.style.color = '#06a847'; msg.textContent = mode === 'index' ? T.okNewIndex : T.okNew;
+          try { localStorage.removeItem('onboard-flow-marker'); } catch (e) {}
+          setTimeout(function () { wrap.remove(); if (onProceed) onProceed(''); }, 600);
+        } else if (!auto) { msg.style.color = '#c81e2b'; msg.textContent = j.ok ? T.notYet : (j.message || T.notYet); }
+        if (!j.ok && (j.error === 'claim_expired' || j.error === 'claim_not_found' || j.error === 'claim_used')) obClearPending();
+      }).catch(function () { checking = false; if (!auto) { msg.style.color = '#c81e2b'; msg.textContent = T.notYet; } });
+    }
+    function renderCode() {
       wrap.querySelector('#obCodeBox').innerHTML =
         '<div style="color:#6b6b70;font-size:13px;letter-spacing:2px;text-align:center;margin-top:14px">綁 定 碼</div>' +
         '<div style="font-size:44px;font-weight:900;letter-spacing:8px;color:#06a847;text-align:center;margin:4px 0">' + esc(pending.value) + '</div>' +
@@ -725,25 +757,30 @@
         '<a href="' + esc(OA_FALLBACK) + '" target="_blank" rel="noopener" style="display:block;width:100%;box-sizing:border-box;text-align:center;text-decoration:none;background:#06c755;color:#fff;font-size:16.5px;font-weight:700;border-radius:16px;padding:14px;margin-top:12px">' + esc(T.openOA) + '</a>' +
         '<button id="obCheck" style="display:block;width:100%;border:0;cursor:pointer;background:#0b84c6;color:#fff;font-size:16.5px;font-weight:700;border-radius:16px;padding:14px;margin-top:12px">' + esc(T.check) + '</button>';
       wrap.querySelector('#obCopy').addEventListener('click', function () { copyText(pending.pasteText, this); });
-      wrap.querySelector('#obCheck').addEventListener('click', function () {
-        msg.style.color = '#6b6b70'; msg.textContent = T.checking;
-        obApi('/api/booking/onboard/claim', { claimToken: obClaim }).then(function (j) {
-          if (j.ok && j.state === 'bound') {
-            if (j.syncToken) { try { localStorage.setItem('d1-sync-token', j.syncToken); } catch (e) {} }
-            try { var M = window.MP || {}; M.clearLineLogoutFlag && M.clearLineLogoutFlag();
-              if (j.uid && M.setMyLineUserId) M.setMyLineUserId(j.uid); } catch (e) {}
-            msg.style.color = '#06a847'; msg.textContent = T.okBound;
-            try { localStorage.removeItem('onboard-flow-marker'); } catch (e) {}
-            setTimeout(function () { wrap.remove(); if (onProceed) onProceed(j.code || ''); }, 600);
-          } else if (j.ok && j.state === 'unbound') {
-            obSaveAuth(j, lang);
-            msg.style.color = '#06a847'; msg.textContent = mode === 'index' ? T.okNewIndex : T.okNew;
-            try { localStorage.removeItem('onboard-flow-marker'); } catch (e) {}
-            setTimeout(function () { wrap.remove(); if (onProceed) onProceed(''); }, 600);
-          } else { msg.style.color = '#c81e2b'; msg.textContent = j.ok ? T.notYet : (j.message || T.notYet); }
-        }).catch(function () { msg.style.color = '#c81e2b'; msg.textContent = T.notYet; });
-      });
-    }).catch(function (e) { msg.textContent = (e && e.message) || T.fail; });
+      wrap.querySelector('#obCheck').addEventListener('click', function () { doCheck(false); });
+    }
+    /* 回到 PWA/頁面自動檢查：切去 LINE 貼碼後回來不用再按，驗證完成直接進系統 */
+    function onReturn() { if (document.visibilityState === 'visible') doCheck(true); }
+    document.addEventListener('visibilitychange', onReturn);
+    window.addEventListener('pageshow', onReturn);
+    window.addEventListener('focus', onReturn);
+    var saved = obLoadPending();
+    if (saved && saved.mode === (mode || '')) {
+      /* 重開/恢復：同一組碼續查，不重產 */
+      obClaim = saved.claimToken;
+      pending = { value: saved.bindCode, pasteText: saved.pasteText };
+      renderCode();
+      doCheck(true);
+    } else {
+      obApi('/api/booking/onboard/line-code', {}).then(function (j) {
+        if (!j.ok) throw new Error(j.message || T.fail);
+        obClaim = j.claimToken || '';
+        pending = { value: String(j.bindCode || ''), pasteText: j.pasteText || ('綁定碼 ' + String(j.bindCode || '')) };
+        obSavePending({ claimToken: obClaim, bindCode: pending.value, pasteText: pending.pasteText,
+          expiresAt: Number(j.expiresAt) || (Date.now() + 600000), lang: lang || 'zh', mode: mode || '' });
+        renderCode();
+      }).catch(function (e) { msg.textContent = (e && e.message) || T.fail; });
+    }
   }
   window.__onboardLineFallback = obFallback;
   window.__onboardLineLogin = function (lang, onProceed, opts) {
@@ -993,9 +1030,30 @@
       }
     }).catch(function () { crChecking = false; });
   }
+
+  /* PWA 被回收重開：pending 主動式認證自動恢復面板+續查（同碼），驗證完成進系統，不空白 */
+  var obResumed = false;
+  function obResume() {
+    if (obResumed) return;
+    var p = obLoadPending(); if (!p) return;
+    obResumed = true;
+    obFallback(p.lang || lbLang(), function (boundCode) {
+      if (p.mode === 'index') {
+        if (boundCode && String(boundCode) === code()) { lbDone = true; lbUpload().then(function () { location.reload(); }); return; }
+        if (boundCode) { obConflictPanel(code(), p.lang); return; }
+        window.__onboardActiveBind(code(), settings().store || settings().storeSel || '', p.lang)
+          .then(function () { location.reload(); });
+        return;
+      }
+      if (boundCode) {
+        try { var st = settings(); st.code = boundCode; localStorage.setItem('app-settings', JSON.stringify(st)); } catch (e) {}
+      }
+      location.reload();
+    }, p.mode || undefined);
+  }
   new MutationObserver(function () { lbCheck(); crCheck(); }).observe(document.documentElement, { childList: true, subtree: true });
   setInterval(function () { lbCheck(); crCheck(); }, 60000);
-  if (document.readyState !== 'loading') { lbCheck(); crCheck(); } else document.addEventListener('DOMContentLoaded', function () { lbCheck(); crCheck(); });
+  if (document.readyState !== 'loading') { lbCheck(); crCheck(); obResume(); } else document.addEventListener('DOMContentLoaded', function () { lbCheck(); crCheck(); obResume(); });
 
   window.__bookingOpenSettings = openSettings;
 })();
