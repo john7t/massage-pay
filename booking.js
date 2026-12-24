@@ -1,4 +1,4 @@
-/* booking.js v1.0-026 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
+/* booking.js v1.0-027 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
    功能：頂部 #編號 旁「做事中（紅）/沒做事（灰）」切換、自約按鈕小紅點、
          預約設定入口（老師端 TG-only：1綁TG 2認領此設備，完成後收合並顯示給客人綁定；
          LINE 綁定保留為備份認證次要入口：方式一 LINE 登入按鈕、方式二主動式認證貼碼）。
@@ -554,7 +554,7 @@
       check: 'Đã dán, kiểm tra xác thực',
       paste: 'Nội dung dán: ', fail: 'Tạo mã thất bại, thử lại sau',
       notYet: 'Chưa xác thực, hãy dán mã vào tài khoản chính thức rồi kiểm tra lại',
-      okBound: '✓ Xác thực thành công, đang vào…', okNew: '✓ Xác thực thành công, hãy điền mã giáo viên và chi nhánh',
+      okBound: '✓ Xác thực thành công, đang vào…', okNew: '✓ Xác thực thành công, hãy điền mã giáo viên và chi nhánh', okNewIndex: '✓ Xác thực thành công, đang liên kết…',
       checking: 'Đang kiểm tra…', generating: 'Đang tạo mã liên kết…',
       conflict: 'Mã này đã được kích hoạt và đã liên kết với tài khoản LINE khác. Nếu là bạn, hãy nhấn để liên hệ quản lý.',
       notify: 'Liên hệ quản lý', close: 'Đóng', notifying: 'Đang gửi thông báo…'
@@ -565,7 +565,7 @@
       check: '已貼上，檢查驗證情形',
       paste: '貼上文字：', fail: '綁定碼產生失敗，請稍後再試',
       notYet: '尚未驗證完成，請把綁定碼貼到官方帳號送出後再檢查',
-      okBound: '✓ 驗證完成，進入下一步…', okNew: '✓ 驗證完成，請填寫老師編號與分店',
+      okBound: '✓ 驗證完成，進入下一步…', okNew: '✓ 驗證完成，請填寫老師編號與分店', okNewIndex: '✓ 驗證完成，綁定中…',
       checking: '檢查中…', generating: '產生綁定碼中…',
       conflict: '這個編號已經啟用，且已綁定 LINE 帳號。如果是你本人，請按此聯絡主管處理。',
       notify: '聯絡主管處理', close: '關閉', notifying: '通知主管中…'
@@ -625,7 +625,7 @@
       return j;
     }).catch(function () { return { ok: false, error: 'network', message: obTexts(lang || auth.lang).fail }; });
   };
-  function obFallback(lang, onProceed) {
+  function obFallback(lang, onProceed, mode) {
     var T = obTexts(lang);
     var old = document.getElementById('obLineFallback'); if (old) old.remove();
     var wrap = document.createElement('div');
@@ -664,7 +664,7 @@
             setTimeout(function () { wrap.remove(); if (onProceed) onProceed(j.code || ''); }, 600);
           } else if (j.ok && j.state === 'unbound') {
             obSaveAuth(j, lang);
-            msg.style.color = '#06a847'; msg.textContent = T.okNew;
+            msg.style.color = '#06a847'; msg.textContent = mode === 'index' ? T.okNewIndex : T.okNew;
             try { localStorage.removeItem('onboard-flow-marker'); } catch (e) {}
             setTimeout(function () { wrap.remove(); if (onProceed) onProceed(''); }, 600);
           } else { msg.style.color = '#c81e2b'; msg.textContent = j.ok ? T.notYet : (j.message || T.notYet); }
@@ -731,6 +731,129 @@
       } catch (e) { fail(); }
     })();
   };
+
+
+  /* ── index 未綁 LINE 搬家彈窗（Chuan 2026-12-24 核准 p36）──
+     已設定編號的老師進 index，以編號查 bind/status lineBound，未綁才跳；
+     無關閉鈕、無先跳過，完成綁定上傳備份後自動消失。查不到狀態不跳（離線不鎖人），下輪再查。 */
+  function lbTexts(lang) {
+    return lang === 'vi' ? {
+      tag: 'Thông báo chuyển máy chủ・Liên kết LINE',
+      hello: 'Các thầy/cô thân mến:',
+      body: 'Hệ thống sắp chuyển sang máy chủ mới. Để lưu giữ dữ liệu của bạn, vui lòng hoàn tất liên kết tài khoản LINE. Sau khi liên kết, dữ liệu sẽ được tải lên sao lưu; khi chuyển sang máy chủ mới, đăng nhập lại LINE là có thể tải dữ liệu của bạn từ mạng xuống.',
+      blessing: 'Giáng sinh vui vẻ, chúc bạn bình an trong mùa lễ',
+      login: 'Đăng nhập LINE để liên kết',
+      active: 'Không đăng nhập được LINE? Hãy xác thực chủ động',
+      note: 'Hoàn tất liên kết, thông báo này sẽ tự biến mất',
+      binding: 'Đang liên kết và tải lên sao lưu…',
+      done: '✓ Liên kết hoàn tất, đã tải lên sao lưu',
+      fail: 'Liên kết thất bại, vui lòng thử lại',
+      conflict: 'Tài khoản LINE này đã liên kết với mã giáo viên khác. Nếu là bạn, hãy nhấn để liên hệ quản lý.'
+    } : {
+      tag: '搬家通知・綁定 LINE 帳號',
+      hello: '各位老師好：',
+      body: '系統要搬新主機了，為了保存你的資料，請完成綁定 LINE 帳號，綁定後會上傳備份你的資料，在換成新主機後，重新登入 LINE 帳號後，會從網路上下載你的資料。',
+      blessing: '聖誕節快樂，佳節平安',
+      login: '登入 LINE 帳號綁定',
+      active: '無法完成 LINE 登入？改以主動式認證方式驗證',
+      note: '完成綁定後此通知會自動消失',
+      binding: '綁定中，正在上傳備份…',
+      done: '✓ 綁定完成，已上傳備份',
+      fail: '綁定失敗，請再試一次',
+      conflict: '這個 LINE 帳號已綁定其他老師編號。如果是你本人，請按此聯絡主管處理。'
+    };
+  }
+  var lbCheckedCode = '', lbChecking = false, lbDone = false;
+  function lbLang() { return settings().lang === 'vi' ? 'vi' : 'zh'; }
+  function lbUpload() {
+    var M = window.MP || {}, st = settings();
+    if (MOCK || !M.d1BackupSubmit) return Promise.resolve({ ok: true });
+    return M.d1BackupSubmit(code(), st.year || new Date().getFullYear()).catch(function () { return { ok: false }; });
+  }
+  function lbFinish(wrap, T) {
+    lbDone = true;
+    var msg = wrap.querySelector('#lbMsg');
+    msg.style.color = '#5b7d94'; msg.textContent = T.binding;
+    lbUpload().then(function () {
+      msg.style.color = '#06a847'; msg.textContent = T.done;
+      setTimeout(function () { wrap.remove(); }, 1000);
+    });
+  }
+  function lbFail(wrap, T, text) {
+    var msg = wrap.querySelector('#lbMsg');
+    msg.style.color = '#c81e2b'; msg.textContent = text || T.fail;
+    var b1 = wrap.querySelector('#lbLogin'), b2 = wrap.querySelector('#lbActive');
+    if (b1) b1.disabled = false; if (b2) b2.disabled = false;
+  }
+  function lbBindViaToken(wrap, T, lang, retried) {
+    var M = window.MP || {}, tk = accessToken();
+    if (MOCK) { lbFinish(wrap, T); return; }
+    if (!tk || !M.d1BindLine) { lbActive(wrap, T, lang); return; }
+    M.d1BindLine(code(), tk).then(function (j) {
+      if (j && j.ok) { lbFinish(wrap, T); return; }
+      if (j && j.error === 'no_backup' && !retried) {
+        lbUpload().then(function () { lbBindViaToken(wrap, T, lang, true); }); return;
+      }
+      if (j && /conflict|bound_other/.test(j.error || '')) { lbFail(wrap, T, T.conflict); return; }
+      lbFail(wrap, T);
+    }).catch(function () { lbFail(wrap, T); });
+  }
+  function lbActive(wrap, T, lang) {
+    obFallback(lang, function (boundCode) {
+      if (boundCode) {
+        if (String(boundCode) === code()) lbFinish(wrap, T);
+        else { lbFail(wrap, T, T.conflict); obConflictPanel(code(), lang); }
+        return;
+      }
+      window.__onboardActiveBind(code(), settings().store || settings().storeSel || '', lang)
+        .then(function (j) {
+          if (j && j.ok) lbFinish(wrap, T);
+          else if (!(j && (j.conflict || j.error === 'code_conflict'))) lbFail(wrap, T, (j && j.message) || T.fail);
+          else lbFail(wrap, T, T.conflict);
+        });
+    }, 'index');
+  }
+  function lbShow() {
+    if (document.getElementById('lbPopup')) return;
+    var lang = lbLang(), T = lbTexts(lang);
+    var wrap = document.createElement('div'); wrap.id = 'lbPopup';
+    wrap.innerHTML =
+      '<div style="position:fixed;inset:0;background:rgba(18,45,66,.42);z-index:99994"></div>' +
+      '<div style="position:fixed;left:0;right:0;bottom:0;z-index:99995;background:#fff;color:#173a52;border-radius:28px 28px 0 0;box-shadow:0 -10px 36px rgba(20,60,90,.28);padding:14px 24px calc(env(safe-area-inset-bottom,0px) + 30px);font-family:-apple-system,BlinkMacSystemFont,sans-serif;max-height:92vh;overflow-y:auto">' +
+      '<div style="max-width:460px;margin:0 auto">' +
+      '<div style="width:44px;height:5px;border-radius:99px;background:#d5e2ec;margin:0 auto 18px"></div>' +
+      '<span style="display:inline-block;background:#e1f2fd;color:#0b84c6;font-size:12px;font-weight:700;border-radius:99px;padding:3px 10px">' + esc(T.tag) + '</span>' +
+      '<div style="font-size:16.5px;line-height:1.75;color:#243b4d;margin-top:14px;background:#e8f3fc;border:1px solid #cfe3f2;border-radius:16px;padding:16px 18px 14px">' +
+      '<b>' + esc(T.hello) + '</b><br>' + esc(T.body) +
+      '<div style="margin-top:12px;color:#0b6aa3;font-weight:700">' + esc(T.blessing) + '</div>' +
+      '<div style="text-align:right;font-size:16.5px;font-weight:800;color:#173a52;margin-top:10px">122' +
+      '<span style="display:block;font-size:13px;font-weight:600;color:#5b7d94;margin-top:2px">12/24</span></div></div>' +
+      '<button id="lbLogin" style="display:block;width:100%;border:0;cursor:pointer;background:#06c755;color:#fff;text-align:center;font-size:17px;font-weight:800;border-radius:16px;padding:15px;margin-top:18px;box-shadow:0 6px 16px rgba(6,199,85,.3)">' + esc(T.login) + '</button>' +
+      '<button id="lbActive" style="display:block;width:100%;border:1.5px solid #cfe3f2;cursor:pointer;background:#fff;color:#0b84c6;text-align:center;font-size:15.5px;font-weight:700;border-radius:16px;padding:13px;margin-top:11px">' + esc(T.active) + '</button>' +
+      '<div id="lbMsg" style="color:#c81e2b;font-size:13px;text-align:center;margin-top:12px;min-height:16px"></div>' +
+      '<div style="color:#5b7d94;font-size:12.5px;text-align:center;margin-top:4px">' + esc(T.note) + '</div>' +
+      '</div></div>';
+    document.body.appendChild(wrap);
+    wrap.querySelector('#lbLogin').addEventListener('click', function () {
+      this.disabled = true; wrap.querySelector('#lbActive').disabled = true;
+      window.__onboardLineLogin(lang, function () { lbBindViaToken(wrap, T, lang, false); });
+    });
+    wrap.querySelector('#lbActive').addEventListener('click', function () { lbActive(wrap, T, lang); });
+  }
+  function lbCheck() {
+    var c = code();
+    if (!c || lbDone || lbChecking || lbCheckedCode === c) return;
+    if (!document.getElementById('bkPill')) return; /* 只在 index 主畫面（已設定編號進首頁）跳，歡迎頁不跳 */
+    if (overlay) return; /* 設定 overlay 開著先不跳，關閉後下輪再查 */
+    lbChecking = true;
+    api('/api/booking/bind/status', {}).then(function (j) {
+      lbChecking = false; lbCheckedCode = c;
+      if (j && !j.lineBound) lbShow();
+    }).catch(function () { lbChecking = false; /* 查不到不跳，60 秒後再查 */ });
+  }
+  new MutationObserver(function () { lbCheck(); }).observe(document.documentElement, { childList: true, subtree: true });
+  setInterval(lbCheck, 60000);
+  if (document.readyState !== 'loading') lbCheck(); else document.addEventListener('DOMContentLoaded', lbCheck);
 
   window.__bookingOpenSettings = openSettings;
 })();
