@@ -1,4 +1,4 @@
-/* booking.js v1.0-027 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
+/* booking.js v1.0-028 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
    功能：頂部 #編號 旁「做事中（紅）/沒做事（灰）」切換、自約按鈕小紅點、
          預約設定入口（老師端 TG-only：1綁TG 2認領此設備，完成後收合並顯示給客人綁定；
          LINE 綁定保留為備份認證次要入口：方式一 LINE 登入按鈕、方式二主動式認證貼碼）。
@@ -142,7 +142,11 @@
     '#bkOverlay .collapse .ok{color:#06a34a;font-weight:800;font-size:14px}',
     '#bkOverlay .collapse .chev{color:' + TH.sub + ';font-size:18px;margin-left:8px}',
     '#bkOverlay .inp{display:block;width:100%;box-sizing:border-box;border:1.5px solid ' + TH.line + ';border-radius:14px;padding:13px;font-size:22px;font-weight:800;letter-spacing:6px;text-align:center;color:' + TH.text + ';background:#fff;margin-top:12px}',
-    '#bkOverlay .dlrow{display:flex;gap:10px;margin-top:12px}#bkOverlay .dlrow .btn{flex:1;margin-top:0;font-size:14.5px;padding:12px 6px}'
+    '#bkOverlay .dlrow{display:flex;gap:10px;margin-top:12px}#bkOverlay .dlrow .btn{flex:1;margin-top:0;font-size:14.5px;padding:12px 6px}',
+    '#bkOverlay .notice{background:' + TH.soft + ';border:1px solid ' + TH.line + '}',
+    '#bkOverlay .notice h2{font-size:17px;margin:0 0 10px;color:' + TH.accent + '}',
+    '#bkOverlay .notice p{font-size:14.5px;line-height:1.75;margin:0 0 12px;color:' + TH.text + '}',
+    '#bkOverlay .notice p:last-child{margin-bottom:0}'
   ].join('');
   document.head.appendChild(style);
 
@@ -249,6 +253,29 @@
     if (url) return '<div class="qrwrap"><img alt="QRcode" src="' + esc(url) + '"><div class="qrcap">' + cap + '</div></div>';
     return '<div class="qrcap" style="margin-top:10px">' + cap + '</div>';
   }
+
+  function noticeHtml() {
+    var vi = settings().lang === 'vi';
+    var paras = vi ? [
+      'Gần đây có thêm trang đặt lịch cho khách quen. Trang đặt lịch không mở cho tất cả khách, vì quầy lễ tân sẽ không chủ động xác nhận giúp. Sau khi khách quen để lại tin nhắn muốn đặt lịch, giáo viên vẫn cần tự xác nhận với quầy lễ tân xem thời gian khách muốn đặt có được không.',
+      'Chủ yếu là trang đặt lịch khách quen này dùng để giáo viên mỗi ngày trước khi vào ca hỏi quầy lễ tân hôm nay có khách quen nào không, nếu có thì ghi lại thời gian và liệu trình của khách quen, nhập vào trang đặt lịch này. Ngoài ra giáo viên nhập thêm thông tin ngày nghỉ của mình, như vậy khách quen có thể xem trên trang: 1. Hôm nay bạn có đi làm không 2. Lát nữa bạn có nhận khách được không',
+      'Tất nhiên việc có nhận được hay không là không chắc chắn, ít nhất những khung giờ chắc chắn không nhận được sẽ chuyển thành màu xám, không chọn được.',
+      'Khách quen chỉ cần mở trang, chọn thời gian và liệu trình mình muốn, rồi gửi đi. Giáo viên làm xong việc, xác nhận với quầy lễ tân rồi có thể trả lời khách là được hay không được, hoặc thời gian quầy lễ tân cho phép.',
+      'Trang đặt lịch khách quen tuy không thể đặt lịch tức thời, nhưng ít nhất giảm bớt việc khách quen mỗi lần muốn đến đều phải hỏi: hôm nay bạn có đi làm không, lát nữa đến được không. Trang này cho khách một xác nhận sơ bộ và cung cấp thời gian khách muốn đến.',
+      'Ngoài ra ở góc phải trên của trang ghi số ca, có thêm trạng thái Đang làm / Không làm. Khi được gọi đi làm mà chưa biết liệu trình, bạn cũng có thể nhanh chóng ghi chú là mình đang làm. Khách quen khi đặt lịch cũng thấy được trạng thái của bạn, biết bạn đang làm thì biết bạn không thể trả lời ngay, nếu gấp thì gọi cho quầy lễ tân là nhanh nhất.',
+      'Vì vậy, trang đặt lịch khách quen là giáo viên đưa mã ghép cặp cho khách, khách mới đặt được bạn. Không có mã ghép cặp, khách không thể chỉ định bạn. Ngoài ra, thông báo trả lời qua LINE, bản miễn phí có giới hạn, nên thông báo đặt lịch của khách quen gửi cho giáo viên, tôi dự định dùng một APP khác. Vì vậy, để APP có thể thông báo đến bạn, cần thực hiện liên kết. Quy trình liên kết tôi đã thử đi thử lại nhiều lần, chắc là không có vấn đề gì, có vấn đề gì cứ nhắn cho tôi.'
+    ] : [
+      '最近增加老點預約頁，預約頁沒有要開放給所有客人，因為櫃台這裡不會主動幫忙確認，所以老點留下要預約的訊息後，還是要老師自己跟櫃台確認老點要預約時間是否可行。',
+      '主要是這個老點預約頁面，是在老師每天上班前跟櫃台問一下今天有無老點，有的話把記下老點的時間及課程，輸入在這個老點預約頁面，另外老師再輸入自己的休假資料，這樣一來，老點就能從頁面上看到 1.你今天有沒有上班 2.等下你能不能接',
+      '當然能不能接是不確定的 至少有確定不能接的時段會直接變成灰色不能選',
+      '老點只要打開 選他要的時間 課程 送出 ，老師做完事後跟櫃台確認後 就能傳給他 ok或不ok 或櫃台給可以的時間',
+      '老點預約頁面雖無法做到即時的預約，但至少能減少老點每次要來的時候，問的 你今天有上班嗎 等下能去嗎 能有一個初步的確認 並提供他要來的時間',
+      '另外在支數記錄的頁面右上角 新增了 做事中/沒做事 這在叫你使事時，不知道課程時，也能快速的註記你在做事，老點在預約時也能看見你的狀態，知道你在做事 就知道沒辦法立即回應，急的話打給櫃台是最快的。',
+      '所以，老點預約頁面，是老師給客人配對碼，客人才能約到你，沒配對碼，客人沒辦法指定你，另外，line回覆的通知，免費版本是有限制的，所以老師收到老點的預約通知，我打算用另外一套APP，所以，APP要能通知到你，要進行綁定作業，綁定流程我反覆試了好幾次，應該是沒什麼問題，有問題可以留言給我'
+    ];
+    return '<div class="card notice"><h2>' + (vi ? 'Giới thiệu trang đặt lịch khách quen' : '老點預約頁面說明') + '</h2>' +
+      paras.map(function (t) { return '<p>' + esc(t) + '</p>'; }).join('') + '</div>';
+  }
   function openSettings() {
     if (overlay) return;
     selfStarted = false; selfExpanded = false; pendingCode = null; codeGenerating = false;
@@ -263,6 +290,7 @@
       '<div class="card white" id="bkSelfCard"><div id="bkSelf"></div></div>' +
       '<div class="card" id="bkPairCard" style="display:none"><span class="tag">給客人綁定</span><div id="bkPair"></div></div>' +
       '<div class="card" id="bkLineCard"><div id="bkLine"></div></div>' +
+      noticeHtml() +
       '<div class="err" id="bkErr"></div>';
     document.body.appendChild(overlay);
     document.getElementById('bkClose').addEventListener('click', closeSettings);
