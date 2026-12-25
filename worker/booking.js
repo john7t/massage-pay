@@ -245,8 +245,8 @@ async function teacherAuth(env, body) {
     }
   }
   if (!code && body && body.code && body.syncToken) {
-    const row = await q1(env, 'SELECT code FROM sync_tokens WHERE token_hash=?', await sha256Hex(S(body.syncToken)));
-    if (row && normCode(row.code) === normCode(body.code)) { code = normCode(row.code); via = 'sync-token'; }
+    const row = await q1(env, 'SELECT code, line_user_id FROM sync_tokens WHERE token_hash=?', await sha256Hex(S(body.syncToken)));
+    if (row && normCode(row.code) === normCode(body.code)) { code = normCode(row.code); uid = S(row.line_user_id); via = 'sync-token'; }
   }
   if (!code) return null;
   /* 身分與指定編號不符時以登入身分為準（index 設定編號可能與 s2 登記編號不同），不擋下 */
@@ -1097,10 +1097,12 @@ export async function handleBooking(req, env, ctx, url) {
       `SELECT bound_line_user_id FROM personal_backups WHERE code IN (${inPh(codeVariants(code))})
          AND bound_line_user_id IS NOT NULL LIMIT 1`, ...codeVariants(code)).catch(() => null);
     let backupBound = !!lineRow || !!bkRow;
-    // LINE 內開啟且 accessToken uid 與 s2 登記 uid 相符（122/196 型）：自動回填備份綁定，
-    // 不再跳搬家彈窗；uid 不符不自動綁，照常引導。
+    // 設備已有 LINE 綁定編號並已上傳 D1（122/196 型）：自動回填備份綁定，不再跳搬家彈窗，
+    // 判定以 D1 backupBound 為準。來源：LINE accessToken uid 與 s2 登記相符，
+    // 或本機 syncToken（綁定後發的設備憑證）帶的 uid 且與 s2 登記不衝突；uid 衝突不自動綁。
+    const s2Uid = lineUid || (info0 && info0.lineUid) || '';
     if (!backupBound && path === '/api/booking/bind/status' && auth0 && auth0.uid &&
-        auth0.code === code && (lineUid === auth0.uid || (info0 && info0.lineUid === auth0.uid))) {
+        auth0.code === code && (s2Uid === auth0.uid || (auth0.via === 'sync-token' && !s2Uid))) {
       await backfillTeacherLine(env, code, auth0.uid, bindEnvLabel(req, body));
       await env.DB.prepare(
         `UPDATE personal_backups SET bound_line_user_id=?, claimed_at=COALESCE(claimed_at,?)

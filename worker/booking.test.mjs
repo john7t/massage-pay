@@ -1,6 +1,7 @@
 // 老點預約後端假 D1 測試（node:sqlite 記憶體 DB + fetch mock）
 // 跑法：node worker/booking.test.mjs（在 massage-pay 目錄下）
 import { readFileSync } from 'node:fs';
+import { createHash as sha256CreateHash } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { handleBooking, handleBookingLineEvent, handleTgUpdate,
   normPairCode, effectiveStatus, verifyTgInitData, parseLineCodeText, slotTimesFor, absMin, teacherBookingReady } from './booking.js';
@@ -504,9 +505,8 @@ ok('彙總軌跡舊→新排序', t124.recent.length >= 2
   && t124.recent.every((e, i, a) => i === 0 || a[i - 1].at <= e.at), JSON.stringify(t124.recent));
 ok('彙總帶第幾步與循環步號', t124.stepNo === 1 && t124.loops.some(l => l.stepNo === 1) && r.data.currentSteps.some(x => x.stepNo === 1), JSON.stringify(t124));
 // index 在 Safari/PWA 無 LIFF accessToken：已認領設備靠編號+syncToken 也要能載入
-const { createHash } = await import('node:crypto');
 db.prepare('INSERT INTO sync_tokens VALUES (?,?,?,?,?,?)')
-  .run(createHash('sha256').update('sync-122').digest('hex'), '122', 'Uteacher122', 'test', Date.now(), Date.now());
+  .run(sha256CreateHash('sha256').update('sync-122').digest('hex'), '122', 'Uteacher122', 'test', Date.now(), Date.now());
 r = await call('/api/booking/bind-progress/summary', { code: '122', syncToken: 'sync-122' });
 ok('無 accessToken 已認領設備 syncToken 可載入彙總', r.data.ok
   && (r.data.teachers || []).some(x => x.code === '124'), JSON.stringify(r.data));
@@ -606,6 +606,12 @@ ok('122 s2 uid 相符 status 自動回填 backupBound=true', r.data.backupBound 
 db.exec("INSERT INTO staff_codes VALUES ('198','古亭店',1)");
 r = await call('/api/booking/bind/status', { code: '198', accessToken: 'tok-teacher' });
 ok('uid 與編號 s2 登記不符不自動綁', r.data.backupBound === false, JSON.stringify(r.data));
+
+db.prepare('INSERT INTO sync_tokens VALUES (?,?,?,?,?,?)')
+  .run(sha256CreateHash('sha256').update('tok-sync-198').digest('hex'), '198', 'Uteacher198', '', Date.now(), Date.now());
+db.exec("INSERT INTO personal_backups VALUES ('198',2026,NULL,1,NULL)");
+r = await call('/api/booking/bind/status', { code: '198', syncToken: 'tok-sync-198' });
+ok('設備 syncToken 已綁+已上傳 status 自動回填 backupBound=true', r.data.backupBound === true, JSON.stringify(r.data));
 
 console.log(`\n結果：${pass} 通過 / ${fail} 失敗`);
 process.exit(fail ? 1 : 0);
