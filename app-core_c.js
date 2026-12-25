@@ -257,7 +257,7 @@ function LineRestoreBox({
       var st = LS.get('app-settings');
       var code = st && st.code || parsed.code;
       if (!code) throw new Error('備份缺少編號');
-      LS.set(`activated-${code}`, {
+      LS.set(`activated-${settings.code || code}`, {
         deviceId: M.getDeviceId(),
         ts: Date.now()
       });
@@ -484,6 +484,31 @@ function Onboarding({
     setCodeCheck('new');
     setMode('new');
   };
+  /* v1.14-078:歡迎頁只留一個 LINE 按鈕。登入後已綁編號者先查 D1 備份自動還原直接進系統,
+     無備份/未綁才進填表;還原失敗進填表並顯示原因,不靜默空白。 */
+  var enterAfterLine = async c => {
+    if (c) setCode(c);
+    if (c && window.__restoreCloudIfEmpty) {
+      setChecking(true);
+      try {
+        var rr = await window.__restoreCloudIfEmpty(c, lang);
+        if (rr && rr.restored) {
+          setChecking(false);
+          doActivate(Object.assign({}, rr.settings || {}, {
+            code: c,
+            deviceId: devId,
+            lang: rr.settings && rr.settings.lang || lang,
+            year: rr.settings && rr.settings.year || bizParts().y
+          }));
+          return;
+        }
+        if (rr && !rr.ok) setFieldErr(rr.message || '雲端備份還原失敗，請再試一次');
+      } catch (_e) {}
+      setChecking(false);
+    }
+    setMode('new');
+    setCodeCheck('new');
+  };
   useEffect(() => {
     if (!HIDE_COMPANY_FEATURES) return;
     var marker = (() => {
@@ -495,11 +520,7 @@ function Onboarding({
     })();
     if (!marker) return;
     if (marker === 'initial' && window.__onboardLineLogin) {
-      window.__onboardLineLogin(lang, c => {
-        if (c) setCode(c);
-        setMode('new');
-        setCodeCheck('new');
-      }, {
+      window.__onboardLineLogin(lang, enterAfterLine, {
         returned: true
       });
       return;
@@ -526,11 +547,7 @@ function Onboarding({
           } catch (_e) {}
           checkLightDataAndEnterForm(p.userId);
         } catch (_e) {
-          if (window.__onboardLineFallback) window.__onboardLineFallback(lang, c => {
-            if (c) setCode(c);
-            setMode('new');
-            setCodeCheck('new');
-          });
+          if (window.__onboardLineFallback) window.__onboardLineFallback(lang, enterAfterLine);
         }
       })();
       return;
@@ -1143,19 +1160,15 @@ function Onboarding({
     key: c,
     onClick: () => setLang(c),
     className: `min-h-[44px] text-sm font-semibold border-b-2 ${lang === c ? 'text-gray-100 border-[#06c755]' : 'text-gray-500 border-transparent'}`
-  }, l))), React.createElement(LineRestoreBox, {
-    lang: lang
-  }), HIDE_COMPANY_FEATURES ? React.createElement("button", {
+  }, l))), HIDE_COMPANY_FEATURES ? React.createElement(React.Fragment, null, React.createElement("button", {
     onClick: () => {
-      var proceed = c => {
-        if (c) setCode(c);
-        setMode('new');
-        setCodeCheck('new');
-      };
-      if (window.__onboardLineLogin) window.__onboardLineLogin(lang, proceed);else proceed('');
+      if (window.__onboardLineLogin) window.__onboardLineLogin(lang, enterAfterLine);else enterAfterLine('');
     },
-    className: "w-full py-4 rounded-xl font-bold text-lg bg-amber-600 text-white mt-2"
-  }, t.startUseBtn || '登入 LINE 帳號後開始使用') : React.createElement(React.Fragment, null, React.createElement("button", {
+    disabled: checking,
+    className: "w-full py-4 rounded-xl font-bold text-lg bg-amber-600 text-white mt-2 disabled:opacity-60"
+  }, checking ? lang === 'vi' ? 'Đang xử lý…' : '處理中…' : t.startUseBtn || '登入 LINE 帳號後開始使用'), React.createElement("p", {
+    className: "text-sm text-center text-gray-500"
+  }, lang === 'vi' ? 'Đã có sao lưu sẽ tự khôi phục, chưa có sẽ điền thông tin để bắt đầu' : '有備份會自動還原，沒有備份再填寫資料開始使用')) : React.createElement(React.Fragment, null, React.createElement("button", {
     onClick: () => {
       setMode('new');
       setCodeCheck(null);

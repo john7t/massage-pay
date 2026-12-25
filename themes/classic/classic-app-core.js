@@ -169,7 +169,7 @@ function LineRestoreBox({lang}){
       M.restorePersonalBackup(parsed);
       const st=LS.get('app-settings');const code=(st&&st.code)||parsed.code;
       if(!code)throw new Error('備份缺少編號');
-      LS.set(`activated-${code}`,{deviceId:M.getDeviceId(),ts:Date.now()});
+      LS.set(`activated-${settings.code||code}`,{deviceId:M.getDeviceId(),ts:Date.now()});
       setMsg(vi?'✓ Đã khôi phục, đang tải lại…':'✓ 已還原，即將重新整理');setTimeout(()=>location.reload(),1200);return;
     }catch(e){setMsg((vi?'Khôi phục thất bại: ':'還原失敗：')+String(e&&e.message||e))}
     setBusy(false);
@@ -200,9 +200,9 @@ function clearPending(){try{localStorage.removeItem(ONBOARD_PENDING_KEY)}catch(_
 
 function Onboarding({onComplete}){
   const[pending]=useState(()=>loadPending());
-  const pendActive=pending&&(pending.mode==='newTicket'||pending.mode==='forgotTicket');
+  const pendActive=pending&&(pending.mode==='newTicket'||pending.mode==='forgotTicket'||pending.mode==='new');
   const[mode,setMode]=useState(()=>pendActive?pending.mode:'choice');
-  const[lang,setLang]=useState(()=>(pending&&pending.lang)||'zh');const[code,setCode]=useState(()=>(pending&&pending.code)||'');const[err,setErr]=useState('');const[checking,setChecking]=useState(false);const[devId]=useState(()=>getDeviceId());const[stores,setStores]=useState(['龍山寺店']);const[store,setStore]=useState(()=>(pending&&pending.store)||'龍山寺店');const[agreed,setAgreed]=useState(false);const[agreeErr,setAgreeErr]=useState(false);const[email,setEmail]=useState('');const[restoreOffer,setRestoreOffer]=useState(null);const[restoreBusy,setRestoreBusy]=useState(false);const[restoreErr,setRestoreErr]=useState('');
+  const[lang,setLang]=useState(()=>(pending&&pending.lang)||'zh');const[code,setCode]=useState(()=>(pending&&pending.code)||'');const[err,setErr]=useState('');const[checking,setChecking]=useState(false);const[devId]=useState(()=>getDeviceId());const[stores,setStores]=useState(['龍山寺店']);const[store,setStore]=useState(()=>(pending&&pending.store)||'龍山寺店');const[agreed,setAgreed]=useState(()=>!!(pending&&pending.agreed));const[agreeErr,setAgreeErr]=useState(false);const[email,setEmail]=useState(()=>(pending&&pending.email)||'');const[restoreOffer,setRestoreOffer]=useState(null);const[restoreBusy,setRestoreBusy]=useState(false);const[restoreErr,setRestoreErr]=useState('');
   const[codeCheck,setCodeCheck]=useState(null); // null/checking/new/exists/error — 新老師啟動頁的編號檢查閘門
   const[gender,setGender]=useState(()=>(pending&&pending.gender)||'');const[shift,setShift]=useState(()=>(pending&&pending.shift)||'');
   const[workStart,setWorkStart]=useState(()=>(pending&&pending.workStart)||nextHalfHour());const[workEnd,setWorkEnd]=useState(()=>(pending&&pending.workEnd)||addHalfHourTime(nextHalfHour(),12));const[workEndTouched,setWorkEndTouched]=useState(false);
@@ -215,6 +215,7 @@ function Onboarding({onComplete}){
   const[lineRestoreBusy,setLineRestoreBusy]=useState(false);const[lineRestoreErr,setLineRestoreErr]=useState('');
   const[pendingActivateSettings,setPendingActivateSettings]=useState(()=>{try{const s=localStorage.getItem('onboard-pwd-settings');return s?JSON.parse(s):null}catch(_e){return null}}); // 密碼登入成功後暫存的settings,存localStorage是因為LINE登入會整頁重導轉,單純的React state會遺失
   const t=T[lang];
+  useEffect(()=>{if(mode!=='new')return;savePending({mode:'new',step:'form',code,lang,store,gender,shift,workStart,workEnd,agreed,email,updatedAt:Date.now()});try{window.__bindProgress&&window.__bindProgress.step('form',{step:'form',formCode:code,store,agreed})}catch(_e){}},[mode,code,lang,store,gender,shift,workStart,workEnd,agreed,email]);
   useEffect(()=>{loadStores().then(s=>{setStores(s);if(!pending)setStore(s[0]||'龍山寺店')})},[]);
   // 1.13版:輕資料自動預填。查backup-index.json裡有沒有這個LINE userId對應的輕量基本資料(店家/性別/班別/上下班時間),
   // 有就直接預填,沒有就維持空白,反正都是直接進填表單畫面,不再讓使用者額外選擇要不要還原
@@ -237,6 +238,20 @@ function Onboarding({onComplete}){
     setCodeCheck('new');
     setMode('new');
   };
+  // v1.14-078:歡迎頁只留一個 LINE 按鈕。登入後已綁編號者先查 D1 備份自動還原直接進系統,無備份/未綁才進填表
+  const enterAfterLine=async(c)=>{
+    if(c)setCode(c);
+    if(c&&window.__restoreCloudIfEmpty){
+      setChecking(true);
+      try{
+        const rr=await window.__restoreCloudIfEmpty(c,lang);
+        if(rr&&rr.restored){setChecking(false);doActivate(Object.assign({},rr.settings||{},{code:c,deviceId:devId,lang:(rr.settings&&rr.settings.lang)||lang,year:(rr.settings&&rr.settings.year)||bizParts().y}));return}
+        if(rr&&!rr.ok)setFieldErr(rr.message||'雲端備份還原失敗，請再試一次');
+      }catch(_e){}
+      setChecking(false);
+    }
+    setMode('new');setCodeCheck('new');
+  };
   // 1.13版:LINE登入會整頁重導轉離開再回來,用localStorage的flowMarker記住使用者是從哪條路徑觸發登入的,
   // 掛載時檢查有沒有殘留標記+已經拿到userId,決定回來後要接續顯示哪個畫面
   useEffect(()=>{
@@ -246,7 +261,7 @@ function Onboarding({onComplete}){
     // LINE 登入跳轉回來（或本機殘留 userId）：一律走 booking.js 查 userId 綁定編號，
     // 已綁帶編號進填表、未綁才空號碼填表，不可憑快取登入直接進空號碼畫面
     if(marker==='initial'&&window.__onboardLineLogin){
-      window.__onboardLineLogin(lang,c=>{if(c)setCode(c);setMode('new');setCodeCheck('new')},{returned:true});
+      window.__onboardLineLogin(lang,enterAfterLine,{returned:true});
       return;
     }
     const uid=getMyLineUserId();
@@ -261,7 +276,7 @@ function Onboarding({onComplete}){
         try{localStorage.removeItem('onboard-flow-marker')}catch(_e){}
         checkLightDataAndEnterForm(p.userId);
       }catch(_e){
-        if(window.__onboardLineFallback)window.__onboardLineFallback(lang,c=>{if(c)setCode(c);setMode('new');setCodeCheck('new')});
+        if(window.__onboardLineFallback)window.__onboardLineFallback(lang,enterAfterLine);
       }})();
       return;
     }
@@ -280,7 +295,6 @@ function Onboarding({onComplete}){
   // 抽成共用函式,啟動完成(doActivate)、匯入本地備份檔完成 這兩個「雲端可能還沒有這份最新資料」的情境都會呼叫
   const autoBackupIfLineBound=(settings)=>{
     try{
-      if(window.__restoreCloudIfEmpty){const rr=await window.__restoreCloudIfEmpty(code,lang);if(rr&&rr.restored){setChecking(false);doActivate(Object.assign({},rr.settings||baseSettings(),{code,email:normEmail(email)||(rr.settings&&rr.settings.email)||'',deviceId:devId}));return}if(rr&&!rr.ok){setChecking(false);setFieldErr(rr.message||'雲端備份還原失敗，請再試一次');return}}
       const lineUid=getMyLineUserId();
       if(lineUid&&backupUploadAllowed(settings.code,settings.year||bizParts().y)){
         const obj=makePersonalBackup(settings.code,settings.year||bizParts().y);
@@ -515,10 +529,10 @@ function Onboarding({onComplete}){
 
     {mode==='choice'&&(<div className="space-y-3">
       <div className="flex justify-end gap-5 -mt-1 mb-2">{[['zh','中文'],['vi','Tiếng Việt']].map(([c,l])=>(<button key={c} onClick={()=>setLang(c)} className={`min-h-[44px] text-sm font-semibold border-b-2 ${lang===c?'text-gray-100 border-[#06c755]':'text-gray-500 border-transparent'}`}>{l}</button>))}</div>
-      <LineRestoreBox lang={lang}/>
-      {HIDE_COMPANY_FEATURES?(
-        <button onClick={()=>{const proceed=c=>{if(c)setCode(c);setMode('new');setCodeCheck('new')};if(window.__onboardLineLogin)window.__onboardLineLogin(lang,proceed);else proceed('')}} className="w-full py-4 rounded-xl font-bold text-lg bg-amber-600 text-white mt-2">{t.startUseBtn||'登入 LINE 帳號後開始使用'}</button>
-      ):(<>
+      {HIDE_COMPANY_FEATURES?(<>
+        <button onClick={()=>{if(window.__onboardLineLogin)window.__onboardLineLogin(lang,enterAfterLine);else enterAfterLine('')}} disabled={checking} className="w-full py-4 rounded-xl font-bold text-lg bg-amber-600 text-white mt-2 disabled:opacity-60">{checking?(lang==='vi'?'Đang xử lý…':'處理中…'):(t.startUseBtn||'登入 LINE 帳號後開始使用')}</button>
+        <p className="text-sm text-center text-gray-500">{lang==='vi'?'Đã có sao lưu sẽ tự khôi phục, chưa có sẽ điền thông tin để bắt đầu':'有備份會自動還原，沒有備份再填寫資料開始使用'}</p>
+      </>):(<>
         <button onClick={()=>{setMode('new');setCodeCheck(null)}} className="w-full py-4 rounded-xl font-bold text-lg bg-amber-600 text-white mt-2">{t.flowNew}</button>
         <button onClick={()=>{setMode('login');setErr('');setCodeCheck(null)}} className="w-full py-4 rounded-xl font-bold text-lg bg-white/[0.06] text-gray-200">{t.flowLogin}</button>
       </>)}

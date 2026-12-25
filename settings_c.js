@@ -740,7 +740,11 @@ function BackupSection({
     }, lineUserId ? zh ? '✓ 已開啟' : '✓ Đã bật' : zh ? '未開啟' : 'Chưa bật')
   }), React.createElement("p", {
     className: "text-sm text-gray-400 leading-relaxed"
-  }, lineUserId ? t.cloudAutoBackupActiveMsg || t.cloudBackupDesc : zh ? '用 LINE 登入後，每天第一次開啟 App 會自動備份到雲端，換手機後登入就能還原。目前本裝置尚未用 LINE 登入。' : 'Sau khi đăng nhập LINE, mỗi ngày lần mở đầu tiên sẽ tự động sao lưu lên đám mây. Thiết bị này chưa đăng nhập LINE.'), lineUserId && cloudMsg && React.createElement("p", {
+  }, lineUserId ? t.cloudAutoBackupActiveMsg || t.cloudBackupDesc : zh ? '用 LINE 登入後，每天第一次開啟 App 會自動備份到雲端，換手機後登入就能還原。目前本裝置尚未用 LINE 登入。' : 'Sau khi đăng nhập LINE, mỗi ngày lần mở đầu tiên sẽ tự động sao lưu lên đám mây. Thiết bị này chưa đăng nhập LINE.'), lineUserId && React.createElement("button", {
+    onClick: doCloudBackup,
+    disabled: cloudBusy,
+    className: "mt-3 w-full h-12 rounded-xl bg-[#06c755] text-white text-[15px] font-bold disabled:opacity-60 active:opacity-85"
+  }, cloudBusy ? zh ? '備份中…' : 'Đang sao lưu…' : zh ? '立即備份' : 'Sao lưu ngay'), lineUserId && cloudMsg && React.createElement("p", {
     className: `mt-2 text-sm ${cloudMsg.ok ? 'text-emerald-400' : 'text-red-400'}`
   }, cloudMsg.text)), showEmail && React.createElement("section", {
     className: "border-t border-white/[0.1] py-5"
