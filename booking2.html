@@ -57,9 +57,9 @@ input,select{flex:1;border:1.5px solid var(--line);border-radius:12px;padding:11
 .bk .who svg{flex:none;color:var(--sub)}
 .bk .who .ph{font-variant-numeric:tabular-nums;font-weight:700}
 .bk .pend{color:#c81e2b;font-size:12.5px;font-weight:700}
-.bk .acts{flex:1 1 100%;display:flex;justify-content:flex-end;gap:8px}
-.bk .acts .tag{padding:6px 14px}
-.tag{font-size:11.5px;font-weight:700;border-radius:999px;padding:3px 9px;white-space:nowrap}
+.bk .who .r3{display:flex;align-items:center;justify-content:space-between;margin-top:8px}
+.bk .r3 .acts2{display:flex;gap:6px;align-items:center}
+.tag{font-size:12px;font-weight:700;line-height:1.4;border-radius:999px;padding:3px 10px;white-space:nowrap}
 .tag.guest{background:#ffe3e6;color:#c81e2b}.tag.self{background:var(--soft);color:var(--accent)}
 .warn{background:#fff4e0;border:1px solid #ffd9a0;color:#8a5a00;border-radius:12px;padding:9px 12px;font-size:13px;margin-top:4px;line-height:1.5}
 .success{min-height:calc(100dvh - 40px);display:flex;flex-direction:column;justify-content:center;text-align:center}
@@ -75,7 +75,7 @@ input,select{flex:1;border:1.5px solid var(--line);border-radius:12px;padding:11
 <div class="wrap" id="app"><div class="card"><h1>老點預約</h1><div class="sub">載入中…</div></div></div>
 <div class="snowman" id="snowman">⛄</div>
 <script>
-/* booking2.html v1.0-009 — 老點預約（客人頁 + 老師頁 + TG Mini App 同檔）
+/* booking2.html v1.0-010 — 老點預約（客人頁 + 老師頁 + TG Mini App 同檔）
    舊 booking.html 為老師自約舊頁（已整合進 index、隱藏保留不刪），故新頁用 2 系列命名。
    用法：客人 booking2.html?code=122 或 LIFF ?bk=122 ／ 老師 booking2.html?teacher=1&code=122 ／ TG Mini App 直接開啟（自動偵測）。
    後端介面（worker/booking.js 實際路徑；身分帶 code + LINE accessToken（若有）/
@@ -404,10 +404,11 @@ input,select{flex:1;border:1.5px solid var(--line);border-radius:12px;padding:11
           return '<div class="bk"><div class="dbadge"><span class="mo">' + esc(Number(dp[1]) || '') + '月</span><span class="dy">' + esc(Number(dp[2]) || '') + '</span></div>' +
             '<div class="tm">' + esc(b.time) + '<span class="sep">|</span>' + esc(endT) + '</div>' +
             '<div class="who"><div class="r1"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5"/></svg>' + esc(b.name) + (b.phone ? '<span class="ph">' + esc(fmtPhone(b.phone)) + '</span>' : '') + '</div>' +
-            '<div class="r2"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.8 2.8 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>' + esc(b.item) +
-            '<span class="tag ' + (b.source === 'guest' ? 'guest' : 'self') + '">' + (b.source === 'guest' ? '客人送出' : '櫃台輸入') + '</span>' + '</div></div>' +
-            '<div class="acts">' + (pend ? '<span class="pend" style="margin-right:auto;align-self:center">待你確認後通知客人</span>' : '') + (pend ? '<button type="button" class="tag" data-handle="' + esc(b.id) + '" style="border:0;background:#06c755;color:#fff;cursor:pointer">已確認</button>' : '') +
-            '<button type="button" class="tag" data-cancel="' + esc(b.id) + '" style="border:0;background:#e3e8ec;color:#7d8b96;cursor:pointer">取消</button></div></div>';
+            '<div class="r2"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.8 2.8 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>' + esc(b.item) + '</div>' +
+            (pend ? '<div class="pend" style="margin-top:6px">待你確認後通知客人</div>' : '') +
+            '<div class="r3"><span class="tag ' + (b.source === 'guest' ? 'guest' : 'self') + '">' + (b.source === 'guest' ? '客人送出' : '自行輸入') + '</span>' +
+            '<span class="acts2">' + (pend ? '<button type="button" class="tag" data-handle="' + esc(b.id) + '" style="border:0;background:#06c755;color:#fff;cursor:pointer">已確認</button>' : '') +
+            '<button type="button" class="tag" data-cancel="' + esc(b.id) + '" style="border:0;background:#e8edf1;color:#7d8b96;cursor:pointer">取消</button></span></div></div></div>';
         }).join('') : '<div class="card"><div class="sub">目前沒有預約</div></div>') +
         conflicts().map(function (c) { return '<div class="warn">' + esc(c) + '</div>'; }).join('') +
         '<div class="card" style="margin-top:12px"><label>' + esc(fmtDate(lockDate)) + ' 時段鎖定（點一下切換鎖定）</label>' +
