@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { handleBooking, handleBookingLineEvent, handleTgUpdate,
   normPairCode, effectiveStatus, verifyTgInitData, parseLineCodeText, slotTimesFor, absMin, teacherBookingReady } from './booking.js';
+import { notifyAdminEvent } from './tgnotify.js';
 
 let pass = 0, fail = 0;
 const ok = (name, cond, extra = '') => {
@@ -47,7 +48,7 @@ function fakeDB() {
     return stmt;
   } };
 }
-const env = { DB: fakeDB(), TG_BOT_TOKEN: 'test-bot-token', TG_BOT_USERNAME: 'yunxinge_bot',
+const env = { DB: fakeDB(), TG_BOT_TOKEN: 'test-bot-token', TG_CHAT_ID: '999', TG_BOT_USERNAME: 'yunxinge_bot',
   LINE_CHANNEL_ACCESS_TOKEN: 'line-token', TG_MINIAPP_URL: 'https://app.massage122-tw.workers.dev/tg-booking' };
 
 // ---------- fetch mock（LINE profile/reply/richmenu、TG sendMessage） ----------
@@ -482,6 +483,25 @@ ok('主管彙總本店目前步+循環', r.data.ok && t124 && t124.flow === 'pop
   && t124.loops.some(l => l.step === 'popup/shown' && l.count >= 4)
   && !(r.data.teachers || []).some(x => x.code === '238'), JSON.stringify(r.data.teachers));
 ok('彙總不含綁定碼/claim', !JSON.stringify(r.data).includes('claim'));
+
+console.log('== TG 事件通知：綁定一次/上傳每日去重 ==');
+const adminTg = () => sent.tg.filter(m => String(m.chat_id) === '999');
+ok('122 LINE+通知APP綁定各通知管理者一次', adminTg().filter(m => m.text.includes('老師編號：122')).length === 2
+  && adminTg().some(m => m.text.includes('事件：LINE 綁定完成'))
+  && adminTg().some(m => m.text.includes('事件：通知APP綁定完成'))
+  && adminTg().every(m => /時間：\d{4}-\d{2}-\d{2}/.test(m.text)), JSON.stringify(adminTg()));
+ok('126 填表綁定通知管理者', adminTg().some(m => m.text.includes('老師編號：126')
+  && m.text.includes('完成綁定')));
+const beforeBind = adminTg().length;
+ok('同老師同綁定重複不通知', await notifyAdminEvent(env, '122', 'bind-line', 'LINE 綁定完成') === false
+  && adminTg().length === beforeBind);
+ok('上傳完成通知管理者', await notifyAdminEvent(env, '124', 'upload', '備份上傳完成（首次上傳）') === true
+  && adminTg().at(-1).text.includes('完成上傳') && adminTg().at(-1).text.includes('老師編號：124'));
+const beforeUp = adminTg().length;
+ok('同老師同日上傳去重不洗版', await notifyAdminEvent(env, '124', 'upload', '備份上傳完成') === false
+  && adminTg().length === beforeUp);
+db.prepare("UPDATE tg_event_notify SET key='upload:124:2000-01-01' WHERE key LIKE 'upload:124:%'").run();
+ok('隔日上傳再通知', await notifyAdminEvent(env, '124', 'upload', '備份上傳完成（今日首次通知）') === true);
 
 console.log(`\n結果：${pass} 通過 / ${fail} 失敗`);
 process.exit(fail ? 1 : 0);

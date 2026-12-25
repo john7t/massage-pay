@@ -1,6 +1,6 @@
 // 雲心閣 Worker（第一版，API only）
 // 前置階段：主程式本機資料以編號上傳 D1、搬家窗口編號下載、首次綁定 LINE/信箱、
-// 每 3 小時 TG 通知、手套橫幅與資料檔 fetch-through。靜態資產（CF index）下一階段再掛。
+// TG 事件通知（完成綁定/完成上傳即時通知，見 tgnotify.js）、手套橫幅與資料檔 fetch-through。
 // Secrets（CF 後台填，不進 repo）：TG_BOT_TOKEN、TG_CHAT_ID、ADMIN_TOKEN、LINE_CHANNEL_ACCESS_TOKEN、GEMINI_API_KEY、S2_ADMIN_IDS、
 // LINE_CHANNEL_SECRET（webhook 簽章，第3批待填）、RM_MENUS/RM_DEFAULT/RM_TEACHER（Rich Menu 對照，第3批待填）
 import { handleAction, glovesBanner } from './gb2n2.js';
@@ -9,6 +9,7 @@ import { handleSafety2, handleLineWebhook, verifyLineSignature, syncMenus } from
 import { handleLeaveFd, lv2AutoAdjustCron } from './leavefd.js';
 import { handleCounter2 } from './counter2.js';
 import { handleBooking, handleBookingLineEvent } from './booking.js';
+import { notifyAdminEvent } from './tgnotify.js';
 // D1 binding：DB（database_name: yunxinge）
 
 const ALLOWED_ORIGINS = [
@@ -83,7 +84,7 @@ async function checkSyncToken(env, code, token) {
 }
 
 // ---------- 備份上傳（無差別信任，編號為 key） ----------
-async function backupUpload(req, env, body) {
+async function backupUpload(req, env, body, ctx) {
   if ((await getSetting(env, 'backup_upload_open', '1')) !== '1')
     return json(req, { ok: false, error: 'upload_closed' }, 403);
   const code = String(body.code || '').trim();
@@ -146,6 +147,11 @@ async function backupUpload(req, env, body) {
       (SELECT id FROM personal_backup_versions WHERE code=? AND year=? ORDER BY created_at DESC LIMIT ?)`)
       .bind(code, year, code, year, VERSION_KEEP),
   ]);
+  const prior = await env.DB.prepare(
+    'SELECT COUNT(*) AS n FROM personal_backup_versions WHERE code=?').bind(code).first().catch(() => null);
+  const notify = notifyAdminEvent(env, code, 'upload',
+    prior && prior.n > 1 ? '備份上傳完成（今日首次通知）' : '備份上傳完成（首次上傳）');
+  if (ctx && ctx.waitUntil) ctx.waitUntil(notify); else await notify;
   return json(req, { ok: true, size, slipCount, monthsCount, updatedAt: t });
 }
 
@@ -204,7 +210,7 @@ async function backupDownload(req, env, body) {
 }
 
 // ---------- 綁定 ----------
-async function bindLine(req, env, body) {
+async function bindLine(req, env, body, ctx) {
   const code = String(body.code || '').trim();
   const uid = await verifyLine(body.accessToken);
   if (!code || !uid) return json(req, { ok: false, error: 'line_verify_failed' }, 401);
@@ -242,10 +248,14 @@ async function bindLine(req, env, body) {
       .bind(uid, code, 'bind-line', known && known.code === code ? 1 : 0, t, t),
   ]);
   const syncToken = await issueSyncToken(env, code, uid, body.bindId);
+  if (!mine) {
+    const notify = notifyAdminEvent(env, code, 'bind-line', 'LINE 綁定完成');
+    if (ctx && ctx.waitUntil) ctx.waitUntil(notify); else await notify;
+  }
   return json(req, { ok: true, syncToken });
 }
 
-async function bindEmail(req, env, body) {
+async function bindEmail(req, env, body, ctx) {
   const code = String(body.code || '').trim();
   const email = normEmail(body.email);
   if (!code || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email))
@@ -269,6 +279,10 @@ async function bindEmail(req, env, body) {
   await env.DB.prepare(`UPDATE personal_backups SET bound_email_hash=?, claimed_at=COALESCE(claimed_at,?)
     WHERE code=?`).bind(hash, t, code).run();
   const syncToken = await issueSyncToken(env, code, null, body.bindId);
+  if (!mine) {
+    const notify = notifyAdminEvent(env, code, 'bind-email', '信箱綁定完成');
+    if (ctx && ctx.waitUntil) ctx.waitUntil(notify); else await notify;
+  }
   return json(req, { ok: true, syncToken });
 }
 
@@ -420,7 +434,7 @@ async function fetchThrough(req, env, ctx, path, ttl) {
   return resp;
 }
 
-// ---------- 每 3 小時 TG 通知（D1 上傳覆蓋，找未讀到新版的人） ----------
+// ---------- 上傳覆蓋報告（手動查詢用；定時 TG 已停用，改事件通知） ----------
 async function dailyReport(env) {
   const t = now(), h3 = t - 3 * 3600_000, dayAgo = t - 86400_000;
   const q = async (sql, ...b) => (await env.DB.prepare(sql).bind(...b).first()) || {};
@@ -523,14 +537,20 @@ export default {
           const b2 = await handleBatch2(env, body.action, body);
           return json(req, b2 !== null ? b2 : await handleAction(env, body.action, body));
         }
-        if (path === '/api/backup/upload') return backupUpload(req, env, body);
+        if (path === '/api/backup/upload') return backupUpload(req, env, body, ctx);
         if (path === '/api/backup/download') return backupDownload(req, env, body);
-        if (path === '/api/bind/line') return bindLine(req, env, body);
-        if (path === '/api/bind/email') return bindEmail(req, env, body);
+        if (path === '/api/bind/line') return bindLine(req, env, body, ctx);
+        if (path === '/api/bind/email') return bindEmail(req, env, body, ctx);
         if (path === '/api/known/line-hint') return knownLineHint(req, env, body);
         if (path === '/api/coverage') return coverageView(req, env, body);
         if (path === '/api/admin/reset-binding') return adminResetBinding(req, env, body);
         if (path === '/api/admin/staff-codes') return adminStaffCodes(req, env, body);
+        if (path === '/api/admin/report') {
+          if (!adminOk(req, env)) return json(req, { ok: false, error: 'unauthorized' }, 401);
+          const text = await dailyReport(env);
+          const sent = body.send ? await sendTelegram(env, text) : false;
+          return json(req, { ok: true, report: text, sent });
+        }
       }
       return json(req, { ok: false, error: 'not_found' }, 404);
     } catch (e) {
@@ -542,9 +562,9 @@ export default {
   },
   async scheduled(event, env, ctx) {
     // UTC 20:00 = 台北 04:00 Rich Menu 同步（s2_settings menuSyncEnabled=1 才跑，預設關）；
-    // 其餘整點為每 3 小時 TG 上傳報告
+    // TG 定時 3 小時報告已停用（2026-12-25 改完成綁定/上傳事件通知，見 tgnotify.js），
+    // 報告保留手動查詢 POST /api/admin/report（Bearer ADMIN_TOKEN，body.send=true 才傳 TG）。
     if (event.cron === '0 20 * * *') { ctx.waitUntil(syncMenus(env)); return; }
     if (event.cron === '10 16 * * *') { ctx.waitUntil(lv2AutoAdjustCron(env)); return; }
-    ctx.waitUntil((async () => { await sendTelegram(env, await dailyReport(env)); })());
   },
 };

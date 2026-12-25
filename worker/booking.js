@@ -12,6 +12,7 @@
 //   BIND_CONFLICT_NOTIFY_CODE（選填，編號衝突通知對象老師編號，預設 122）、
 //   LIFF_ID（既有選填，LINE 回覆預約按鈕用 ?bk=<編號>）
 import { S, tpStr, who } from './gb2n2.js';
+import { notifyAdminEvent } from './tgnotify.js';
 
 const BUSY_TIMEOUT_MS = 3 * 3600_000;      // 做事中 3 小時自動逾時回灰
 const BIND_TTL_MS = 10 * 60_000;           // 綁定碼/邀請參數一次性 10 分鐘
@@ -885,6 +886,7 @@ export async function handleBooking(req, env, ctx, url) {
     if (!upd.meta || upd.meta.changes !== 1)
       return err(req, 'onboard_used', '驗證已使用，請重新完成主動式認證', 409);
     const syncToken = await issueDeviceToken(env, code, uid);
+    await notifyAdminEvent(env, code, 'bind-line', 'LINE 綁定完成');
     return json(req, { ok: true, state: 'bound', code, store: S(body.store || staff.store), uid, syncToken });
   }
 
@@ -1241,6 +1243,7 @@ export async function handleTgUpdate(env, update) {
       ON CONFLICT(teacher_code) DO UPDATE SET tg_chat_id=excluded.tg_chat_id,
         tg_user_id=excluded.tg_user_id, bound_at=excluded.bound_at`)
       .bind(code, chatId, userId, now()).run();
+    await notifyAdminEvent(env, code, 'bind-tg', '通知APP綁定完成');
     await tgSend(env, chatId,
       `🎉 ${code} 號老師綁定完成！\n客人送預約時會通知到這裡，點下面開啟你的預約頁。`, miniAppBtn(env));
     return { ok: true, handled: 'tg-bind-ok', code };
@@ -1328,6 +1331,7 @@ export async function handleBookingLineEvent(env, ev) {
         ? `\n✈️ 預約通知走 Telegram，如尚未綁定請加入完成綁定（10 分鐘內有效）：\n${inv.url}\n或加入 bot 後輸入個人唯一碼：${inv.alt}`
         : `\n✈️ 加入 Telegram 預約通知 bot 後，輸入個人唯一碼完成綁定（10 分鐘內有效）：${inv.alt}`;
     } catch (_e) {}
+    if (!reclaim) await notifyAdminEvent(env, code, 'bind-line', 'LINE 綁定完成');
     await replyText(env, ev.replyToken, reclaim
       ? `✅ ${code} 號老師，${rowSpec.label}正確！這個設備已認領綁定，請回預約設定頁查看。`
       : `✅ ${code} 號老師，${rowSpec.label}正確！LINE 主動式認證完成（備份認證），客人配對碼已可使用。${tgLine}`);
