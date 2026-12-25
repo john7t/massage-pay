@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { handleBooking, handleBookingLineEvent, handleTgUpdate,
   normPairCode, effectiveStatus, verifyTgInitData, parseLineCodeText, slotTimesFor, absMin, teacherBookingReady } from './booking.js';
-import { notifyAdminEvent } from './tgnotify.js';
+import { notifyAdminEvent, notifyPendingReview } from './tgnotify.js';
 
 let pass = 0, fail = 0;
 const ok = (name, cond, extra = '') => {
@@ -534,6 +534,19 @@ ok('同老師同日上傳去重不洗版', await notifyAdminEvent(env, '124', 'u
   && adminTg().length === beforeUp);
 db.prepare("UPDATE tg_event_notify SET key='upload:124:2000-01-01' WHERE key LIKE 'upload:124:%'").run();
 ok('隔日上傳再通知', await notifyAdminEvent(env, '124', 'upload', '備份上傳完成（今日首次通知）') === true);
+
+console.log('== 待審核 TG 通知主管/管理者 ==');
+db.exec("INSERT OR IGNORE INTO teacher_tg (teacher_code,tg_chat_id,tg_user_id,bound_at) VALUES ('195','556','tg195',1)");
+const pendOpts = { uid: 'UnewGuting', kind: 'account', code: '777', store: '古亭店', roleLabel: '老師',
+  extra: '所填主管編號：196', mgrCodes: ['195', '9999'], url: 'https://liff.line.me/x?s2=staff' };
+const beforePend = sent.tg.length;
+ok('待審核通知管理者+已綁TG主管', await notifyPendingReview(env, pendOpts) === true
+  && sent.tg.slice(beforePend).some(m => String(m.chat_id) === '999' && m.text.includes('帳號待審核') && m.text.includes('古亭店 777') && m.text.includes('s2=staff'))
+  && sent.tg.slice(beforePend).some(m => String(m.chat_id) === '556'));
+const beforePend2 = sent.tg.length;
+ok('同申請人同日重複送出去重', await notifyPendingReview(env, pendOpts) === false && sent.tg.length === beforePend2);
+ok('主管申請待審核另通知', await notifyPendingReview(env, { ...pendOpts, kind: 'mgr', extra: '申請職級：副理' }) === true
+  && sent.tg.at(-1).text.includes('主管設定申請待審核'));
 
 console.log(`\n結果：${pass} 通過 / ${fail} 失敗`);
 process.exit(fail ? 1 : 0);

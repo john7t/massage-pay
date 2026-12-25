@@ -12,6 +12,7 @@
 //          RM_MENUS / RM_DEFAULT / RM_TEACHER（Rich Menu 對照，抄 GAS 指令碼屬性，待填；未填選單切換自動略過）
 // 前端開關 CF_SAFETY2=false（common.js）未切前 GAS 照常運作、webhook 仍在 GAS，本檔只部署不接流量。
 import { S, tpStr, rows, ins, upd, who, ctx, label, S2_LEVELS, S2_STORES } from './gb2n2.js';
+import { notifyPendingReview } from './tgnotify.js';
 
 const TITLE_ONLY = ['櫃台組長'];
 const ALL_IDX = 4; // 區經理
@@ -195,6 +196,20 @@ function mgrsByNo(users, mgrs, store, no) {
   });
   return out;
 }
+// 待審核 TG 收件主管編號：本店主管（非櫃台組長、未關通知）＋區經理以上跨店，
+// 排除申請人本人；實際發送只到有 TG 綁定者（tgnotify 查 teacher_tg），管理者另發 TG_CHAT_ID。
+function pendingMgrCodes(users, mgrs, store, excludeUid) {
+  const codes = new Set();
+  mgrs.forEach(m => {
+    const idx = S2_LEVELS.indexOf(S(m.level));
+    if (idx < 0 || TITLE_ONLY.includes(S(m.level)) || S(m.notify) === '0') return;
+    if (S(m.lineUserId) === excludeUid) return;
+    if (idx < ALL_IDX && S(m.store) !== store) return;
+    const u = users.find(x => S(x.lineUserId) === S(m.lineUserId));
+    if (u && S(u.code).trim()) codes.add(S(u.code).trim());
+  });
+  return [...codes];
+}
 function apvFlex(u, uid, title) {
   const sh = shiftNorm(u.shift), oh = hr(u.onHour), fh = hr(u.offHour);
   const lines = [
@@ -330,6 +345,14 @@ const s2 = {
     if (notifyIds.length && fu && S(fu.status) === 'pending') {
       const fx = apvFlex(fu, a.uid, biz === 'req' ? '📞 公務機帳號審核' : undefined);
       for (const id of notifyIds) await pushFlex(env, id, '帳號審核', fx);
+    }
+    // 待審核 TG 通知主管/管理者（新註冊、由已核准轉待審、公務機申請；重複送出去重每日一則）
+    if (fu && S(fu.status) === 'pending' && (isNew || !wasPend || bizNew)) {
+      await notifyPendingReview(env, { uid: a.uid, kind: 'account', code, store,
+        roleLabel: role === 'teacher' ? '老師' : '櫃台' + (biz === 'req' ? '・申請公務機' : ''),
+        extra: mgrNo ? '所填主管編號：' + mgrNo : '',
+        mgrCodes: pendingMgrCodes(a.users, a.mgrs, store, a.uid),
+        url: 'https://liff.line.me/' + liffId(env) + '?s2=staff' });
     }
     return { ok: true, user: userOut(fu, cfg) };
   },
@@ -518,6 +541,9 @@ Object.assign(s2, {
       if (id === a.uid) continue;
       const r = await pushFlex(env, id, '主管設定申請', flex); if (r.ok) sent++;
     }
+    await notifyPendingReview(env, { uid: a.uid, kind: 'mgr', code: S(a.u.code), store: S(a.u.store),
+      extra: '申請職級：' + lv, mgrCodes: pendingMgrCodes(a.users, a.mgrs, S(a.u.store), a.uid),
+      url });
     return { ok: true, notified: sent };
   },
   async s2MgrInfo(env, p) {
@@ -731,7 +757,8 @@ async function sfRegisterDo(env, a, p, pendingAccount) {
   const obj = { role, store, lang: S(p.lang || 'zh') === 'vi' ? 'vi' : 'zh', code,
     displayName: S(p.displayName || '').slice(0, 40), shift, gender: S(p.gender || ''),
     city: S(p.city || ''), dist: S(p.dist || ''), updatedAt: tpStr() };
-  if (pendingAccount && (!a.u || S(a.u.status) === 'pending')) obj.status = 'pending';
+  const sfWasPend = !!a.u && S(a.u.status) === 'pending';
+  if (pendingAccount && (!a.u || sfWasPend)) obj.status = 'pending';
   if (a.u) await upd(env, 's2_users', a.u._row, obj);
   else await ins(env, 's2_users', { lineUserId: a.uid, registeredAt: tpStr(), left: '', manual: '', ...obj });
   let pendingMgr = false;
@@ -747,6 +774,16 @@ async function sfRegisterDo(env, a, p, pendingAccount) {
       store, label: label(me), requestedAt: tpStr(), status: 'pending', decidedBy: '', decidedAt: '' });
     for (const id of approvers(env, a.mgrs, store, S2_LEVELS.indexOf(subType)))
       if (id !== a.uid) await pushText(env, id, '🛡️ 主管設定申請:' + store + ' ' + label(me) + ' 申請 ' + subType + ',請至主管功能審核。');
+    await notifyPendingReview(env, { uid: a.uid, kind: 'mgr', code, store,
+      extra: '申請職級：' + subType, mgrCodes: pendingMgrCodes(users, a.mgrs, store, a.uid),
+      url: 'https://liff.line.me/' + liffId(env) + '?s2=staff' });
+  }
+  if (pendingAccount && !sfWasPend) {
+    const users2 = await rows(env, 's2_users');
+    await notifyPendingReview(env, { uid: a.uid, kind: 'account', code, store,
+      roleLabel: role === 'teacher' ? '老師' : '櫃台',
+      mgrCodes: pendingMgrCodes(users2, a.mgrs, store, a.uid),
+      url: 'https://liff.line.me/' + liffId(env) + '?s2=staff' });
   }
   await applyMenu(env, a.uid);
   return { ok: true, pendingMgr };
