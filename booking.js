@@ -1,4 +1,4 @@
-/* booking.js v1.0-043 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
+/* booking.js v1.0-044 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
    功能：頂部工作狀態滑動開關（沒做事藍 #0077D6 圓鈕左／做事中紅 #E53935 圓鈕右）、自約按鈕小紅點、
          右側自約改老點預約頁（未綁設備前進頁面都是綁自己設備頁；綁自己完成後
          頁面改預約頁，原設定頁收到預約頁最下面，老師端 TG-only：1綁TG 2認領此設備；
@@ -41,7 +41,7 @@
      後端判定已綁時補寫；登出（my-line-logout）或換編號清註記。 */
   var LB_NOTE_KEY = 'line-bound-note-v1';
   function lbNoteRead() { try { return JSON.parse(localStorage.getItem(LB_NOTE_KEY) || 'null'); } catch (e) { return null; } }
-  function lbNoteWrite(c) { try { localStorage.setItem(LB_NOTE_KEY, JSON.stringify({ code: String(c || code()), at: Date.now() })); } catch (e) {} }
+  function lbNoteWrite(c) { try { localStorage.setItem(LB_NOTE_KEY, JSON.stringify({ v: 2, code: String(c || code()), at: Date.now() })); } catch (e) {} }
   function lbNoteClear() { try { localStorage.removeItem(LB_NOTE_KEY); } catch (e) {} }
   window.__lineBoundNoteClear = lbNoteClear;
   /* 綁定流程進度暫存（Chuan 2026-12-25）：每一步都寫 localStorage，重進續走不重來。
@@ -1410,7 +1410,9 @@
         var inLineApp = /Line\//i.test(navigator.userAgent || '');
         var inLiff = !!(liff.isInClient && liff.isInClient());
         if (inLineApp && !inLiff) { location.href = 'https://liff.line.me/' + M.INDEX_LIFF_ID; return; }
-        liff.login({ redirectUri: location.origin + location.pathname + location.hash });
+        var ep = 'https://john7t.github.io/massage-pay/index.html';
+        var cur = location.origin + location.pathname;
+        liff.login({ redirectUri: cur.indexOf('https://john7t.github.io/massage-pay/') === 0 ? cur : ep });
       } catch (e) { fail(); }
     })();
   };
@@ -1586,16 +1588,19 @@
     try { if (localStorage.getItem('my-line-logout') === '1') lbNoteClear(); } catch (e) {}
     var note = lbNoteRead();
     var bpPopup = bpGet('popup');
-    if (bpPopup && bpPopup.done) { lbCheckedCode = c; lbNoteWrite(c); return; }
-    if (note && String(note.code) === c) { lbCheckedCode = c; return; } /* 先讀暫存：已綁註記不跳彈窗 */
+    var localUid = ''; try { localUid = localStorage.getItem('my-line-userid') || ''; } catch (e) {}
+    /* 舊註記可能因 s2 有 userId 誤寫（196）：無本機 LINE 登入不信任舊註記/done，回後端查 backupBound */
+    if (bpPopup && bpPopup.done && localUid) { lbCheckedCode = c; lbNoteWrite(c); return; }
+    if (note && note.v === 2 && String(note.code) === c) { lbCheckedCode = c; return; } /* 先讀暫存：已綁註記不跳彈窗 */
     if (note && String(note.code) !== c) lbNoteClear(); /* 換編號清註記 */
     if (!document.getElementById('bkPill')) return; /* 只在 index 主畫面（已設定編號進首頁）跳，歡迎頁不跳 */
     if (overlay) return; /* 設定 overlay 開著先不跳，關閉後下輪再查 */
     lbChecking = true;
     api('/api/booking/bind/status', {}).then(function (j) {
       lbChecking = false; lbCheckedCode = c;
-      if (j && j.lineBound) { lbNoteWrite(c); bpStep('popup', { step: 'done', done: true, navStep: 4 }); } /* 後端判定已綁補寫暫存 */
-      else if (j && !j.lineBound) lbShow();
+      var bound = j && (j.backupBound != null ? j.backupBound : j.lineBound);
+      if (bound) { lbNoteWrite(c); bpStep('popup', { step: 'done', done: true, navStep: 4 }); } /* 備份已綁才補寫暫存 */
+      else if (j && !bound) lbShow(); /* 僅 s2 有 userId 仍跳彈窗引導備份綁定 */
     }).catch(function () { lbChecking = false; /* 查不到不跳，60 秒後再查 */ });
   }
 
@@ -1671,5 +1676,26 @@
   setInterval(function () { lbCheck(); crCheck(); }, 60000);
   if (document.readyState !== 'loading') { lbCheck(); crCheck(); obResume(); } else document.addEventListener('DOMContentLoaded', function () { lbCheck(); crCheck(); obResume(); });
 
+  /* 設定頁主動式認證登入（Chuan 2026-12-26）：PWA 非 LIFF 網址 LINE 登入會 404，
+     設定頁 LINE 登入旁提供此入口；完成綁編號+寫本機 uid+上傳備份，callback 回 uid。
+     已登入時設定頁兩按鈕都消失（settings 依 lineUserId 渲染）。 */
+  window.__settingsActiveAuth = function (lang, done) {
+    var lg = lang === 'vi' ? 'vi' : 'zh';
+    function finish(ok, uid, msg) { if (done) done({ ok: !!ok, uid: uid || '', message: msg || '' }); }
+    var localUid = ''; try { localUid = localStorage.getItem('my-line-userid') || ''; } catch (e) {}
+    if (localUid) { finish(true, localUid); return; }
+    if (!code()) { finish(false, '', lg === 'vi' ? 'Chưa có mã giáo viên' : '尚未設定老師編號'); return; }
+    obFallback(lg, function (boundCode) {
+      if (boundCode && String(boundCode) !== code()) { finish(false, '', lbTexts(lg).conflict); return; }
+      window.__onboardActiveBind(code(), settings().store || settings().storeSel || '', lg).then(function (j) {
+        if (j && (j.ok || j.skipped)) {
+          var uid = ''; try { uid = localStorage.getItem('my-line-userid') || ''; } catch (e) {}
+          lbNoteWrite(code());
+          bpStep('popup', { step: 'done', done: true, navStep: 4 });
+          lbUpload().then(function () { finish(true, uid); });
+        } else finish(false, '', (j && j.message) || lbTexts(lg).fail);
+      });
+    }, 'index');
+  };
   window.__bookingOpenSettings = openSettings;
 })();

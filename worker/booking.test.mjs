@@ -30,6 +30,9 @@ CREATE TABLE personal_backups (code TEXT, year INTEGER, profile_json TEXT, updat
 INSERT INTO personal_backups VALUES ('122',2026,'{"store":"龍山寺店","workStart":"17:00","workEnd":"05:00"}',1,NULL);
 INSERT INTO staff_codes VALUES ('238','東門店',1);
 INSERT INTO personal_backups VALUES ('238',2026,NULL,1,'Uteacher238');
+INSERT INTO s2_users VALUES ('Uteacher196','teacher','古亭店','196','');
+INSERT INTO staff_codes VALUES ('196','古亭店',1);
+INSERT INTO personal_backups VALUES ('196',2026,NULL,1,NULL);
 `);
 const today = new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
 const addDays = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 86400e3).toISOString().slice(0, 10);
@@ -162,7 +165,11 @@ ok('從未綁設備 everDeviceBound=false（LINE 來自 s2 登記不算）',
 r = await call('/api/booking/bind/status', { code: '124' });
 ok('未綁 LINE 也 everDeviceBound=false', r.data.everDeviceBound === false);
 r = await call('/api/booking/bind/status', { code: '238' });
-ok('僅備份綁定也 lineBound=true（彈窗不再重複認證）', r.data.ok && r.data.lineBound === true, JSON.stringify(r.data));
+ok('僅備份綁定也 lineBound=true（彈窗不再重複認證）', r.data.ok && r.data.lineBound === true && r.data.backupBound === true, JSON.stringify(r.data));
+r = await call('/api/booking/bind/status', { code: '196' });
+ok('僅 s2 有 userId：lineBound=true 但 backupBound=false（彈窗仍引導）',
+  r.data.ok && r.data.lineBound === true && r.data.backupBound === false && r.data.s2LineKnown === true,
+  JSON.stringify(r.data));
 r = await call('/api/booking/bind/status', { code: '122', syncToken: 'bogus-token' });
 ok('token 無效顯示未綁定設備', r.data.deviceBound === false);
 r = await call('/api/booking/bind/line-code', { code: '122' });

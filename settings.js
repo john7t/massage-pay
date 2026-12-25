@@ -1016,9 +1016,23 @@ function SettingsPage({settings,onUpdate,t,theme,setTheme,onClose,onLogout}){
         catch(_e){liff.logout()} // 有登入狀態卻拿不到 profile(舊 token 缺權限):清掉再重登(§26)
       }
       if(inLineApp&&!inLiff){location.href='https://liff.line.me/'+INDEX_LIFF_ID+'?lineBind=1';return}
-      const cleanUrl=location.origin+location.pathname+location.hash;
+      // PWA/CF 網址不在 LIFF endpoint 下，redirectUri 帶目前網址會被 LINE 回 404；
+      // 只在 endpoint 路徑下用目前網址，否則回 endpoint（或改用下方主動式認證，不跳轉）
+      const curUrl=location.origin+location.pathname;
+      const cleanUrl=curUrl.indexOf('https://john7t.github.io/massage-pay/')===0?curUrl:'https://john7t.github.io/massage-pay/index.html';
       liff.login({redirectUri:cleanUrl});
     }catch(e){setLiffBusy(false);setLiffErr(String(e))}
+  };
+  const[activeBusy,setActiveBusy]=useState(false);
+  const doActiveAuth=()=>{
+    if(lineUserId||activeBusy)return;
+    if(!window.__settingsActiveAuth){setLiffErr(lang==='zh'?'主動式認證載入中，請稍後再試':'Đang tải, vui lòng thử lại');return}
+    setActiveBusy(true);setLiffErr('');clearLineLogoutFlag();
+    window.__settingsActiveAuth(lang,(r)=>{
+      setActiveBusy(false);
+      if(r&&r.ok){const uid=r.uid||getMyLineUserId();if(uid)saveLineProfile({userId:uid});else setBindMsg(lang==='zh'?'✓ 主動式認證完成，已上傳備份':'✓ Xác thực hoàn tất, đã sao lưu')}
+      else setLiffErr((r&&r.message)||(lang==='zh'?'主動式認證失敗，請再試一次':'Xác thực thất bại'));
+    });
   };
   const doLineLogout=()=>{
     try{if(typeof liff!=='undefined'&&liff.isLoggedIn())liff.logout()}catch(_e){}
@@ -1102,6 +1116,11 @@ function SettingsPage({settings,onUpdate,t,theme,setTheme,onClose,onLogout}){
             <div className="flex-1 min-w-0"><p className="text-base text-gray-100">{t.lineLoginTitle||'LINE 登入'}</p><p className="text-xs text-gray-500">{lineUserId?(t.lineLoginBoundDesc||'已綁定LINE帳號，雲端備份會用這個身份存取。'):(lang==='zh'?'雲端備份、換手機找回資料需要':'Cần cho sao lưu và khôi phục khi đổi máy')}</p></div>
             {lineUserId?<span className="text-sm font-semibold text-emerald-400">✓ {t.lineLoginBoundLabel||'已綁定'}</span>:<span className="text-sm font-semibold text-orange-400">{liffBusy?(t.liffLoggingIn||'登入中…'):(t.lineLoginBtn||'使用LINE登入')} ›</span>}
           </div>
+          {!lineUserId&&(<div onClick={doActiveAuth} className={`flex items-center gap-3 min-h-[60px] px-4 py-2 ${activeBusy?'':'cursor-pointer active:bg-white/[0.04]'}`}>
+            <span className="w-9 h-9 rounded-lg flex-shrink-0 flex items-center justify-center text-[11px] font-extrabold text-white" style={{background:'#0b84c6'}}>認證</span>
+            <div className="flex-1 min-w-0"><p className="text-base text-gray-100">{lang==='zh'?'主動式認證登入':'Đăng nhập xác thực chủ động'}</p><p className="text-xs text-gray-500">{lang==='zh'?'LINE 登入跳 404 時用這個：複製綁定碼貼到官方帳號':'Dán mã liên kết vào tài khoản chính thức'}</p></div>
+            <span className="text-sm font-semibold text-orange-400">{activeBusy?(lang==='zh'?'認證中…':'Đang xác thực…'):(lang==='zh'?'開始認證':'Bắt đầu')} ›</span>
+          </div>)}
           {liffErr&&<p className="text-xs text-red-400 px-4 py-2">{liffErr}</p>}
         </div>
         {unbound&&!lineUserId&&(<div className="rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4 space-y-3 fi">

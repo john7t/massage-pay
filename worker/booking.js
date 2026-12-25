@@ -926,6 +926,10 @@ export async function handleBooking(req, env, ctx, url) {
     await env.DB.prepare(`INSERT INTO teacher_line (teacher_code,line_uid,bound_at) VALUES (?,?,?)
       ON CONFLICT(teacher_code) DO UPDATE SET line_uid=excluded.line_uid, bound_at=excluded.bound_at`)
       .bind(code, uid, now()).run();
+    // 主動式認證完成同時標記備份綁定，之後換機 LINE 登入可還原、彈窗不再跳
+    try { await env.DB.prepare(
+      'UPDATE personal_backups SET bound_line_user_id=?, claimed_at=COALESCE(claimed_at,?) WHERE code=?')
+      .bind(uid, now(), code).run(); } catch (_e) {}
     const upd = await env.DB.prepare('UPDATE bind_codes SET alt_value=NULL WHERE value=? AND alt_value=?')
       .bind(row.value, row.alt_value).run();
     if (!upd.meta || upd.meta.changes !== 1)
@@ -1072,6 +1076,13 @@ export async function handleBooking(req, env, ctx, url) {
     ]);
     const info0 = await teacherInfo(env, code);
     const lineBound = !!lineRow || !!lineUid || !!(info0 && info0.lineUid) || !!(await boundUidByCode(env, code));
+    // 備份綁定與 s2 帳號分開（196）：s2_users 有 userId 只代表能登 2 系列，
+    // 不代表 index 本機已 LINE 登入/備份已綁；彈窗與設定頁須以 backupBound 引導。
+    const bkRow = await q1(env,
+      `SELECT bound_line_user_id FROM personal_backups WHERE code IN (${inPh(codeVariants(code))})
+         AND bound_line_user_id IS NOT NULL LIMIT 1`, ...codeVariants(code)).catch(() => null);
+    const backupBound = !!lineRow || !!bkRow;
+    const s2LineKnown = !!(lineUid || (info0 && info0.lineUid));
     if (path === '/api/booking/bind/status') {
       const [guests, pc] = await Promise.all([
         q1(env, 'SELECT COUNT(*) AS n FROM guest_pairs WHERE teacher_code=?', code),
@@ -1103,7 +1114,7 @@ export async function handleBooking(req, env, ctx, url) {
       const cv = codeVariants(code);
       const everRow = await q1(env,
         `SELECT code FROM sync_tokens WHERE code IN (${cv.map(() => '?').join(',')}) LIMIT 1`, ...cv);
-      return json(req, { ok: true, code, store, lineBound, tgBound: !!tgRow,
+      return json(req, { ok: true, code, store, lineBound, backupBound, s2LineKnown, tgBound: !!tgRow,
         deviceBound: devBound, everDeviceBound: !!everRow,
         bookingReady: !!tgRow && !!everRow,
         deviceLabel: devBound ? '已綁定設備' : '未綁定設備',

@@ -3669,6 +3669,17 @@ function SettingsPage({
       setLiffErr(String(e));
     }
   };
+  var [activeBusy, setActiveBusy] = useState(false);
+  var doActiveAuth = () => {
+    if (lineUserId || activeBusy) return;
+    if (!window.__settingsActiveAuth) { setLiffErr(lang === 'zh' ? '主動式認證載入中，請稍後再試' : 'Đang tải, vui lòng thử lại'); return; }
+    setActiveBusy(true); setLiffErr(''); clearLineLogoutFlag();
+    window.__settingsActiveAuth(lang, r => {
+      setActiveBusy(false);
+      if (r && r.ok) { var uid = r.uid || getMyLineUserId(); if (uid) saveLineProfile({ userId: uid }); else setBindMsg(lang === 'zh' ? '✓ 主動式認證完成，已上傳備份' : '✓ Xác thực hoàn tất, đã sao lưu'); }
+      else setLiffErr(r && r.message || (lang === 'zh' ? '主動式認證失敗，請再試一次' : 'Xác thực thất bại'));
+    });
+  };
   var doLineLogout = () => {
     try {
       if (typeof liff !== 'undefined' && liff.isLoggedIn()) liff.logout();
@@ -4012,7 +4023,21 @@ function SettingsPage({
     className: "text-sm font-semibold text-emerald-400"
   }, "✓ ", t.lineLoginBoundLabel || '已綁定') : React.createElement("span", {
     className: "text-sm font-semibold text-orange-400"
-  }, liffBusy ? t.liffLoggingIn || '登入中…' : t.lineLoginBtn || '使用LINE登入', " ›")), liffErr && React.createElement("p", {
+  }, liffBusy ? t.liffLoggingIn || '登入中…' : t.lineLoginBtn || '使用LINE登入', " ›")), !lineUserId && React.createElement("div", {
+    onClick: doActiveAuth,
+    className: `flex items-center gap-3 min-h-[60px] px-4 py-2 ${activeBusy ? '' : 'cursor-pointer active:bg-white/[0.04]'}`
+  }, React.createElement("span", {
+    className: "w-9 h-9 rounded-lg flex-shrink-0 flex items-center justify-center text-[11px] font-extrabold text-white",
+    style: { background: '#0b84c6' }
+  }, "認證"), React.createElement("div", {
+    className: "flex-1 min-w-0"
+  }, React.createElement("p", {
+    className: "text-base text-gray-100"
+  }, lang === 'zh' ? '主動式認證登入' : 'Đăng nhập xác thực chủ động'), React.createElement("p", {
+    className: "text-xs text-gray-500"
+  }, lang === 'zh' ? 'LINE 登入跳 404 時用這個：複製綁定碼貼到官方帳號' : 'Dán mã liên kết vào tài khoản chính thức')), React.createElement("span", {
+    className: "text-sm font-semibold text-orange-400"
+  }, activeBusy ? lang === 'zh' ? '認證中…' : 'Đang xác thực…' : lang === 'zh' ? '開始認證' : 'Bắt đầu', " ›")), liffErr && React.createElement("p", {
     className: "text-xs text-red-400 px-4 py-2"
   }, liffErr)), unbound && !lineUserId && React.createElement("div", {
     className: "rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4 space-y-3 fi"
