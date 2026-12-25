@@ -629,6 +629,16 @@ async function backfillTeacherLine(env, code, uid) {
       ON CONFLICT(teacher_code) DO NOTHING`).bind(code, uid, now()).run();
   } catch (_e) {}
 }
+// claim 續領（306 碼重生修復）：貼碼後切 App/PWA 回收，claim 可能已被自動檢查領取一次，
+// 舊版 alt_value 被換成 onboard: 後 claim 查不到 -> 前端清暫存重產新碼、查詢未綁定。
+// claim_alt 保留 claim 雜湊，24 小時內同 claim 可重複續領（輪換 onboardToken），不用重產碼。
+let claimAltReady = false;
+async function ensureClaimAlt(env) {
+  if (claimAltReady) return;
+  try { await env.DB.prepare('ALTER TABLE bind_codes ADD COLUMN claim_alt TEXT').run(); } catch (_e) {}
+  try { await env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_bind_codes_claim_alt ON bind_codes (claim_alt)').run(); } catch (_e) {}
+  claimAltReady = true;
+}
 async function onboardRowByToken(env, token, prefix) {
   if (!token) return null;
   const hash = prefix + await sha256Hex(S(token));
@@ -759,7 +769,7 @@ async function bindProgressSummary(req, env, body) {
       env: cur.env || '', lastAt: Number(cur.created_at), stuckMs: done ? 0 : t - Number(cur.created_at),
       done, total: evs.length, loops,
       backup: backupOf[x.code] || { exists: false, year: null, updatedAt: null, bound: false },
-      recent: evs.slice(0, 8).map(e => ({ flow: e.flow, step: e.step, stepNo: bpStepNo(e.flow, e.step, e.step_no), event: e.event, at: Number(e.created_at) })) };
+      recent: evs.slice(0, 8).reverse().map(e => ({ flow: e.flow, step: e.step, stepNo: bpStepNo(e.flow, e.step, e.step_no), event: e.event, at: Number(e.created_at) })) }; // 軌跡舊→新，避免誤讀成倒退
   }).sort((a, b) => (b.loops.length - a.loops.length) || (b.stuckMs - a.stuckMs));
   const stepCounts = {}, stepNoOf = {};
   for (const x of teachers) { const k = x.flow + '/' + x.step; stepCounts[k] = (stepCounts[k] || 0) + 1; stepNoOf[k] = x.stepNo || 0; }
@@ -818,6 +828,7 @@ export async function handleBooking(req, env, ctx, url) {
   }
   // ----- 歡迎頁主動式認證：不先輸入編號，貼碼後依 userId 分流 -----
   if (path === '/api/booking/onboard/line-code') {
+    await ensureClaimAlt(env);
     const rl = await bindGenRateLimit(req, env, 'onboard', 'bk-onboard');
     if (rl.error) return err(req, rl.error, rl.message, rl.status);
     const claimToken = randAlnum(32);
@@ -827,8 +838,8 @@ export async function handleBooking(req, env, ctx, url) {
     for (let i = 0; i < 30 && !value; i++) {
       const cand = randDigits(6);
       try {
-        await env.DB.prepare('INSERT INTO bind_codes (value,alt_value,teacher_code,purpose,expires_at,used_at,created_at) VALUES (?,?,?,?,?,NULL,?)')
-          .bind(cand, claimHash, '', 'line-onboard', expiresAt, now()).run();
+        await env.DB.prepare('INSERT INTO bind_codes (value,alt_value,teacher_code,purpose,expires_at,used_at,created_at,claim_alt) VALUES (?,?,?,?,?,NULL,?,?)')
+          .bind(cand, claimHash, '', 'line-onboard', expiresAt, now(), claimHash).run();
         value = cand;
       } catch (_e) { /* 撞碼重試 */ }
     }
@@ -838,28 +849,31 @@ export async function handleBooking(req, env, ctx, url) {
       pasteText: '綁定碼 ' + value, expiresAt, ttlSec: BIND_TTL_MS / 1000 });
   }
   if (path === '/api/booking/onboard/claim') {
-    const row = await onboardRowByToken(env, body.claimToken, 'claim:');
+    await ensureClaimAlt(env);
+    const claimHash = 'claim:' + await sha256Hex(S(body.claimToken));
+    const row = body.claimToken
+      ? await q1(env, "SELECT * FROM bind_codes WHERE purpose='line-onboard' AND (alt_value=? OR claim_alt=?)", claimHash, claimHash)
+      : null;
     if (!row) return err(req, 'claim_not_found', '驗證已失效，請重新產生綁定碼', 404);
     if (!row.used_at) {
       if (now() > Number(row.expires_at))
         return err(req, 'claim_expired', '綁定碼已過期（10 分鐘），請重新產生', 409);
       return json(req, { ok: true, state: 'pending' });
     }
+    // 已貼碼：24 小時內可重複續領（自動檢查/切 App/重開都同碼續走，不重產）
+    if (now() > Number(row.created_at) + 24 * 3600_000)
+      return err(req, 'claim_expired', '驗證已過期，請重新產生綁定碼', 409);
     const marker = S(row.teacher_code);
     if (marker.startsWith('uid:')) {
       const uid = marker.slice(4);
       const onboardToken = randAlnum(32);
-      const upd = await env.DB.prepare('UPDATE bind_codes SET alt_value=?, expires_at=? WHERE value=? AND alt_value=?')
-        .bind('onboard:' + await sha256Hex(onboardToken), now() + 30 * 60_000, row.value, row.alt_value).run();
-      if (!upd.meta || upd.meta.changes !== 1)
-        return err(req, 'claim_used', '驗證已使用，請重新產生綁定碼', 409);
+      await env.DB.prepare('UPDATE bind_codes SET alt_value=?, expires_at=?, claim_alt=? WHERE value=?')
+        .bind('onboard:' + await sha256Hex(onboardToken), now() + 30 * 60_000, claimHash, row.value).run();
       return json(req, { ok: true, state: 'unbound', uid, onboardToken });
     }
     const code = normCode(marker);
-    const upd = await env.DB.prepare('UPDATE bind_codes SET alt_value=NULL WHERE value=? AND alt_value=?')
-      .bind(row.value, row.alt_value).run();
-    if (!upd.meta || upd.meta.changes !== 1)
-      return err(req, 'claim_used', '驗證已使用，請重新產生綁定碼', 409);
+    await env.DB.prepare('UPDATE bind_codes SET alt_value=NULL, claim_alt=? WHERE value=?')
+      .bind(claimHash, row.value).run();
     const info = await teacherInfo(env, code);
     const uid = await boundUidByCode(env, code);
     await backfillTeacherLine(env, code, uid);

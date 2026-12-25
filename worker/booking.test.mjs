@@ -409,13 +409,17 @@ r = await call('/api/booking/onboard/claim', { claimToken: obClaimBound });
 ok('綁過照 LINE 登入流程帶編號+syncToken', r.data.ok && r.data.state === 'bound'
   && r.data.code === '122' && !!r.data.syncToken, JSON.stringify(r.data));
 r = await call('/api/booking/onboard/claim', { claimToken: obClaimBound });
-ok('claim 一次性不可重領', r.status === 404 && r.data.error === 'claim_not_found');
+ok('claim 已領可重複續領同編號（切App/重開不重產碼）', r.data.ok && r.data.state === 'bound'
+  && r.data.code === '122' && !!r.data.syncToken, JSON.stringify(r.data));
 r = await call('/api/booking/onboard/line-code', {});
 const obClaimNew = r.data.claimToken;
 ok('未綁 userId 貼碼', await handleBookingLineEvent(env, lineEv('UnewTeacher', r.data.pasteText)) === true
   && JSON.stringify(sent.line.at(-1)).includes('填寫老師編號'));
 r = await call('/api/booking/onboard/claim', { claimToken: obClaimNew });
 ok('沒綁過進填表（發 onboardToken）', r.data.ok && r.data.state === 'unbound' && !!r.data.onboardToken,
+  JSON.stringify(r.data));
+r = await call('/api/booking/onboard/claim', { claimToken: obClaimNew });
+ok('未綁 claim 重複續領輪換 onboardToken', r.data.ok && r.data.state === 'unbound' && !!r.data.onboardToken,
   JSON.stringify(r.data));
 const obTok = r.data.onboardToken;
 r = await call('/api/booking/onboard/bind', { onboardToken: obTok, code: '999', store: '龍山寺店' });
@@ -489,6 +493,8 @@ const t124b = (r.data.teachers || []).find(x => x.code === '124');
 ok('彙總分開備份上傳與綁定步（已上傳未綁）', t124b && t124b.stepNo === 1
   && t124b.backup && t124b.backup.exists === true && t124b.backup.bound === false
   && !JSON.stringify(t124b.backup).includes('Uteacher'), JSON.stringify(t124b));
+ok('彙總軌跡舊→新排序', t124.recent.length >= 2
+  && t124.recent.every((e, i, a) => i === 0 || a[i - 1].at <= e.at), JSON.stringify(t124.recent));
 ok('彙總帶第幾步與循環步號', t124.stepNo === 1 && t124.loops.some(l => l.stepNo === 1) && r.data.currentSteps.some(x => x.stepNo === 1), JSON.stringify(t124));
 // index 在 Safari/PWA 無 LIFF accessToken：已認領設備靠編號+syncToken 也要能載入
 const { createHash } = await import('node:crypto');

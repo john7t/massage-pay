@@ -1,4 +1,4 @@
-/* booking.js v1.0-042 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
+/* booking.js v1.0-043 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
    功能：頂部工作狀態滑動開關（沒做事藍 #0077D6 圓鈕左／做事中紅 #E53935 圓鈕右）、自約按鈕小紅點、
          右側自約改老點預約頁（未綁設備前進頁面都是綁自己設備頁；綁自己完成後
          頁面改預約頁，原設定頁收到預約頁最下面，老師端 TG-only：1綁TG 2認領此設備；
@@ -70,7 +70,11 @@
     } catch (e) { return null; }
   }
   function bpStep(name, data) {
-    var steps = {}; steps[name] = Object.assign({}, data || {}, { at: Date.now() });
+    /* 合併前一步欄位：checking 等中間步不可洗掉 claim/expiresAt，否則切回重進會誤判過期重產新碼（306）。
+       done 時清掉碼/claim 欄位，不把已用憑證留在暫存。 */
+    var merged = Object.assign({}, bpGet(name) || {}, data || {});
+    if (merged.done) { delete merged.claimToken; delete merged.bindCode; delete merged.pasteText; delete merged.pendingCode; }
+    var steps = {}; steps[name] = Object.assign(merged, { at: Date.now() });
     var r = bpWrite({ step: name, steps: steps });
     bpLogSend(name, data || {});
     return r;
@@ -174,7 +178,7 @@
       teachers: [
         { code: '192', store: '龍山寺店', flow: 'popup', step: 'shown', stepNo: 1, env: 'ios-chrome', stuckMs: 26 * 3600000, total: 14,
           loops: [{ step: 'popup/shown', stepNo: 1, count: 6 }, { step: 'activeAuth/code-shown', stepNo: 2, count: 5 }],
-          recent: [{ flow: 'popup', step: 'shown', stepNo: 1 }, { flow: 'activeAuth', step: 'code-shown', stepNo: 2 }, { flow: 'popup', step: 'shown', stepNo: 1 }] },
+          recent: [{ flow: 'popup', step: 'shown', stepNo: 1 }, { flow: 'activeAuth', step: 'code-shown', stepNo: 2 }] },
         { code: '238', store: '東門店', flow: 'tg', step: 'joined', env: 'ios-safari', stuckMs: 3 * 3600000, total: 6,
           loops: [], recent: [{ flow: 'self', step: 'tg' }, { flow: 'tg', step: 'joined' }] }] };
     if (path === '/api/booking/pair-code') return { ok: true, code: code() || '122', pairCode: '01224839', formatted: '0122 4839' };
@@ -528,7 +532,7 @@
             '<div>綁定：目前 <b>' + (x.stepNo ? '第' + x.stepNo + '步 ' : '') + esc(x.flow + '/' + x.step) + '</b>（' + bpStuckText(x.stuckMs) + '）</div>' +
             '<div class="sub">' + esc(bkText) + '</div>' +
             '<div class="sub">' + esc(x.env || '') + '・共 ' + x.total + ' 步</div>' + loop +
-            '<div class="sub">' + recent + '</div></div>';
+            '<div class="sub">軌跡（舊→新）：' + recent + '</div></div>';
         }).join('');
     }).catch(function (e) {
       box.innerHTML = '<div class="sub" style="margin-top:10px">' +
@@ -1215,8 +1219,8 @@
         if (old && old.claimToken && old.bindCode) p = old;
       }
       if ((!p || !p.claimToken) && bpGet('activeAuth') && bpGet('activeAuth').claimToken) p = bpGet('activeAuth');
-      /* 已貼碼驗證的 claim 過期後後端仍可領（used 分支不查到期），寬限 30 分鐘續查 */
-      return p && p.claimToken && p.bindCode && p.expiresAt + 30 * 60000 > Date.now() ? p : null;
+      /* 已貼碼的 claim 後端 24 小時內可重複續領（切 App/PWA 回收不重產），前端寬限 12 小時同碼續查 */
+      return p && p.claimToken && p.bindCode && Number(p.expiresAt || 0) + 12 * 3600000 > Date.now() ? p : null;
     } catch (e) { return null; }
   }
   function obClearPending() {
@@ -1225,7 +1229,15 @@
   }
   function obFallback(lang, onProceed, mode) {
     var T = obTexts(lang);
-    var old = document.getElementById('obLineFallback'); if (old) old.remove();
+    /* 已貼碼驗證、claim 已領取但綁定未完成（切 App/PWA 回收中斷）：暫存已有 onboardToken，
+       直接續下一步，不再產生新碼、不跳回第2步（306 碼重生真因之一）。 */
+    if (obLoadAuth()) {
+      bpStep('activeAuth', { step: 'done', done: true, mode: mode || '' });
+      if (onProceed) onProceed('');
+      return;
+    }
+    var old = document.getElementById('obLineFallback');
+    if (old) return; /* 同時只開一個認證面板，避免兩個實例各領一次 claim 互相清暫存 */
     var wrap = document.createElement('div');
     wrap.id = 'obLineFallback';
     wrap.style.cssText = 'position:fixed;left:0;right:0;bottom:0;z-index:99996;background:#fff;color:#111;border-radius:22px 22px 0 0;box-shadow:0 -8px 32px rgba(0,0,0,.18);padding:20px 20px calc(env(safe-area-inset-bottom,0px) + 20px);font-family:-apple-system,BlinkMacSystemFont,sans-serif;max-height:88vh;overflow-y:auto';
@@ -1237,7 +1249,28 @@
       '<div id="obMsg" style="color:#c81e2b;font-size:13px;text-align:center;margin-top:10px;min-height:16px"></div>' +
       '</div>';
     document.body.appendChild(wrap);
-    var msg = wrap.querySelector('#obMsg'), pending = null, obClaim = '', checking = false, finished = false;
+    var msg = wrap.querySelector('#obMsg'), pending = null, obClaim = '', checking = false, finished = false, regenerated = false;
+    function cleanup() {
+      document.removeEventListener('visibilitychange', onReturn);
+      window.removeEventListener('pageshow', onReturn);
+      window.removeEventListener('focus', onReturn);
+    }
+    function finish(codeOut, text) {
+      finished = true; cleanup();
+      msg.style.color = '#06a847'; msg.textContent = text;
+      try { localStorage.removeItem('onboard-flow-marker'); } catch (e) {}
+      setTimeout(function () { wrap.remove(); if (onProceed) onProceed(codeOut); }, 600);
+    }
+    function generate() {
+      obApi('/api/booking/onboard/line-code', {}).then(function (j) {
+        if (!j.ok) throw new Error(j.message || T.fail);
+        obClaim = j.claimToken || '';
+        pending = { value: String(j.bindCode || ''), pasteText: j.pasteText || ('綁定碼 ' + String(j.bindCode || '')) };
+        obSavePending({ claimToken: obClaim, bindCode: pending.value, pasteText: pending.pasteText,
+          expiresAt: Number(j.expiresAt) || (Date.now() + 600000), lang: lang || 'zh', mode: mode || '' });
+        renderCode();
+      }).catch(function (e) { msg.textContent = (e && e.message) || T.fail; });
+    }
     function doCheck(auto) {
       if (checking || finished || !obClaim) return;
       checking = true;
@@ -1247,21 +1280,25 @@
       obApi('/api/booking/onboard/claim', { claimToken: obClaim }).then(function (j) {
         checking = false;
         if (j.ok && j.state === 'bound') {
-          finished = true; obClearPending();
+          obClearPending();
           if (j.syncToken) { try { localStorage.setItem('d1-sync-token', j.syncToken); } catch (e) {} }
           try { var M = window.MP || {}; M.clearLineLogoutFlag && M.clearLineLogoutFlag();
             if (j.uid && M.setMyLineUserId) M.setMyLineUserId(j.uid); } catch (e) {}
-          msg.style.color = '#06a847'; msg.textContent = T.okBound;
-          try { localStorage.removeItem('onboard-flow-marker'); } catch (e) {}
-          setTimeout(function () { wrap.remove(); if (onProceed) onProceed(j.code || ''); }, 600);
+          finish(j.code || '', T.okBound);
         } else if (j.ok && j.state === 'unbound') {
-          finished = true; obClearPending();
+          obClearPending();
           obSaveAuth(j, lang);
-          msg.style.color = '#06a847'; msg.textContent = mode === 'index' ? T.okNewIndex : T.okNew;
-          try { localStorage.removeItem('onboard-flow-marker'); } catch (e) {}
-          setTimeout(function () { wrap.remove(); if (onProceed) onProceed(''); }, 600);
+          finish('', mode === 'index' ? T.okNewIndex : T.okNew);
+        } else if (!j.ok && (j.error === 'claim_expired' || j.error === 'claim_not_found' || j.error === 'claim_used')) {
+          /* claim 已被領取且本機已有驗證暫存：續下一步，不清暫存不重產 */
+          if (obLoadAuth()) { finish('', mode === 'index' ? T.okNewIndex : T.okNew); return; }
+          obClearPending();
+          if (!regenerated) { /* 真過期/失效才在原面板重產一組，並明示舊碼作廢 */
+            regenerated = true;
+            msg.style.color = '#c81e2b'; msg.textContent = j.message || T.fail;
+            generate();
+          } else if (!auto) { msg.style.color = '#c81e2b'; msg.textContent = j.message || T.notYet; }
         } else if (!auto) { msg.style.color = '#c81e2b'; msg.textContent = j.ok ? T.notYet : (j.message || T.notYet); }
-        if (!j.ok && (j.error === 'claim_expired' || j.error === 'claim_not_found' || j.error === 'claim_used')) obClearPending();
       }).catch(function () { checking = false; if (!auto) { msg.style.color = '#c81e2b'; msg.textContent = T.notYet; } });
     }
     function renderCode() {
@@ -1281,22 +1318,16 @@
     window.addEventListener('pageshow', onReturn);
     window.addEventListener('focus', onReturn);
     var saved = obLoadPending();
-    if (saved && saved.mode === (mode || '')) {
-      /* 重開/恢復：同一組碼續查，不重產 */
+    if (saved) {
+      /* 重開/恢復：同一組碼續查，不重產。入口 mode 不同（歡迎頁/彈窗/備份認證）也同碼，
+         claim 認的是 LINE 身分，與入口無關；mode 只決定完成後下一步，舊版 mode 不符就重產是 306 碼重生真因。 */
       obClaim = saved.claimToken;
       pending = { value: saved.bindCode, pasteText: saved.pasteText };
+      obSavePending({ claimToken: obClaim, bindCode: pending.value, pasteText: pending.pasteText,
+        expiresAt: Number(saved.expiresAt) || (Date.now() + 600000), lang: lang || saved.lang || 'zh', mode: mode || '' });
       renderCode();
       doCheck(true);
-    } else {
-      obApi('/api/booking/onboard/line-code', {}).then(function (j) {
-        if (!j.ok) throw new Error(j.message || T.fail);
-        obClaim = j.claimToken || '';
-        pending = { value: String(j.bindCode || ''), pasteText: j.pasteText || ('綁定碼 ' + String(j.bindCode || '')) };
-        obSavePending({ claimToken: obClaim, bindCode: pending.value, pasteText: pending.pasteText,
-          expiresAt: Number(j.expiresAt) || (Date.now() + 600000), lang: lang || 'zh', mode: mode || '' });
-        renderCode();
-      }).catch(function (e) { msg.textContent = (e && e.message) || T.fail; });
-    }
+    } else generate();
   }
   window.__onboardLineFallback = obFallback;
   window.__onboardLineLogin = function (lang, onProceed, opts) {
@@ -1486,6 +1517,17 @@
     }).catch(function () { lbFail(wrap, T); });
   }
   function lbActive(wrap, T, lang) {
+    if (obLoadAuth()) {
+      /* 已貼碼驗證完成、只差綁編號：直接進第3步續綁，不回第2步重產碼 */
+      lbSetNav(wrap, T, 3);
+      window.__onboardActiveBind(code(), settings().store || settings().storeSel || '', lang)
+        .then(function (j) {
+          if (j && j.ok) lbFinish(wrap, T);
+          else if (!(j && (j.conflict || j.error === 'code_conflict'))) lbFail(wrap, T, (j && j.message) || T.fail);
+          else lbFail(wrap, T, T.conflict);
+        });
+      return;
+    }
     lbSetNav(wrap, T, 2);
     bpStep('popup', { step: 'active-auth', navStep: 2 });
     obFallback(lang, function (boundCode) {
@@ -1535,6 +1577,8 @@
       window.__onboardLineLogin(lang, function () { lbBindViaToken(wrap, T, lang, false); });
     });
     wrap.querySelector('#lbActive').addEventListener('click', function () { lbActive(wrap, T, lang); });
+    /* 暫存已有驗證完成待綁：彈窗一開自動續第3步，不讓老師再點一次看到新碼 */
+    if (obLoadAuth()) lbActive(wrap, T, lang);
   }
   function lbCheck() {
     var c = code();
