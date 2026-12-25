@@ -1,4 +1,4 @@
-/* booking.js v1.0-044 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
+/* booking.js v1.0-045 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
    功能：頂部工作狀態滑動開關（沒做事藍 #0077D6 圓鈕左／做事中紅 #E53935 圓鈕右）、自約按鈕小紅點、
          右側自約改老點預約頁（未綁設備前進頁面都是綁自己設備頁；綁自己完成後
          頁面改預約頁，原設定頁收到預約頁最下面，老師端 TG-only：1綁TG 2認領此設備；
@@ -127,7 +127,7 @@
   if (mockKind === 'existing') { mockState.everDeviceBound = true; mockState.tgBound = true; }
   if (mockKind === 'done') { mockState.deviceBound = true; mockState.tgBound = true; mockState.everDeviceBound = true; }
   function api(path, body) {
-    body = body || {}; body.code = body.code || code();
+    body = body || {}; body.code = body.code || code(); if (!body.env) body.env = bpEnvStr();
     var tk = accessToken(); if (tk) body.accessToken = tk;
     try { var st = localStorage.getItem('d1-sync-token'); if (st) body.syncToken = st; } catch (e) {}
     if (claimToken && !body.claimToken) body.claimToken = claimToken;

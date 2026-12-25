@@ -9,7 +9,7 @@ import { handleSafety2, handleLineWebhook, verifyLineSignature, syncMenus } from
 import { handleLeaveFd, lv2AutoAdjustCron } from './leavefd.js';
 import { handleCounter2 } from './counter2.js';
 import { handleBooking, handleBookingLineEvent } from './booking.js';
-import { notifyAdminEvent } from './tgnotify.js';
+import { notifyAdminEvent, bindEnvLabel, envExtra } from './tgnotify.js';
 // D1 binding：DB（database_name: yunxinge）
 
 const ALLOWED_ORIGINS = [
@@ -250,7 +250,7 @@ async function bindLine(req, env, body, ctx) {
   ]);
   const syncToken = await issueSyncToken(env, code, uid, body.bindId);
   if (!mine) {
-    const notify = notifyAdminEvent(env, code, 'bind-line', 'LINE 綁定完成');
+    const notify = notifyAdminEvent(env, code, 'bind-line', 'LINE 綁定完成', envExtra(bindEnvLabel(req, body)));
     if (ctx && ctx.waitUntil) ctx.waitUntil(notify); else await notify;
   }
   return json(req, { ok: true, syncToken });
@@ -281,7 +281,7 @@ async function bindEmail(req, env, body, ctx) {
     WHERE code=?`).bind(hash, t, code).run();
   const syncToken = await issueSyncToken(env, code, null, body.bindId);
   if (!mine) {
-    const notify = notifyAdminEvent(env, code, 'bind-email', '信箱綁定完成');
+    const notify = notifyAdminEvent(env, code, 'bind-email', '信箱綁定完成', envExtra(bindEnvLabel(req, body)));
     if (ctx && ctx.waitUntil) ctx.waitUntil(notify); else await notify;
   }
   return json(req, { ok: true, syncToken });

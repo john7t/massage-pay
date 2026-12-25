@@ -1156,10 +1156,19 @@ async function d1BackupFetch(code, method, extra) {
   } catch (e) { return { ok: false, error: String(e) }; }
 }
 
+function d1EnvStr() {
+  try {
+    const ua = navigator.userAgent || '';
+    const os = /iPhone|iPad|iPod/.test(ua) ? 'ios' : /Android/.test(ua) ? 'android' : 'other';
+    const br = /Line\//.test(ua) ? 'line' : /CriOS|Chrome/.test(ua) ? 'chrome' : /Safari/.test(ua) ? 'safari' : 'other';
+    const pwa = (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone ? '-pwa' : '';
+    return os + '-' + br + pwa;
+  } catch (_e) { return ''; }
+}
 async function d1BindLine(code, accessToken) {
   const r = await fetch(D1_API_BASE + '/api/bind/line', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ code, accessToken, bindId: getBindId() }),
+    body: JSON.stringify({ code, accessToken, bindId: getBindId(), env: d1EnvStr() }),
   });
   const j = await r.json().catch(() => ({ ok: false }));
   if (j && j.ok && j.syncToken) { try { localStorage.setItem('d1-sync-token', j.syncToken); } catch (_e) {} }
@@ -1168,7 +1177,7 @@ async function d1BindLine(code, accessToken) {
 async function d1BindEmail(code, email) {
   const r = await fetch(D1_API_BASE + '/api/bind/email', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ code, email: normEmail(email), bindId: getBindId() }),
+    body: JSON.stringify({ code, email: normEmail(email), bindId: getBindId(), env: d1EnvStr() }),
   });
   const j = await r.json().catch(() => ({ ok: false }));
   if (j && j.ok && j.syncToken) { try { localStorage.setItem('d1-sync-token', j.syncToken); } catch (_e) {} }

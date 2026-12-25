@@ -41,6 +41,26 @@ async function sendTgTo(env, chatId, text) {
 
 const normNumCode = v => String(v == null ? '' : v).replace(/\D/g, '').replace(/^0+(?=\d)/, '');
 
+// 綁定環境標籤（Chuan 2026-12-26）：每次新綁定 TG 通知註明環境，
+// 例 ios/pwa、ios/chrome、ios/line。前端送 env（ios-safari-pwa 格式，
+// bpEnvStr 同口徑，PWA 只有前端判得出）；沒送就用 User-Agent 推（無 pwa）。
+export function bindEnvLabel(req, body) {
+  const raw = String((body && body.env) || '').trim().toLowerCase();
+  const m = raw.match(/^(ios|android|other)-(line|chrome|safari|other)(-pwa)?$/);
+  let os, br, pwa;
+  if (m) { os = m[1]; br = m[2]; pwa = !!m[3]; }
+  else {
+    const ua = (req && req.headers && req.headers.get('user-agent')) || '';
+    if (!ua) return '';
+    os = /iPhone|iPad|iPod/.test(ua) ? 'ios' : /Android/.test(ua) ? 'android' : 'other';
+    br = /Line\//.test(ua) ? 'line' : /CriOS|Chrome/.test(ua) ? 'chrome'
+      : /Safari/.test(ua) ? 'safari' : 'other';
+    pwa = false;
+  }
+  return os + '/' + (pwa ? 'pwa' : br);
+}
+export const envExtra = label => label ? `環境：${label}` : '';
+
 // 老師分店（Chuan 2026-12-26 通知加分店名稱）：s2_users 優先、staff_codes 次之，
 // 與 booking teacherInfo 同口徑；查不到回空字串，通知照發不擋。
 async function storeOf(env, code) {
