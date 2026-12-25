@@ -483,6 +483,18 @@ ok('主管彙總本店目前步+循環', r.data.ok && t124 && t124.flow === 'pop
   && t124.loops.some(l => l.step === 'popup/shown' && l.count >= 4)
   && !(r.data.teachers || []).some(x => x.code === '238'), JSON.stringify(r.data.teachers));
 ok('彙總不含綁定碼/claim', !JSON.stringify(r.data).includes('claim'));
+// index 在 Safari/PWA 無 LIFF accessToken：已認領設備靠編號+syncToken 也要能載入
+const { createHash } = await import('node:crypto');
+db.prepare('INSERT INTO sync_tokens VALUES (?,?,?,?,?,?)')
+  .run(createHash('sha256').update('sync-122').digest('hex'), '122', 'Uteacher122', 'test', Date.now(), Date.now());
+r = await call('/api/booking/bind-progress/summary', { code: '122', syncToken: 'sync-122' });
+ok('無 accessToken 已認領設備 syncToken 可載入彙總', r.data.ok
+  && (r.data.teachers || []).some(x => x.code === '124'), JSON.stringify(r.data));
+r = await call('/api/booking/bind-progress/summary', { code: '122' });
+ok('未認領設備明確提示先認領', r.status === 401 && r.data.error === 'login_required'
+  && r.data.message.includes('認領此設備'), JSON.stringify(r.data));
+r = await call('/api/booking/bind-progress/summary', { code: '124', syncToken: 'sync-122' });
+ok('syncToken 與編號不符擋下', r.status === 401, JSON.stringify(r.data));
 
 console.log('== TG 事件通知：綁定一次/上傳每日去重 ==');
 const adminTg = () => sent.tg.filter(m => String(m.chat_id) === '999');

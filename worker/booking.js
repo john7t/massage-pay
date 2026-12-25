@@ -687,14 +687,22 @@ async function bindProgressLog(req, env, body) {
 }
 // 主管彙總：每位老師目前步、停留、循環次數（同 flow/step 重複進入）、最近步驟。
 // 權限照 coverage：ADMIN_TOKEN / S2_ADMIN_IDS / s2_mgrs 主管（區經理以上全店、以下本店）。
+// 身分三路：LINE accessToken（LIFF）、編號+syncToken（已認領設備，index 在
+// Safari/PWA/GitHub Pages 沒有 LIFF accessToken，靠這路）、TG Mini App initData。
+// syncToken/TG 只給編號，再以該編號已綁 LINE uid 查主管身分。
 const BP_LEVELS = ['實習副理','櫃台組長','副理','經理','區經理','執行長','網頁管理者'];
 async function bindProgressSummary(req, env, body) {
   let scopeStore = null, isAdmin = false;
   if ((env.ADMIN_TOKEN && (req.headers.get('Authorization') === 'Bearer ' + env.ADMIN_TOKEN
       || body.adminToken === env.ADMIN_TOKEN))) isAdmin = true;
   else {
-    const uid = await who(env, body);
-    if (!uid) return err(req, 'login_required', '請先登入', 401);
+    let uid = await who(env, body);
+    if (!uid) {
+      const auth = await teacherAuth(env, body);
+      if (auth && auth.code) uid = auth.uid || await boundUidByCode(env, auth.code);
+    }
+    if (!uid) return err(req, 'login_required',
+      '此設備尚未認領，請先完成上方「認領此設備」（通知APP確認碼）後再載入', 401);
     const admins = S(env.S2_ADMIN_IDS).split(',').map(x => x.trim()).filter(Boolean);
     const mgr = await q1(env, 'SELECT level, store FROM s2_mgrs WHERE lineUserId=?', uid);
     const idx = mgr ? BP_LEVELS.indexOf(mgr.level) : -1;
