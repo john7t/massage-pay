@@ -957,6 +957,16 @@ function SettingsPage({settings,onUpdate,t,theme,setTheme,onClose,onLogout}){
     return()=>{alive=false};
   },[]);
   const[liffErr,setLiffErr]=useState('');
+  // v1.14-077:43 綁定後設定頁未更新——本頁可能在綁定前已掛載,lineUserId state 不重讀;
+  // 開頁以 D1 backupBound 校正本機 uid,並聽綁定完成事件即時更新(兩按鈕消失、顯示已綁定)
+  useEffect(()=>{
+    const apply=(uid)=>{if(uid){setMyLineUserId(uid);setLineUserIdState(uid)}};
+    const onBound=(e)=>apply((e&&e.detail&&e.detail.uid)||getMyLineUserId());
+    window.addEventListener('mp-line-bound',onBound);
+    if(!getMyLineUserId()&&window.__syncLineBoundFromD1)window.__syncLineBoundFromD1().then(r=>{if(r&&r.bound)apply(r.uid||getMyLineUserId())}).catch(()=>{});
+    else apply(getMyLineUserId());
+    return()=>window.removeEventListener('mp-line-bound',onBound);
+  },[]);
   // v1.13-019:加getLineLogoutFlag()判斷——使用者主動登出後,就算LINE內建瀏覽器讓liff.init()靜默重新登入成功,
   // 也不要把這個結果存回本機,否則每次重新打開備份/設定頁(同一個SettingsPage元件,只是subTab不同)都會把剛登出的狀態復原。
   // 這個旗標只有使用者自己按「使用LINE登入」才會清掉(doLineLogin),代表這是他主動要重新登入,不是被動靜默復原

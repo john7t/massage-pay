@@ -3550,6 +3550,13 @@ function SettingsPage({
     };
   }, []);
   var [liffErr, setLiffErr] = useState('');
+  useEffect(function () {
+    var apply = function (uid) { if (uid) { setMyLineUserId(uid); setLineUserIdState(uid); } };
+    var onBound = function (e) { apply(e && e.detail && e.detail.uid || getMyLineUserId()); };
+    window.addEventListener('mp-line-bound', onBound);
+    if (!getMyLineUserId() && window.__syncLineBoundFromD1) window.__syncLineBoundFromD1().then(function (r) { if (r && r.bound) apply(r.uid || getMyLineUserId()); }).catch(function () {}); else apply(getMyLineUserId());
+    return function () { window.removeEventListener('mp-line-bound', onBound); };
+  }, []);
   useEffect(() => {
     if (lineUserId) return;
     if (getLineLogoutFlag()) return;

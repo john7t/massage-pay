@@ -1158,7 +1158,9 @@ export async function handleBooking(req, env, ctx, url) {
       const cv = codeVariants(code);
       const everRow = await q1(env,
         `SELECT code FROM sync_tokens WHERE code IN (${cv.map(() => '?').join(',')}) LIMIT 1`, ...cv);
-      return json(req, { ok: true, code, store, lineBound, backupBound, s2LineKnown, tgBound: !!tgRow,
+      const boundUid = devBound && backupBound
+        ? ((lineRow && S(lineRow.line_uid)) || (bkRow && S(bkRow.bound_line_user_id)) || '') : '';
+      return json(req, { ok: true, code, store, lineBound, backupBound, s2LineKnown, uid: boundUid, tgBound: !!tgRow,
         deviceBound: devBound, everDeviceBound: !!everRow,
         bookingReady: !!tgRow && !!everRow,
         deviceLabel: devBound ? '已綁定設備' : '未綁定設備',

@@ -1506,8 +1506,13 @@
   function lbSetNav(wrap, T, n, allDone) {
     var el = wrap.querySelector('#lbNav'); if (el) el.innerHTML = lbNavHtml(T, n, allDone);
   }
+  function lbSyncLocalUid(uid) {
+    if (uid) { try { localStorage.setItem('my-line-userid', uid); } catch (e) {} }
+    try { window.dispatchEvent(new CustomEvent('mp-line-bound', { detail: { uid: uid || '' } })); } catch (e) {}
+  }
   function lbFinish(wrap, T) {
     lbDone = true; lbNoteWrite(code());
+    lbSyncLocalUid(localStorage.getItem('my-line-userid') || '');
     lbSetNav(wrap, T, 3);
     bpStep('popup', { step: 'binding', navStep: 3 });
     var msg = wrap.querySelector('#lbMsg');
@@ -1627,7 +1632,7 @@
     ensureTk.then(function () { return api('/api/booking/bind/status', {}); }).then(function (j) {
       lbChecking = false; lbCheckedCode = c;
       var bound = j && (j.backupBound != null ? j.backupBound : j.lineBound);
-      if (bound) { lbNoteWrite(c); bpStep('popup', { step: 'done', done: true, navStep: 4 }); } /* 備份已綁才補寫暫存 */
+      if (bound) { lbNoteWrite(c); if (j.uid) lbSyncLocalUid(j.uid); bpStep('popup', { step: 'done', done: true, navStep: 4 }); } /* 備份已綁才補寫暫存 */
       else if (j && !bound) lbShow(); /* 僅 s2 有 userId 仍跳彈窗引導備份綁定 */
     }).catch(function () { lbChecking = false; /* 查不到不跳，60 秒後再查 */ });
   }
@@ -1724,6 +1729,13 @@
         } else finish(false, '', (j && j.message) || lbTexts(lg).fail);
       });
     }, 'index');
+  };
+  window.__syncLineBoundFromD1 = function () {
+    return api('/api/booking/bind/status', {}).then(function (j) {
+      var bound = j && (j.backupBound != null ? j.backupBound : j.lineBound);
+      if (bound && j.uid) lbSyncLocalUid(j.uid);
+      return { bound: !!bound, uid: (j && j.uid) || '' };
+    }).catch(function () { return { bound: false, uid: '' }; });
   };
   window.__bookingOpenSettings = openSettings;
 })();
