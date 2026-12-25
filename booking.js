@@ -1,4 +1,4 @@
-/* booking.js v1.0-048 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
+/* booking.js v1.0-049 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
    功能：頂部工作狀態滑動開關（沒做事藍 #0077D6 圓鈕左／做事中紅 #E53935 圓鈕右）、自約按鈕小紅點、
          右側自約改老點預約頁（未綁設備前進頁面都是綁自己設備頁；綁自己完成後
          頁面改預約頁，原設定頁收到預約頁最下面，老師端 TG-only：1綁TG 2認領此設備；
@@ -1480,6 +1480,7 @@
       note: 'Hoàn tất liên kết, thông báo này sẽ tự biến mất',
       binding: 'Đang liên kết và tải lên sao lưu…',
       done: '✓ Liên kết hoàn tất, đã tải lên sao lưu',
+      backupTitle: 'Đang tải sao lưu…', backupDoneTitle: 'Sao lưu hoàn tất', backupDone: '✅ Hoàn tất sao lưu', backupWait: 'Sau khi sao lưu xong mới nhấn xác nhận được', backupOkNote: 'Nhấn xác nhận để đóng màn hình này', backupFail: 'Sao lưu thất bại', retry: 'Thử sao lưu lại', confirm: 'Xác nhận', uploading: 'Đang tải dữ liệu', uploaded: 'Đã tải xong', teacher: 'Mã giáo viên ',
       fail: 'Liên kết thất bại, vui lòng thử lại',
       conflict: 'Tài khoản LINE này đã liên kết với mã giáo viên khác. Nếu là bạn, hãy nhấn để liên hệ quản lý.',
       nav: ['Đọc thông báo', 'Xác thực LINE', 'Liên kết mã', 'Tải sao lưu'],
@@ -1495,6 +1496,7 @@
       note: '完成綁定後此通知會自動消失',
       binding: '綁定中，正在上傳備份…',
       done: '✓ 綁定完成，已上傳備份',
+      backupTitle: '備份上傳中…', backupDoneTitle: '備份完成', backupDone: '✅ 完成備份', backupWait: '完成備份後可按確定', backupOkNote: '按確定後才關閉此畫面', backupFail: '備份失敗', retry: '重新備份', confirm: '確定', uploading: '正在上傳資料', uploaded: '上傳完成', teacher: '老師編號 ',
       fail: '綁定失敗，請再試一次',
       conflict: '這個 LINE 帳號已綁定其他老師編號。如果是你本人，請按此聯絡主管處理。',
       nav: ['閱讀說明', '驗證 LINE', '綁定編號', '上傳備份'],
@@ -1507,7 +1509,7 @@
   function lbUpload() {
     var M = window.MP || {}, st = settings();
     if (MOCK || !M.d1BackupSubmit) return Promise.resolve({ ok: true });
-    return M.d1BackupSubmit(code(), st.year || new Date().getFullYear()).catch(function () { return { ok: false }; });
+    return M.d1BackupSubmit(code(), st.year || new Date().getFullYear()).catch(function (e) { return { ok: false, error: String(e && e.message || e || '') }; });
   }
   /* 彈窗導航進度條（p53，Chuan 2026-12-25 核准）：1閱讀說明 2驗證LINE 3綁定編號 4上傳備份。
      log 每步帶 navStep 步號，彙總顯示第幾步與循環次數。 */
@@ -1535,21 +1537,82 @@
     if (uid) { try { localStorage.setItem('my-line-userid', uid); } catch (e) {} }
     try { window.dispatchEvent(new CustomEvent('mp-line-bound', { detail: { uid: uid || '' } })); } catch (e) {}
   }
+  /* 第4步備份畫面（p60，Chuan 2026-12-26 核准）：讀取條逐漸完成，完成顯示完成備份＋確定鈕，
+     彈窗不自動消失、按確定才關；失敗顯示原因可重試上傳。 */
   function lbFinish(wrap, T) {
     lbDone = true; lbNoteWrite(code());
     lbSyncLocalUid(localStorage.getItem('my-line-userid') || '');
     lbSetNav(wrap, T, 3);
     bpStep('popup', { step: 'binding', navStep: 3 });
-    var msg = wrap.querySelector('#lbMsg');
-    msg.style.color = '#5b7d94'; msg.textContent = T.binding;
     lbSetNav(wrap, T, 4);
     bpStep('popup', { step: 'uploading', navStep: 4 });
-    lbUpload().then(function () {
-      lbSetNav(wrap, T, 4, true);
-      bpStep('popup', { step: 'done', done: true, navStep: 4 });
-      msg.style.color = '#06a847'; msg.textContent = T.done;
-      setTimeout(function () { wrap.remove(); }, 1000);
-    });
+    var body = wrap.querySelector('#lbBody'); if (body) body.style.display = 'none';
+    var panel = wrap.querySelector('#lbStep4');
+    if (!panel) { lbUpload(); return; }
+    panel.style.display = 'block';
+    var store = settings().store || settings().storeSel || '';
+    panel.innerHTML =
+      '<div id="lbBkIcon" style="width:76px;height:76px;border-radius:50%;background:#e8f4fd;margin:8px auto 14px;display:flex;align-items:center;justify-content:center;font-size:34px">☁️</div>' +
+      '<div id="lbBkTitle" style="text-align:center;font-size:21px;font-weight:800;color:#173a52">' + esc(T.backupTitle) + '</div>' +
+      '<div style="text-align:center;color:#5b7d94;font-size:14px;margin:6px 0 22px">' + esc(T.teacher + code() + (store ? '・' + store : '')) + '</div>' +
+      '<div style="height:14px;background:#e3edf5;border-radius:8px;overflow:hidden"><div id="lbBkFill" style="height:100%;width:0%;border-radius:8px;background:linear-gradient(90deg,#0b84c6,#22b573);transition:width .18s ease"></div></div>' +
+      '<div style="display:flex;justify-content:space-between;color:#5b7d94;font-size:13px;margin-top:8px"><span id="lbBkState">' + esc(T.uploading) + '</span><b id="lbBkPct">0%</b></div>' +
+      '<div id="lbBkDone" style="text-align:center;font-size:18px;font-weight:800;color:#9db4c4;margin:22px 0 4px">' + esc(T.backupWait) + '</div>' +
+      '<div id="lbBkNote" style="text-align:center;color:#789;font-size:13px;margin-bottom:16px;min-height:18px"></div>' +
+      '<button id="lbBkConfirm" disabled style="display:block;width:100%;border:0;background:#cbd8e2;color:#fff;font-size:17px;font-weight:800;border-radius:14px;padding:15px">' + esc(T.confirm) + '</button>' +
+      '<button id="lbBkRetry" style="display:none;width:100%;border:0;cursor:pointer;background:#0b84c6;color:#fff;font-size:16px;font-weight:800;border-radius:14px;padding:14px;margin-top:11px">' + esc(T.retry) + '</button>';
+    var pct = 0, timer = null;
+    function setPct(n) {
+      pct = Math.max(0, Math.min(100, Math.round(n)));
+      var f = panel.querySelector('#lbBkFill'), t = panel.querySelector('#lbBkPct');
+      if (f) f.style.width = pct + '%'; if (t) t.textContent = pct + '%';
+    }
+    function runUpload() {
+      setPct(4);
+      var retryBtn = panel.querySelector('#lbBkRetry'); retryBtn.style.display = 'none';
+      var confirmBtn = panel.querySelector('#lbBkConfirm');
+      confirmBtn.disabled = true; confirmBtn.style.background = '#cbd8e2'; confirmBtn.style.cursor = 'default';
+      panel.querySelector('#lbBkTitle').textContent = T.backupTitle;
+      panel.querySelector('#lbBkState').textContent = T.uploading;
+      var doneEl = panel.querySelector('#lbBkDone');
+      doneEl.style.color = '#9db4c4'; doneEl.textContent = T.backupWait;
+      panel.querySelector('#lbBkNote').textContent = '';
+      clearInterval(timer);
+      timer = setInterval(function () { if (pct < 90) setPct(pct + Math.max(1, (90 - pct) * 0.12)); }, 160);
+      lbUpload().then(function (r) {
+        clearInterval(timer);
+        if (r && r.ok) {
+          /* 讀取條補滿到 100% 再顯示完成，不瞬間跳完 */
+          timer = setInterval(function () {
+            setPct(pct + 4);
+            if (pct >= 100) {
+              clearInterval(timer);
+              lbSetNav(wrap, T, 4, true);
+              bpStep('popup', { step: 'done', done: true, navStep: 4 });
+              panel.querySelector('#lbBkIcon').style.background = '#e5f7ee';
+              panel.querySelector('#lbBkIcon').textContent = '✓';
+              panel.querySelector('#lbBkIcon').style.color = '#15945d';
+              panel.querySelector('#lbBkTitle').textContent = T.backupDoneTitle;
+              panel.querySelector('#lbBkState').textContent = T.uploaded;
+              doneEl.style.color = '#15945d'; doneEl.textContent = T.backupDone;
+              panel.querySelector('#lbBkNote').textContent = T.backupOkNote;
+              confirmBtn.disabled = false; confirmBtn.style.background = '#22b573'; confirmBtn.style.cursor = 'pointer';
+            }
+          }, 60);
+        } else {
+          bpStep('popup', { step: 'upload-failed', navStep: 4 });
+          var reason = (r && (r.message || r.error)) || (r && r.skipped ? 'skipped' : '');
+          panel.querySelector('#lbBkTitle').textContent = T.backupFail;
+          panel.querySelector('#lbBkState').textContent = T.backupFail;
+          doneEl.style.color = '#c81e2b'; doneEl.textContent = T.backupFail + (reason ? '：' + reason : '');
+          panel.querySelector('#lbBkNote').textContent = '';
+          retryBtn.style.display = 'block';
+        }
+      });
+    }
+    panel.querySelector('#lbBkConfirm').addEventListener('click', function () { if (!this.disabled) wrap.remove(); });
+    panel.querySelector('#lbBkRetry').addEventListener('click', runUpload);
+    runUpload();
   }
   function lbFail(wrap, T, text) {
     lbSetNav(wrap, T, 2);
@@ -1609,7 +1672,7 @@
       '<div style="position:fixed;left:0;right:0;bottom:0;z-index:99995;background:#fff;color:#173a52;border-radius:28px 28px 0 0;box-shadow:0 -10px 36px rgba(20,60,90,.28);padding:14px 24px calc(env(safe-area-inset-bottom,0px) + 30px);font-family:-apple-system,BlinkMacSystemFont,sans-serif;max-height:92vh;overflow-y:auto">' +
       '<div style="max-width:460px;margin:0 auto">' +
       '<div style="width:44px;height:5px;border-radius:99px;background:#d5e2ec;margin:0 auto 16px"></div>' +
-      '<div id="lbNav"></div>' +
+      '<div id="lbNav"></div><div id="lbStep4" style="display:none"></div><div id="lbBody">' +
       '<span style="display:inline-block;background:#e1f2fd;color:#0b84c6;font-size:12px;font-weight:700;border-radius:99px;padding:3px 10px">' + esc(T.tag) + '</span>' +
       '<div style="font-size:16.5px;line-height:1.75;color:#243b4d;margin-top:14px;background:#e8f3fc;border:1px solid #cfe3f2;border-radius:16px;padding:16px 18px 14px">' +
       '<b>' + esc(T.hello) + '</b><br>' + esc(T.body) +
@@ -1619,7 +1682,7 @@
       '<button id="lbLogin" style="display:block;width:100%;border:0;cursor:pointer;background:#06c755;color:#fff;text-align:center;font-size:17px;font-weight:800;border-radius:16px;padding:15px;margin-top:18px;box-shadow:0 6px 16px rgba(6,199,85,.3)">' + esc(T.login) + '</button>' +
       (inLineApp() ? '' : '<button id="lbActive" style="display:block;width:100%;border:1.5px solid #cfe3f2;cursor:pointer;background:#fff;color:#0b84c6;text-align:center;font-size:15.5px;font-weight:700;border-radius:16px;padding:13px;margin-top:11px">' + esc(T.active) + '</button>') +
       '<div id="lbMsg" style="color:#c81e2b;font-size:13px;text-align:center;margin-top:12px;min-height:16px"></div>' +
-      '<div style="color:#5b7d94;font-size:12.5px;text-align:center;margin-top:4px">' + esc(T.note) + '</div>' +
+      '<div style="color:#5b7d94;font-size:12.5px;text-align:center;margin-top:4px">' + esc(T.note) + '</div></div>' +
       '</div></div>';
     document.body.appendChild(wrap);
     var prev = bpGet('popup');
