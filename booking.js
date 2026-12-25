@@ -1,4 +1,4 @@
-/* booking.js v1.0-037 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
+/* booking.js v1.0-038 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
    功能：頂部工作狀態滑動開關（沒做事藍 #0077D6 圓鈕左／做事中紅 #E53935 圓鈕右）、自約按鈕小紅點、
          右側自約改老點預約頁（未綁設備前進頁面都是綁自己設備頁；綁自己完成後
          頁面改預約頁，原設定頁收到預約頁最下面，老師端 TG-only：1綁TG 2認領此設備；
@@ -44,6 +44,44 @@
   function lbNoteWrite(c) { try { localStorage.setItem(LB_NOTE_KEY, JSON.stringify({ code: String(c || code()), at: Date.now() })); } catch (e) {} }
   function lbNoteClear() { try { localStorage.removeItem(LB_NOTE_KEY); } catch (e) {} }
   window.__lineBoundNoteClear = lbNoteClear;
+  /* 綁定流程進度暫存（Chuan 2026-12-25）：每一步都寫 localStorage，重進續走不重來。
+     steps 記目前第幾步/編號/claim/已完成；帶碼步驟以各自 expiresAt 判斷，過期才重產。
+     整份進度 30 天未更新自動清除；完成步驟保留 done 標記供恢復畫面。 */
+  var BP_KEY = 'bind-progress-v1';
+  function bpRead() {
+    try {
+      var p = JSON.parse(localStorage.getItem(BP_KEY) || 'null');
+      if (!p || typeof p !== 'object') return null;
+      if (p.expiresAt && p.expiresAt < Date.now()) { localStorage.removeItem(BP_KEY); return null; }
+      if (!p.steps || typeof p.steps !== 'object') p.steps = {};
+      return p;
+    } catch (e) { return null; }
+  }
+  function bpWrite(patch) {
+    try {
+      var p = bpRead() || { v: 1, steps: {} };
+      var oldSteps = p.steps || {};
+      Object.assign(p, patch || {});
+      p.v = 1; p.code = code() || p.code || '';
+      p.updatedAt = Date.now(); p.expiresAt = Date.now() + 30 * 86400000;
+      p.steps = Object.assign({}, oldSteps, (patch && patch.steps) || {});
+      localStorage.setItem(BP_KEY, JSON.stringify(p));
+      return p;
+    } catch (e) { return null; }
+  }
+  function bpStep(name, data) {
+    var steps = {}; steps[name] = Object.assign({}, data || {}, { at: Date.now() });
+    return bpWrite({ step: name, steps: steps });
+  }
+  function bpGet(name) { var p = bpRead(); return p && p.steps ? p.steps[name] || null : null; }
+  function bpClearStep(name) {
+    try {
+      var p = bpRead(); if (!p) return;
+      delete p.steps[name]; p.updatedAt = Date.now();
+      localStorage.setItem(BP_KEY, JSON.stringify(p));
+    } catch (e) {}
+  }
+  window.__bindProgress = { read: bpRead, write: bpWrite, step: bpStep, get: bpGet, clearStep: bpClearStep };
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function accessToken() { try { return (window.liff && liff.getAccessToken && liff.getAccessToken()) || ''; } catch (e) { return ''; } }
 
@@ -336,9 +374,25 @@
   function openSettings(toSettings) {
     if (overlay) return;
     scrollToSettings = !!toSettings;
-    selfStarted = false; selfExpanded = false; pendingCode = null; codeGenerating = false;
-    tgCodeSent = false; tgCodeBusy = false; lineBackupOpen = false;
-    tgJoinClicked = false; tgCheckMsg = '';
+    /* 重進續走：先讀暫存恢復每一步，過期的碼不恢復（之後重產） */
+    var _bp = bpRead() || {}, _bs = _bp.steps || {};
+    selfStarted = !!(_bs.self && _bs.self.started);
+    selfExpanded = !!(_bs.self && _bs.self.expanded);
+    pendingCode = (_bs.lineBackup && _bs.lineBackup.pendingCode && _bs.lineBackup.pendingCode.expiresAt > Date.now())
+      ? _bs.lineBackup.pendingCode : null;
+    claimToken = pendingCode ? ((_bs.lineBackup && _bs.lineBackup.claimToken) || '') : '';
+    codeGenerating = false;
+    tgCodeSent = !!(_bs.device && _bs.device.codeSent && _bs.device.expiresAt > Date.now());
+    tgCodeBusy = false;
+    lineBackupOpen = !!((_bs.lineBackup && _bs.lineBackup.open) || pendingCode);
+    tgJoinClicked = !!(_bs.tg && _bs.tg.joinClicked);
+    tgCheckMsg = (_bs.tg && _bs.tg.checkMsg) || '';
+    tgCheckUntil = (_bs.tg && _bs.tg.checkUntil) || 0;
+    if (_bs.tg && _bs.tg.inviteExpiresAt > Date.now()) {
+      bind.tgInviteUrl = _bs.tg.inviteUrl || ''; bind.tgManualCode = _bs.tg.manualCode || '';
+      bind.tgInviteExpiresAt = _bs.tg.inviteExpiresAt;
+    }
+    bpStep('settings', { open: true, step: selfDone() ? 'booking' : 'bind-self' });
     bkData = null; bkLockDate = ''; bkShowAdd = false; bkLoading = false;
     overlay = document.createElement('div'); overlay.id = 'bkOverlay';
     /* 自約＝老點預約頁：未綁設備前只顯示綁自己設備頁；綁自己完成後上方是預約頁，
@@ -390,6 +444,7 @@
     }
   }
   function closeSettings() {
+    bpStep('settings', { open: false, step: selfDone() ? 'booking' : 'bind-self' });
     if (pollTimer) clearInterval(pollTimer); if (countTimer) clearInterval(countTimer);
     pollTimer = countTimer = null;
     if (overlay) overlay.remove(); overlay = null;
@@ -398,7 +453,15 @@
   function loadBindStatus() {
     api('/api/booking/bind/status', {}).then(function (j) {
       if (j.syncToken) { try { localStorage.setItem('d1-sync-token', j.syncToken); } catch (e) {} claimToken = ''; }
-      bind = Object.assign({}, bind, j); setErr(''); renderSelf(); renderGuestCount(); renderLineBackup(); applyPageMode();
+      bind = Object.assign({}, bind, j); setErr('');
+      bpStep('status', { lineBound: !!j.lineBound, tgBound: !!j.tgBound,
+        deviceBound: !!j.deviceBound, everDeviceBound: !!j.everDeviceBound,
+        step: selfDone() ? 'done' : j.tgBound ? 'device' : 'tg' });
+      if (j.lineBound) lbNoteWrite(code());
+      if (j.tgBound) bpStep('tg', { done: true, joinClicked: tgJoinClicked });
+      if (j.deviceBound) bpStep('device', { done: true, codeSent: false });
+      renderSelf(); renderGuestCount(); renderLineBackup(); applyPageMode();
+      if (tgJoinClicked && !bind.tgBound && Date.now() >= tgCheckUntil) checkTgBind(true);
     }).catch(function (e) { setErr('綁定狀態暫時無法顯示：' + (e && e.message || '連不上預約後端')); renderSelf(); });
   }
   var tgInviteFetching = false;
@@ -408,6 +471,8 @@
     tgInviteFetching = true;
     api('/api/booking/bind/tg-invite', {}).then(function (j) {
       bind.tgInviteUrl = j.url || ''; bind.tgManualCode = j.manualCode || ''; bind.tgInviteExpiresAt = j.expiresAt || 0;
+      bpStep('tg', { step: 'invite', inviteUrl: bind.tgInviteUrl, manualCode: bind.tgManualCode,
+        inviteExpiresAt: bind.tgInviteExpiresAt, joinClicked: tgJoinClicked });
     }).catch(function () { bind.tgManualCode = ''; }).then(function () { tgInviteFetching = false; renderSelf(true); });
   }
   function selfDone() { return !!(bind.deviceBound && bind.tgBound); } /* TG-only：綁 TG＋認領設備完成 */
@@ -478,7 +543,7 @@
       el.innerHTML = '<span class="tag">綁定自己</span>' +
         '<button class="btn" id="bkStartBind">開始綁定</button>';
       document.getElementById('bkStartBind').addEventListener('click', function () {
-        selfStarted = true; renderSelf(true);
+        selfStarted = true; bpStep('self', { started: true, expanded: selfExpanded, step: bind.tgBound ? 'device' : 'tg' }); renderSelf(true);
       });
       return;
     }
@@ -486,7 +551,7 @@
       el.innerHTML = '<button class="collapse" id="bkSelfToggle"><span class="tag">綁定自己</span>' +
         '<span><span class="ok">✓ 已完成</span><span class="chev">▾</span></span></button>';
       document.getElementById('bkSelfToggle').addEventListener('click', function () {
-        selfExpanded = true; renderSelf(true);
+        selfExpanded = true; bpStep('self', { started: true, expanded: true, done: true }); renderSelf(true);
       });
       return;
     }
@@ -494,13 +559,20 @@
     el.innerHTML = head + tgStepHtml() + deviceStepHtml() +
       (done ? '<button class="btn ghost" id="bkSelfCollapse">收合</button>' : '');
     var ot = document.getElementById('bkOpenTg');
-    if (ot) ot.addEventListener('click', function () { tgJoinClicked = true; setTimeout(function(){ renderSelf(true); }, 300); });
+    if (ot) ot.addEventListener('click', function () {
+      tgJoinClicked = true;
+      bpStep('tg', { step: 'joined', joinClicked: true, inviteUrl: bind.tgInviteUrl || '',
+        manualCode: bind.tgManualCode || '', inviteExpiresAt: bind.tgInviteExpiresAt || 0 });
+      setTimeout(function(){ renderSelf(true); }, 300);
+    });
     var ck = document.getElementById('bkCheckTg');
     if (ck) { ck.addEventListener('click', function(){ checkTgBind(false); }); updateCheckBtn(); }
     var cp = document.getElementById('bkCopyTg');
     if (cp) cp.addEventListener('click', function () { copyText(bind.tgInviteUrl, cp); });
     var sc = document.getElementById('bkSelfCollapse');
-    if (sc) sc.addEventListener('click', function () { selfExpanded = false; renderSelf(true); });
+    if (sc) sc.addEventListener('click', function () {
+      selfExpanded = false; bpStep('self', { started: true, expanded: false, done: done }); renderSelf(true);
+    });
     var send = document.getElementById('bkSendTgCode');
     if (send) send.addEventListener('click', sendTgDeviceCode);
     var ver = document.getElementById('bkVerifyTgCode');
@@ -516,6 +588,8 @@
     if (!overlay || bind.tgBound) return;
     if (Date.now() < tgCheckUntil) { updateCheckBtn(); return; }
     tgCheckUntil = Date.now() + 30000;
+    bpStep('tg', { step: 'checking', joinClicked: true, checkUntil: tgCheckUntil,
+      inviteUrl: bind.tgInviteUrl || '', manualCode: bind.tgManualCode || '', inviteExpiresAt: bind.tgInviteExpiresAt || 0 });
     if (tgCheckTimer) clearInterval(tgCheckTimer);
     tgCheckTimer = setInterval(updateCheckBtn, 1000);
     updateCheckBtn();
@@ -523,6 +597,9 @@
       bind = Object.assign({}, bind, j);
       tgCheckMsg = j.tgBound ? '已綁定通知APP，進入步驟 2 認領此設備'
         : '尚未偵測到綁定：請確認已在通知APP按開始／送出個人唯一碼，回「綁定完成」後再檢查';
+      bpStep('tg', { step: j.tgBound ? 'done' : 'joined', done: !!j.tgBound, joinClicked: true,
+        checkMsg: tgCheckMsg, checkUntil: tgCheckUntil });
+      if (j.tgBound) bpStep('self', { started: true, expanded: selfExpanded, step: 'device' });
       renderSelf(true); updateCheckBtn();
     }).catch(function () {
       tgCheckMsg = '檢查失敗，請稍後再試'; renderSelf(true); updateCheckBtn();
@@ -535,8 +612,11 @@
   function sendTgDeviceCode() {
     if (tgCodeBusy) return;
     tgCodeBusy = true; renderSelf(true);
-    api('/api/booking/bind/tg-device-code', {}).then(function () {
+    bpStep('device', { step: 'sending', codeSent: tgCodeSent });
+    api('/api/booking/bind/tg-device-code', {}).then(function (j) {
       tgCodeSent = true; setErr('');
+      bpStep('device', { step: 'code-sent', codeSent: true,
+        expiresAt: Number(j && j.expiresAt) || (Date.now() + 600000) });
     }).catch(function (e) {
       setErr('確認碼傳送失敗：' + (e && e.message || '請稍後再試'));
     }).then(function () { tgCodeBusy = false; renderSelf(true); });
@@ -548,6 +628,8 @@
     api('/api/booking/bind/tg-device-verify', { confirmCode: v }).then(function (j) {
       if (j.syncToken) { try { localStorage.setItem('d1-sync-token', j.syncToken); } catch (e) {} }
       bind.deviceBound = true; tgCodeSent = false; setErr('');
+      bpStep('device', { step: 'done', done: true, codeSent: false });
+      bpStep('self', { started: true, expanded: selfExpanded, done: selfDone(), step: 'done' });
       renderSelf(true); loadBindStatus();
     }).catch(function (e) {
       setErr(e && e.message || '確認碼不正確，請確認通知APP訊息後再輸入');
@@ -792,7 +874,9 @@
         '<span class="chev">▾</span></button>' +
         '<div class="sub" style="margin-top:8px">備份與 2 系列登入方式之一，老師端預約綁定以通知APP為主，不用先做這裡。</div>';
       document.getElementById('bkLineToggle').addEventListener('click', function () {
-        lineBackupOpen = true; renderLineBackup(true);
+        lineBackupOpen = true;
+        bpStep('lineBackup', { open: true, pendingCode: pendingCode, claimToken: claimToken });
+        renderLineBackup(true);
       });
       return;
     }
@@ -807,7 +891,9 @@
         '<button class="btn ghost" id="bkLineCodeBtn">產生' + (confirm ? '確認碼' : '綁定碼') + '（主動式認證）</button>') +
       lineCodeBoxHtml();
     document.getElementById('bkLineToggle').addEventListener('click', function () {
-      lineBackupOpen = false; renderLineBackup(true);
+      lineBackupOpen = false;
+      bpStep('lineBackup', { open: false, pendingCode: pendingCode, claimToken: claimToken });
+      renderLineBackup(true);
     });
     var b = document.getElementById('bkLineCodeBtn');
     if (b) b.addEventListener('click', startLineCode);
@@ -829,7 +915,9 @@
   }
   function startLineCode() {
     if (codeGenerating) return;
-    codeGenerating = true; renderLineBackup(true);
+    codeGenerating = true;
+    bpStep('lineBackup', { open: true, step: 'generating', pendingCode: pendingCode, claimToken: claimToken });
+    renderLineBackup(true);
     api('/api/booking/bind/line-code', {}).then(function (j) {
       if (j.claimToken) claimToken = j.claimToken;
       bind = Object.assign({}, bind, j);
@@ -838,7 +926,9 @@
         kind: j.codeKind || (label === '確認碼' ? 'confirm' : 'bind'),
         pasteText: j.pasteText || (label + ' ' + String(j.bindCode || '')),
         expiresAt: Number(j.expiresAt) || (Date.now() + 600000) };
+      bpStep('lineBackup', { open: true, step: 'code-shown', pendingCode: pendingCode, claimToken: claimToken });
     }).catch(function (e) {
+      bpStep('lineBackup', { open: true, step: 'failed', pendingCode: pendingCode, claimToken: claimToken });
       setErr((bind.everDeviceBound ? '確認碼' : '綁定碼') + '產生失敗：' + (e && e.message || '請稍後再試'));
     }).then(function () { codeGenerating = false; renderLineBackup(true); });
   }
@@ -853,11 +943,23 @@
       qrHtml(OA_QR, '雲心閣 LINE 官方帳號 QRcode<br>客人掃描加入官方帳號<br>（QR 由加好友連結產生，待確認官方 QR 真圖）') +
       '<button class="btn ghost" id="bkGenPair">顯示客人配對碼</button><div id="bkPairBox"></div><div id="bkGuestCount"></div>';
     renderGuestCount();
+    var savedPair = bpGet('pair');
+    if (savedPair && savedPair.pairCode) {
+      var sbox = document.getElementById('bkPairBox');
+      sbox.innerHTML =
+        '<div class="lbl" style="margin-top:12px">配 對 碼</div><div class="code" style="font-size:40px">' + esc(savedPair.formatted || fmtPair(savedPair.pairCode)) + '</div>' +
+        '<div class="sub" style="text-align:center">客人加官方帳號後輸入這組 8 位配對碼</div>' +
+        '<button class="btn ghost" id="bkCopyPair">複製配對碼</button>';
+      var sb = document.getElementById('bkCopyPair');
+      if (sb) sb.addEventListener('click', function () { copyText(String(savedPair.pairCode || ''), sb); });
+    }
     document.getElementById('bkGenPair').addEventListener('click', function () {
       var box = document.getElementById('bkPairBox');
       box.innerHTML = '<div class="sub" style="text-align:center;margin-top:12px">產生中…</div>';
+      bpStep('pair', { step: 'generating' });
       api('/api/booking/pair-code', {}).then(function (j) {
         pair = j;
+        bpStep('pair', { step: 'shown', pairCode: j.pairCode || '', formatted: j.formatted || fmtPair(j.pairCode) });
         box.innerHTML =
           '<div class="lbl" style="margin-top:12px">配 對 碼</div><div class="code" style="font-size:40px">' + esc(j.formatted || fmtPair(j.pairCode)) + '</div>' +
           '<div class="sub" style="text-align:center">客人加官方帳號後輸入這組 8 位配對碼</div>' +
@@ -907,6 +1009,7 @@
       .then(function (r) { return r.json().catch(function () { return { ok: false, error: 'bad_json' }; }); });
   }
   function obSaveAuth(j, lang) {
+    bpStep('form', { step: 'auth-unbound', lang: lang || 'zh', expiresAt: Date.now() + 30 * 60000 });
     try { localStorage.setItem('onboard-active-auth-v1', JSON.stringify(
       { token: j.onboardToken, uid: j.uid || '', lang: lang || 'zh', expiresAt: Date.now() + 30 * 60000 })); } catch (e) {}
     try { var M = window.MP || {}; M.clearLineLogoutFlag && M.clearLineLogoutFlag();
@@ -916,7 +1019,10 @@
     try { var a = JSON.parse(localStorage.getItem('onboard-active-auth-v1') || 'null');
       return a && a.token && a.expiresAt > Date.now() ? a : null; } catch (e) { return null; }
   }
-  function obClearAuth() { try { localStorage.removeItem('onboard-active-auth-v1'); } catch (e) {} }
+  function obClearAuth() {
+    try { localStorage.removeItem('onboard-active-auth-v1'); } catch (e) {}
+    bpStep('form', { step: 'auth-done', done: true });
+  }
   function obConflictPanel(code, lang) {
     var T = obTexts(lang);
     var old = document.getElementById('obConflict'); if (old) old.remove();
@@ -941,6 +1047,7 @@
   }
   /* 填表按開始使用時呼叫：有主動式認證暫存才送後端綁編號+userId；衝突不放行並跳通知主管面板 */
   window.__onboardActiveBind = function (code, store, lang) {
+    bpStep('form', { step: 'submitting', formCode: String(code || ''), store: store || '' });
     var auth = obLoadAuth();
     if (!auth) return Promise.resolve({ ok: true, skipped: true });
     return obApi('/api/booking/onboard/bind', { onboardToken: auth.token, code: code, store: store }).then(function (j) {
@@ -950,7 +1057,10 @@
         try { var M = window.MP || {}; if (j.uid && M.setMyLineUserId) M.setMyLineUserId(j.uid); } catch (e) {}
         return j;
       }
-      if (j.conflict || j.error === 'code_conflict') obConflictPanel(code, lang || auth.lang);
+      if (j.conflict || j.error === 'code_conflict') {
+        bpStep('form', { step: 'conflict', formCode: String(code || ''), store: store || '' });
+        obConflictPanel(code, lang || auth.lang);
+      }
       return j;
     }).catch(function () { return { ok: false, error: 'network', message: obTexts(lang || auth.lang).fail }; });
   };
@@ -997,14 +1107,30 @@
 
   /* 主動式認證 pending 持久化（PWA 修復 2026-12-24）：claim/綁定碼存 localStorage，
      切去 LINE 貼碼、PWA 被系統回收重開後同碼續查，不重產新碼、不空白。 */
-  var OB_PENDING_KEY = 'onboard-pending-v1';
-  function obSavePending(p) { try { localStorage.setItem(OB_PENDING_KEY, JSON.stringify(p)); } catch (e) {} }
-  function obLoadPending() {
-    try { var p = JSON.parse(localStorage.getItem(OB_PENDING_KEY) || 'null');
-      /* 已貼碼驗證的 claim 過期後後端仍可領（used 分支不查到期），寬限 30 分鐘續查 */
-      return p && p.claimToken && p.bindCode && p.expiresAt + 30 * 60000 > Date.now() ? p : null; } catch (e) { return null; }
+  /* 注意：app-core 填表 pending 也叫 onboard-pending-v1，claim 另用新 key 避免互相覆寫重來；
+     舊 key 只在含 claimToken 時遷移讀取。 */
+  var OB_PENDING_KEY = 'onboard-claim-pending-v1';
+  function obSavePending(p) {
+    try { localStorage.setItem(OB_PENDING_KEY, JSON.stringify(p)); } catch (e) {}
+    bpStep('activeAuth', { step: 'code-shown', claimToken: p.claimToken, bindCode: p.bindCode,
+      pasteText: p.pasteText, expiresAt: p.expiresAt, lang: p.lang || 'zh', mode: p.mode || '' });
   }
-  function obClearPending() { try { localStorage.removeItem(OB_PENDING_KEY); } catch (e) {} }
+  function obLoadPending() {
+    try {
+      var p = JSON.parse(localStorage.getItem(OB_PENDING_KEY) || 'null');
+      if (!p || !p.claimToken) {
+        var old = JSON.parse(localStorage.getItem('onboard-pending-v1') || 'null');
+        if (old && old.claimToken && old.bindCode) p = old;
+      }
+      if ((!p || !p.claimToken) && bpGet('activeAuth') && bpGet('activeAuth').claimToken) p = bpGet('activeAuth');
+      /* 已貼碼驗證的 claim 過期後後端仍可領（used 分支不查到期），寬限 30 分鐘續查 */
+      return p && p.claimToken && p.bindCode && p.expiresAt + 30 * 60000 > Date.now() ? p : null;
+    } catch (e) { return null; }
+  }
+  function obClearPending() {
+    try { localStorage.removeItem(OB_PENDING_KEY); } catch (e) {}
+    bpStep('activeAuth', { step: 'done', done: true });
+  }
   function obFallback(lang, onProceed, mode) {
     var T = obTexts(lang);
     var old = document.getElementById('obLineFallback'); if (old) old.remove();
@@ -1023,6 +1149,8 @@
     function doCheck(auto) {
       if (checking || finished || !obClaim) return;
       checking = true;
+      bpStep('activeAuth', { step: 'checking', claimToken: obClaim,
+        bindCode: pending && pending.value, pasteText: pending && pending.pasteText, mode: mode || '' });
       if (!auto) { msg.style.color = '#6b6b70'; msg.textContent = T.checking; }
       obApi('/api/booking/onboard/claim', { claimToken: obClaim }).then(function (j) {
         checking = false;
@@ -1080,6 +1208,7 @@
   }
   window.__onboardLineFallback = obFallback;
   window.__onboardLineLogin = function (lang, onProceed, opts) {
+    bpStep('welcome', { step: 'line-login', lang: lang || 'zh', returned: !!(opts && opts.returned) });
     var M = window.MP || {};
     try { localStorage.setItem('onboard-flow-marker', 'initial'); } catch (e) {}
     var done = false, wentHidden = false, visibleSince = Date.now(), lookingUp = false;
@@ -1099,6 +1228,8 @@
         if (done) return;
         if (!j || !j.ok) { lookingUp = false; fail(); return; }
         done = true; cleanup();
+        bpStep('welcome', { step: j.state === 'bound' ? 'lookup-bound' : 'lookup-unbound',
+          boundCode: j.code || '', lang: lang || 'zh' });
         try { M.clearLineLogoutFlag && M.clearLineLogoutFlag();
           if ((j.uid || uid) && M.setMyLineUserId) M.setMyLineUserId(j.uid || uid); } catch (e) {}
         if (j.syncToken) { try { localStorage.setItem('d1-sync-token', j.syncToken); } catch (e) {} }
@@ -1109,6 +1240,7 @@
     }
     function fail() {
       if (done) return; done = true; cleanup();
+      bpStep('welcome', { step: 'fallback-active', lang: lang || 'zh' });
       obFallback(lang, onProceed);
     }
     function checkLoggedIn() {
@@ -1199,6 +1331,7 @@
   }
   function lbFinish(wrap, T) {
     lbDone = true; lbNoteWrite(code());
+    bpStep('popup', { step: 'done', done: true });
     var msg = wrap.querySelector('#lbMsg');
     msg.style.color = '#5b7d94'; msg.textContent = T.binding;
     lbUpload().then(function () {
@@ -1207,6 +1340,7 @@
     });
   }
   function lbFail(wrap, T, text) {
+    bpStep('popup', { step: 'failed' });
     var msg = wrap.querySelector('#lbMsg');
     msg.style.color = '#c81e2b'; msg.textContent = text || T.fail;
     var b1 = wrap.querySelector('#lbLogin'), b2 = wrap.querySelector('#lbActive');
@@ -1226,6 +1360,7 @@
     }).catch(function () { lbFail(wrap, T); });
   }
   function lbActive(wrap, T, lang) {
+    bpStep('popup', { step: 'active-auth' });
     obFallback(lang, function (boundCode) {
       if (boundCode) {
         if (String(boundCode) === code()) lbFinish(wrap, T);
@@ -1261,7 +1396,9 @@
       '<div style="color:#5b7d94;font-size:12.5px;text-align:center;margin-top:4px">' + esc(T.note) + '</div>' +
       '</div></div>';
     document.body.appendChild(wrap);
+    bpStep('popup', { step: 'shown' });
     wrap.querySelector('#lbLogin').addEventListener('click', function () {
+      bpStep('popup', { step: 'line-login' });
       this.disabled = true; wrap.querySelector('#lbActive').disabled = true;
       window.__onboardLineLogin(lang, function () { lbBindViaToken(wrap, T, lang, false); });
     });
@@ -1272,6 +1409,8 @@
     if (!c || lbDone || lbChecking || lbCheckedCode === c) return;
     try { if (localStorage.getItem('my-line-logout') === '1') lbNoteClear(); } catch (e) {}
     var note = lbNoteRead();
+    var bpPopup = bpGet('popup');
+    if (bpPopup && bpPopup.done) { lbCheckedCode = c; lbNoteWrite(c); return; }
     if (note && String(note.code) === c) { lbCheckedCode = c; return; } /* 先讀暫存：已綁註記不跳彈窗 */
     if (note && String(note.code) !== c) lbNoteClear(); /* 換編號清註記 */
     if (!document.getElementById('bkPill')) return; /* 只在 index 主畫面（已設定編號進首頁）跳，歡迎頁不跳 */
@@ -1279,7 +1418,7 @@
     lbChecking = true;
     api('/api/booking/bind/status', {}).then(function (j) {
       lbChecking = false; lbCheckedCode = c;
-      if (j && j.lineBound) lbNoteWrite(c); /* 後端判定已綁補寫暫存 */
+      if (j && j.lineBound) { lbNoteWrite(c); bpStep('popup', { step: 'done', done: true }); } /* 後端判定已綁補寫暫存 */
       else if (j && !j.lineBound) lbShow();
     }).catch(function () { lbChecking = false; /* 查不到不跳，60 秒後再查 */ });
   }

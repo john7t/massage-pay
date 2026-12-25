@@ -401,7 +401,7 @@ function Onboarding({
   onComplete
 }) {
   var [pending] = useState(() => loadPending());
-  var pendActive = pending && (pending.mode === 'newTicket' || pending.mode === 'forgotTicket');
+  var pendActive = pending && (pending.mode === 'newTicket' || pending.mode === 'forgotTicket' || pending.mode === 'new');
   var [mode, setMode] = useState(() => pendActive ? pending.mode : 'choice');
   var [lang, setLang] = useState(() => pending && pending.lang || 'zh');
   var [code, setCode] = useState(() => pending && pending.code || '');
@@ -410,9 +410,9 @@ function Onboarding({
   var [devId] = useState(() => getDeviceId());
   var [stores, setStores] = useState(['龍山寺店']);
   var [store, setStore] = useState(() => pending && pending.store || '龍山寺店');
-  var [agreed, setAgreed] = useState(false);
+  var [agreed, setAgreed] = useState(() => !!(pending && pending.agreed));
   var [agreeErr, setAgreeErr] = useState(false);
-  var [email, setEmail] = useState('');
+  var [email, setEmail] = useState(() => pending && pending.email || '');
   var [restoreOffer, setRestoreOffer] = useState(null);
   var [restoreBusy, setRestoreBusy] = useState(false);
   var [restoreErr, setRestoreErr] = useState('');
@@ -443,6 +443,19 @@ function Onboarding({
     }
   });
   var t = T[lang];
+  /* 綁定填表每步寫暫存：重進恢復到填表步與已填欄位，不重新開始（不存密碼） */
+  useEffect(() => {
+    if (mode !== 'new') return;
+    savePending({
+      mode: 'new', step: 'form', code, lang, store, gender, shift, workStart, workEnd, agreed, email,
+      updatedAt: Date.now()
+    });
+    try {
+      window.__bindProgress && window.__bindProgress.step('form', {
+        step: 'form', formCode: code, store, agreed
+      });
+    } catch (_e) {}
+  }, [mode, code, lang, store, gender, shift, workStart, workEnd, agreed, email]);
   useEffect(() => {
     loadStores().then(s => {
       setStores(s);
