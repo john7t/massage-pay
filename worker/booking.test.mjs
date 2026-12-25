@@ -529,6 +529,8 @@ ok('LINE 綁定通知附搬家進度與未綁清單', adminTg().some(m => m.text
   JSON.stringify(adminTg().filter(m => m.text.includes('老師編號：126'))));
 ok('通知APP綁定通知不附搬家進度', adminTg().filter(m => m.text.includes('事件：通知APP綁定完成'))
   .every(m => !m.text.includes('搬家綁定進度')));
+ok('完成綁定通知附分店名稱', adminTg().some(m => m.text.includes('老師編號：126')
+  && m.text.includes('分店：龍山寺店')), JSON.stringify(adminTg().filter(m => m.text.includes('老師編號：126'))));
 db.prepare("INSERT INTO staff_codes VALUES ('028','龍山寺店',1)").run();
 const progLines = await migrationProgressLines(env);
 ok('進度分母 active 編號去重正規化、未綁數字排序', progLines[0] === '搬家綁定進度：57%（4/7人）'

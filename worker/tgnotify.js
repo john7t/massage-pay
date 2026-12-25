@@ -41,6 +41,24 @@ async function sendTgTo(env, chatId, text) {
 
 const normNumCode = v => String(v == null ? '' : v).replace(/\D/g, '').replace(/^0+(?=\d)/, '');
 
+// 老師分店（Chuan 2026-12-26 通知加分店名稱）：s2_users 優先、staff_codes 次之，
+// 與 booking teacherInfo 同口徑；查不到回空字串，通知照發不擋。
+async function storeOf(env, code) {
+  const vs = [...new Set([normNumCode(code), String(code).trim(),
+    normNumCode(code).padStart(4, '0')].filter(Boolean))];
+  const ph = vs.map(() => '?').join(',');
+  for (const sql of [
+    `SELECT store FROM s2_users WHERE code IN (${ph}) AND role='teacher' AND COALESCE(left,'')<>'1' LIMIT 1`,
+    `SELECT store FROM staff_codes WHERE code IN (${ph}) AND active=1 LIMIT 1`,
+  ]) {
+    try {
+      const row = await env.DB.prepare(sql).bind(...vs).first();
+      if (row && String(row.store || '').trim()) return String(row.store).trim();
+    } catch (_e) { /* 表未建就試下一來源 */ }
+  }
+  return '';
+}
+
 // 搬家綁定進度兩行；查不到（表未建等）回空陣列，不擋通知主流程。
 export async function migrationProgressLines(env) {
   try {
@@ -84,7 +102,9 @@ export async function notifyAdminEvent(env, code, event, label, extra) {
     const icon = event === 'upload' ? '☁️' : '✅';
     const head = event === 'upload' ? '完成上傳' : '完成綁定';
     const progress = event === 'bind-line' ? await migrationProgressLines(env) : [];
-    const text = [`${icon} ${head}`, `老師編號：${code}`, `事件：${label}`,
+    const store = await storeOf(env, code);
+    const text = [`${icon} ${head}`, `老師編號：${code}`,
+      ...(store ? [`分店：${store}`] : []), `事件：${label}`,
       ...(extra ? [extra] : []), `時間：${tpNowStr()}（台北）`,
       ...(progress.length ? ['', ...progress] : [])].join('\n');
     const sent = await sendTgTo(env, env.TG_CHAT_ID, text);
