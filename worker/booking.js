@@ -1096,7 +1096,18 @@ export async function handleBooking(req, env, ctx, url) {
     const bkRow = await q1(env,
       `SELECT bound_line_user_id FROM personal_backups WHERE code IN (${inPh(codeVariants(code))})
          AND bound_line_user_id IS NOT NULL LIMIT 1`, ...codeVariants(code)).catch(() => null);
-    const backupBound = !!lineRow || !!bkRow;
+    let backupBound = !!lineRow || !!bkRow;
+    // LINE 內開啟且 accessToken uid 與 s2 登記 uid 相符（122/196 型）：自動回填備份綁定，
+    // 不再跳搬家彈窗；uid 不符不自動綁，照常引導。
+    if (!backupBound && path === '/api/booking/bind/status' && auth0 && auth0.uid &&
+        auth0.code === code && (lineUid === auth0.uid || (info0 && info0.lineUid === auth0.uid))) {
+      await backfillTeacherLine(env, code, auth0.uid, bindEnvLabel(req, body));
+      await env.DB.prepare(
+        `UPDATE personal_backups SET bound_line_user_id=?, claimed_at=COALESCE(claimed_at,?)
+         WHERE code IN (${inPh(codeVariants(code))}) AND bound_line_user_id IS NULL`)
+        .bind(auth0.uid, now(), ...codeVariants(code)).run().catch(() => null);
+      backupBound = true;
+    }
     const s2LineKnown = !!(lineUid || (info0 && info0.lineUid));
     if (path === '/api/booking/bind/status') {
       // 補發安全網（196 已回填完成、transition 通知修好前就綁完）：近 7 天完成

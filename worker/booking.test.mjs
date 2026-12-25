@@ -600,5 +600,12 @@ ok('s2 已知 uid 貼碼回填即通知完成綁定（環境取進度 log ios/ch
 r = await call('/api/booking/bind/status', { code: '197' });
 ok('197 之後 status 不重複通知', r.data.backupBound === true && adminTg().length === before197 + 1);
 
+// 122 型：s2 已知 uid、備份未綁，LINE 內帶 accessToken 查 status 自動回填
+r = await call('/api/booking/bind/status', { code: '122', accessToken: 'tok-teacher', env: 'ios-line' });
+ok('122 s2 uid 相符 status 自動回填 backupBound=true', r.data.backupBound === true, JSON.stringify(r.data));
+db.exec("INSERT INTO staff_codes VALUES ('198','古亭店',1)");
+r = await call('/api/booking/bind/status', { code: '198', accessToken: 'tok-teacher' });
+ok('uid 與編號 s2 登記不符不自動綁', r.data.backupBound === false, JSON.stringify(r.data));
+
 console.log(`\n結果：${pass} 通過 / ${fail} 失敗`);
 process.exit(fail ? 1 : 0);

@@ -1,4 +1,4 @@
-/* booking.js v1.0-045 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
+/* booking.js v1.0-046 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
    功能：頂部工作狀態滑動開關（沒做事藍 #0077D6 圓鈕左／做事中紅 #E53935 圓鈕右）、自約按鈕小紅點、
          右側自約改老點預約頁（未綁設備前進頁面都是綁自己設備頁；綁自己完成後
          頁面改預約頁，原設定頁收到預約頁最下面，老師端 TG-only：1綁TG 2認領此設備；
@@ -120,6 +120,11 @@
   window.__bindProgress = { read: bpRead, write: bpWrite, step: bpStep, get: bpGet, clearStep: bpClearStep };
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function accessToken() { try { return (window.liff && liff.getAccessToken && liff.getAccessToken()) || ''; } catch (e) { return ''; } }
+  /* LINE 內建瀏覽器/LIFF：LINE 登入即可，不顯示主動式認證（Chuan 2026-12-26） */
+  function inLineApp() {
+    try { if (/Line\//i.test(navigator.userAgent || '')) return true; } catch (e) {}
+    try { return !!(window.liff && liff.isInClient && liff.isInClient()); } catch (e) { return false; }
+  }
 
   var mockKind = (location.search.match(/[?&]state=(\w+)/) || [])[1] || '';
   var mockState = { busy: !/[?&]busy=0/.test(location.search), since: '14:20', pending: 2, lineBound: true, tgBound: false, pairedGuests: 18, deviceBound: false, everDeviceBound: /[?&]ever=1/.test(location.search) };
@@ -1330,6 +1335,21 @@
     } else generate();
   }
   window.__onboardLineFallback = obFallback;
+  function obRetryPanel(lang, onProceed) {
+    var vi = lang === 'vi';
+    var old = document.getElementById('obRetry'); if (old) old.remove();
+    var wrap = document.createElement('div'); wrap.id = 'obRetry';
+    wrap.style.cssText = 'position:fixed;left:0;right:0;bottom:0;z-index:99996;background:#fff;color:#111;border-radius:22px 22px 0 0;box-shadow:0 -8px 32px rgba(0,0,0,.18);padding:22px 20px calc(env(safe-area-inset-bottom,0px) + 20px);font-family:-apple-system,BlinkMacSystemFont,sans-serif';
+    wrap.innerHTML = '<div style="max-width:460px;margin:0 auto">' +
+      '<div style="font-size:18px;font-weight:800;line-height:1.55">' +
+      (vi ? 'Đăng nhập LINE chưa hoàn tất, vui lòng thử lại' : 'LINE 登入未完成，請再試一次') + '</div>' +
+      '<button id="obRetryBtn" style="display:block;width:100%;border:0;cursor:pointer;background:#06c755;color:#fff;font-size:16.5px;font-weight:700;border-radius:16px;padding:14px;margin-top:14px">' +
+      (vi ? 'Đăng nhập LINE lại' : '重新登入 LINE 帳號') + '</button></div>';
+    document.body.appendChild(wrap);
+    wrap.querySelector('#obRetryBtn').addEventListener('click', function () {
+      wrap.remove(); window.__onboardLineLogin(lang, onProceed);
+    });
+  }
   window.__onboardLineLogin = function (lang, onProceed, opts) {
     bpStep('welcome', { step: 'line-login', lang: lang || 'zh', returned: !!(opts && opts.returned) });
     var M = window.MP || {};
@@ -1363,6 +1383,10 @@
     }
     function fail() {
       if (done) return; done = true; cleanup();
+      if (inLineApp()) { /* LINE 內不顯示主動式認證，給重試 LINE 登入 */
+        bpStep('welcome', { step: 'line-login-retry', lang: lang || 'zh' });
+        obRetryPanel(lang, onProceed); return;
+      }
       bpStep('welcome', { step: 'fallback-active', lang: lang || 'zh' });
       obFallback(lang, onProceed);
     }
@@ -1434,7 +1458,7 @@
       fail: 'Liên kết thất bại, vui lòng thử lại',
       conflict: 'Tài khoản LINE này đã liên kết với mã giáo viên khác. Nếu là bạn, hãy nhấn để liên hệ quản lý.',
       nav: ['Đọc thông báo', 'Xác thực LINE', 'Liên kết mã', 'Tải sao lưu'],
-      navDesc: ['Đọc thông báo chuyển máy chủ bên dưới, rồi nhấn nút xanh để bắt đầu.', 'Nhấn nút xanh đăng nhập LINE; không được thì xác thực chủ động dán mã.', 'Hệ thống tự liên kết LINE với mã giáo viên của bạn…', 'Đang tải lên sao lưu dữ liệu của bạn…'],
+      navDesc: ['Đọc thông báo chuyển máy chủ bên dưới, rồi nhấn nút xanh để bắt đầu.', inLineApp() ? 'Nhấn nút xanh đăng nhập LINE để liên kết.' : 'Nhấn nút xanh đăng nhập LINE; không được thì xác thực chủ động dán mã.', 'Hệ thống tự liên kết LINE với mã giáo viên của bạn…', 'Đang tải lên sao lưu dữ liệu của bạn…'],
       navStep: function (n) { return 'Bước ' + n + '/4: '; }
     } : {
       tag: '搬家通知・綁定 LINE 帳號',
@@ -1449,7 +1473,7 @@
       fail: '綁定失敗，請再試一次',
       conflict: '這個 LINE 帳號已綁定其他老師編號。如果是你本人，請按此聯絡主管處理。',
       nav: ['閱讀說明', '驗證 LINE', '綁定編號', '上傳備份'],
-      navDesc: ['閱讀下方搬家說明，點綠色按鈕開始綁定。', '點下方綠色按鈕登入 LINE；無法登入時，改用主動式認證貼綁定碼。', '系統自動把 LINE 帳號綁定你的老師編號…', '正在上傳備份你的資料…'],
+      navDesc: ['閱讀下方搬家說明，點綠色按鈕開始綁定。', inLineApp() ? '點下方綠色按鈕登入 LINE 完成綁定。' : '點下方綠色按鈕登入 LINE；無法登入時，改用主動式認證貼綁定碼。', '系統自動把 LINE 帳號綁定你的老師編號…', '正在上傳備份你的資料…'],
       navStep: function (n) { return '第 ' + n + ' 步／共 4 步：'; }
     };
   }
@@ -1508,7 +1532,7 @@
   function lbBindViaToken(wrap, T, lang, retried) {
     var M = window.MP || {}, tk = accessToken();
     if (MOCK) { lbFinish(wrap, T); return; }
-    if (!tk || !M.d1BindLine) { lbActive(wrap, T, lang); return; }
+    if (!tk || !M.d1BindLine) { if (inLineApp()) lbFail(wrap, T); else lbActive(wrap, T, lang); return; }
     M.d1BindLine(code(), tk).then(function (j) {
       if (j && j.ok) { lbFinish(wrap, T); return; }
       if (j && j.error === 'no_backup' && !retried) {
@@ -1563,7 +1587,7 @@
       '<div style="text-align:right;font-size:16.5px;font-weight:800;color:#173a52;margin-top:10px">122' +
       '<span style="display:block;font-size:13px;font-weight:600;color:#5b7d94;margin-top:2px">12/24</span></div></div>' +
       '<button id="lbLogin" style="display:block;width:100%;border:0;cursor:pointer;background:#06c755;color:#fff;text-align:center;font-size:17px;font-weight:800;border-radius:16px;padding:15px;margin-top:18px;box-shadow:0 6px 16px rgba(6,199,85,.3)">' + esc(T.login) + '</button>' +
-      '<button id="lbActive" style="display:block;width:100%;border:1.5px solid #cfe3f2;cursor:pointer;background:#fff;color:#0b84c6;text-align:center;font-size:15.5px;font-weight:700;border-radius:16px;padding:13px;margin-top:11px">' + esc(T.active) + '</button>' +
+      (inLineApp() ? '' : '<button id="lbActive" style="display:block;width:100%;border:1.5px solid #cfe3f2;cursor:pointer;background:#fff;color:#0b84c6;text-align:center;font-size:15.5px;font-weight:700;border-radius:16px;padding:13px;margin-top:11px">' + esc(T.active) + '</button>') +
       '<div id="lbMsg" style="color:#c81e2b;font-size:13px;text-align:center;margin-top:12px;min-height:16px"></div>' +
       '<div style="color:#5b7d94;font-size:12.5px;text-align:center;margin-top:4px">' + esc(T.note) + '</div>' +
       '</div></div>';
@@ -1575,10 +1599,10 @@
     wrap.querySelector('#lbLogin').addEventListener('click', function () {
       lbSetNav(wrap, T, 2);
       bpStep('popup', { step: 'line-login', navStep: 2 });
-      this.disabled = true; wrap.querySelector('#lbActive').disabled = true;
+      this.disabled = true; var lbA = wrap.querySelector('#lbActive'); if (lbA) lbA.disabled = true;
       window.__onboardLineLogin(lang, function () { lbBindViaToken(wrap, T, lang, false); });
     });
-    wrap.querySelector('#lbActive').addEventListener('click', function () { lbActive(wrap, T, lang); });
+    var lbActiveBtn = wrap.querySelector('#lbActive'); if (lbActiveBtn) lbActiveBtn.addEventListener('click', function () { lbActive(wrap, T, lang); });
     /* 暫存已有驗證完成待綁：彈窗一開自動續第3步，不讓老師再點一次看到新碼 */
     if (obLoadAuth()) lbActive(wrap, T, lang);
   }
@@ -1596,7 +1620,11 @@
     if (!document.getElementById('bkPill')) return; /* 只在 index 主畫面（已設定編號進首頁）跳，歡迎頁不跳 */
     if (overlay) return; /* 設定 overlay 開著先不跳，關閉後下輪再查 */
     lbChecking = true;
-    api('/api/booking/bind/status', {}).then(function (j) {
+    var ensureTk = Promise.resolve();
+    if (inLineApp() && !accessToken() && window.liff && window.MP && window.MP.INDEX_LIFF_ID) {
+      ensureTk = liff.init({ liffId: window.MP.INDEX_LIFF_ID }).catch(function () {});
+    }
+    ensureTk.then(function () { return api('/api/booking/bind/status', {}); }).then(function (j) {
       lbChecking = false; lbCheckedCode = c;
       var bound = j && (j.backupBound != null ? j.backupBound : j.lineBound);
       if (bound) { lbNoteWrite(c); bpStep('popup', { step: 'done', done: true, navStep: 4 }); } /* 備份已綁才補寫暫存 */
