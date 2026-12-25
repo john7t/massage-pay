@@ -238,7 +238,7 @@ function Onboarding({onComplete}){
     setCodeCheck('new');
     setMode('new');
   };
-  // v1.14-078:歡迎頁只留一個 LINE 按鈕。登入後已綁編號者先查 D1 備份自動還原直接進系統,無備份/未綁才進填表
+  // v1.14-079:歡迎頁只留一個 LINE 按鈕。登入後已綁編號者先查 D1 備份自動還原直接進系統,無備份/未綁才進填表
   const enterAfterLine=async(c)=>{
     if(c)setCode(c);
     if(c&&window.__restoreCloudIfEmpty){

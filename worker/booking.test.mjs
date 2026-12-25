@@ -56,7 +56,7 @@ const env = { DB: fakeDB(), TG_BOT_TOKEN: 'test-bot-token', TG_CHAT_ID: '999', T
   LINE_CHANNEL_ACCESS_TOKEN: 'line-token', TG_MINIAPP_URL: 'https://app.massage122-tw.workers.dev/tg-booking' };
 
 // ---------- fetch mock（LINE profile/reply/richmenu、TG sendMessage） ----------
-const sent = { line: [], tg: [], menu: [] };
+const sent = { line: [], tg: [], menu: [], order: [] };
 globalThis.fetch = async (url, opts = {}) => {
   const u = String(url);
   if (u === 'https://api.line.me/v2/profile') {
@@ -65,9 +65,9 @@ globalThis.fetch = async (url, opts = {}) => {
     return map[tok] ? Response.json({ userId: map[tok] }) : new Response('{}', { status: 401 });
   }
   if (u.includes('/bot/profile/')) return Response.json({ userId: u.split('/').at(-1), displayName: '申請人小明' });
-  if (u.includes('/bot/message/reply')) { sent.line.push(JSON.parse(opts.body)); return Response.json({}); }
+  if (u.includes('/bot/message/reply')) { sent.line.push(JSON.parse(opts.body)); sent.order.push('line'); return Response.json({}); }
   if (u.includes('/richmenu/')) { sent.menu.push(u); return Response.json({}); }
-  if (u.includes('api.telegram.org')) { sent.tg.push(JSON.parse(opts.body)); return Response.json({ ok: true }); }
+  if (u.includes('api.telegram.org')) { sent.tg.push(JSON.parse(opts.body)); sent.order.push('tg'); return Response.json({ ok: true }); }
   return new Response('{}', { status: 404 });
 };
 
@@ -419,6 +419,21 @@ ok('綁過照 LINE 登入流程帶編號+syncToken', r.data.ok && r.data.state =
 r = await call('/api/booking/onboard/claim', { claimToken: obClaimBound });
 ok('claim 已領可重複續領同編號（切App/重開不重產碼）', r.data.ok && r.data.state === 'bound'
   && r.data.code === '122' && !!r.data.syncToken, JSON.stringify(r.data));
+// 13 競態：webhook 已 consume 但 teacher_code 未寫入時 claim 回 pending，不回 bound 空編號
+db.prepare("INSERT INTO s2_users VALUES ('Uteacher13','teacher','龍山寺店','13','')").run();
+r = await call('/api/booking/onboard/line-code', {});
+const obClaim13 = r.data.claimToken, obCode13 = r.data.bindCode;
+db.prepare('UPDATE bind_codes SET used_at=? WHERE value=?').run(Date.now(), obCode13);
+r = await call('/api/booking/onboard/claim', { claimToken: obClaim13 });
+ok('webhook 處理中 claim pending（不回 bound 空編號）', r.data.ok && r.data.state === 'pending', JSON.stringify(r.data));
+db.prepare("UPDATE bind_codes SET used_at=NULL WHERE value=?").run(obCode13);
+const orderBefore13 = sent.order.length;
+ok('13 已綁 userId 貼碼回覆', await handleBookingLineEvent(env, lineEv('Uteacher13', '綁定碼 ' + obCode13)) === true
+  && JSON.stringify(sent.line.at(-1)).includes('已綁定 13 號老師'));
+ok('LINE 回覆先於 TG 通知（replyToken 不被 TG 拖慢）',
+  sent.order.slice(orderBefore13).join(',') === 'line,tg', sent.order.slice(orderBefore13).join(','));
+r = await call('/api/booking/onboard/claim', { claimToken: obClaim13 });
+ok('13 claim 帶編號 bound', r.data.ok && r.data.state === 'bound' && r.data.code === '13', JSON.stringify(r.data));
 r = await call('/api/booking/onboard/line-code', {});
 const obClaimNew = r.data.claimToken;
 ok('未綁 userId 貼碼', await handleBookingLineEvent(env, lineEv('UnewTeacher', r.data.pasteText)) === true

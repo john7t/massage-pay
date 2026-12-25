@@ -1,4 +1,4 @@
-/* booking.js v1.0-047 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
+/* booking.js v1.0-048 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
    功能：頂部工作狀態滑動開關（沒做事藍 #0077D6 圓鈕左／做事中紅 #E53935 圓鈕右）、自約按鈕小紅點、
          右側自約改老點預約頁（未綁設備前進頁面都是綁自己設備頁；綁自己完成後
          頁面改預約頁，原設定頁收到預約頁最下面，老師端 TG-only：1綁TG 2認領此設備；
@@ -1254,7 +1254,22 @@
       '<div id="obMsg" style="color:#c81e2b;font-size:13px;text-align:center;margin-top:10px;min-height:16px"></div>' +
       '</div>';
     document.body.appendChild(wrap);
-    var msg = wrap.querySelector('#obMsg'), pending = null, obClaim = '', checking = false, finished = false, regenerated = false;
+    var msg = wrap.querySelector('#obMsg'), pending = null, obClaim = '', checking = false, finished = false, regenerated = false, pendingRetries = 0;
+    /* 已綁定就直接完成、不產新碼（13 切回碼變新碼）：彈窗/設定入口（mode=index）
+       本機編號已知，產碼/重產前與 claim 異常時先以 D1 backupBound 校正。 */
+    function statusBound() {
+      if (mode !== 'index' || !code() || MOCK) return Promise.resolve(false);
+      return api('/api/booking/bind/status', {}).then(function (j) {
+        return !!(j && (j.backupBound != null ? j.backupBound : j.lineBound));
+      }).catch(function () { return false; });
+    }
+    function finishIfBound(next) {
+      return statusBound().then(function (bound) {
+        if (bound && !finished) { obClearPending(); finish(code(), T.okBound); return true; }
+        if (next) next();
+        return false;
+      });
+    }
     function cleanup() {
       document.removeEventListener('visibilitychange', onReturn);
       window.removeEventListener('pageshow', onReturn);
@@ -1284,7 +1299,7 @@
       if (!auto) { msg.style.color = '#6b6b70'; msg.textContent = T.checking; }
       obApi('/api/booking/onboard/claim', { claimToken: obClaim }).then(function (j) {
         checking = false;
-        if (j.ok && j.state === 'bound') {
+        if (j.ok && j.state === 'bound' && j.code) {
           obClearPending();
           if (j.syncToken) { try { localStorage.setItem('d1-sync-token', j.syncToken); } catch (e) {} }
           try { var M = window.MP || {}; M.clearLineLogoutFlag && M.clearLineLogoutFlag();
@@ -1297,13 +1312,23 @@
         } else if (!j.ok && (j.error === 'claim_expired' || j.error === 'claim_not_found' || j.error === 'claim_used')) {
           /* claim 已被領取且本機已有驗證暫存：續下一步，不清暫存不重產 */
           if (obLoadAuth()) { finish('', mode === 'index' ? T.okNewIndex : T.okNew); return; }
-          obClearPending();
-          if (!regenerated) { /* 真過期/失效才在原面板重產一組，並明示舊碼作廢 */
-            regenerated = true;
-            msg.style.color = '#c81e2b'; msg.textContent = j.message || T.fail;
-            generate();
-          } else if (!auto) { msg.style.color = '#c81e2b'; msg.textContent = j.message || T.notYet; }
-        } else if (!auto) { msg.style.color = '#c81e2b'; msg.textContent = j.ok ? T.notYet : (j.message || T.notYet); }
+          /* 後端其實已綁定（webhook 已完成、claim 列異常）直接第3/4步，不重產新碼 */
+          finishIfBound(function () {
+            obClearPending();
+            if (!regenerated) { /* 真過期/失效才在原面板重產一組，並明示舊碼作廢 */
+              regenerated = true;
+              msg.style.color = '#c81e2b'; msg.textContent = j.message || T.fail;
+              generate();
+            } else if (!auto) { msg.style.color = '#c81e2b'; msg.textContent = j.message || T.notYet; }
+          });
+        } else {
+          /* pending 或 bound 空編號（webhook 處理中競態窗）：先查 D1 已綁，
+             未綁自動續查幾次，不停在第2步也不產新碼 */
+          finishIfBound(function () {
+            if (auto && pendingRetries < 5) { pendingRetries++; setTimeout(function () { doCheck(true); }, 2000); }
+            else if (!auto) { msg.style.color = '#c81e2b'; msg.textContent = j.ok ? T.notYet : (j.message || T.notYet); }
+          });
+        }
       }).catch(function () { checking = false; if (!auto) { msg.style.color = '#c81e2b'; msg.textContent = T.notYet; } });
     }
     function renderCode() {
@@ -1332,7 +1357,7 @@
         expiresAt: Number(saved.expiresAt) || (Date.now() + 600000), lang: lang || saved.lang || 'zh', mode: mode || '' });
       renderCode();
       doCheck(true);
-    } else generate();
+    } else finishIfBound(function () { if (!finished) generate(); });
   }
   window.__onboardLineFallback = obFallback;
   function obRetryPanel(lang, onProceed) {

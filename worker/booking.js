@@ -879,6 +879,9 @@ export async function handleBooking(req, env, ctx, url) {
     if (now() > Number(row.created_at) + 24 * 3600_000)
       return err(req, 'claim_expired', '驗證已過期，請重新產生綁定碼', 409);
     const marker = S(row.teacher_code);
+    // webhook 已 consume（used_at 有值）但 teacher_code 尚未寫入的競態窗：
+    // 回 pending 讓前端續查，不可回 bound+空編號（13 切回碼變新碼真因之一）
+    if (!marker) return json(req, { ok: true, state: 'pending' });
     if (marker.startsWith('uid:')) {
       const uid = marker.slice(4);
       const onboardToken = randAlnum(32);
@@ -1403,12 +1406,15 @@ export async function handleBookingLineEvent(env, ev) {
     }
     if (r.row.purpose === 'line-onboard') {
       const boundCode = await boundCodeByUid(env, uid);
-      if (boundCode) await backfillTeacherLine(env, boundCode, uid);
       await env.DB.prepare('UPDATE bind_codes SET teacher_code=? WHERE value=?')
         .bind(boundCode || ('uid:' + uid), r.row.value).run();
+      // 先回 LINE 再發 TG：backfill 會算搬家進度+發 TG，拖慢會讓 replyToken
+      // 失效/老師以為沒回應（13 第一次貼碼 LINE 無回應、TG 卻已發），
+      // 且 teacher_code 未寫入前切回網頁 claim 會拿到空編號。
       await replyText(env, ev.replyToken, boundCode
         ? `✅ 驗證完成，你的 LINE 已綁定 ${boundCode} 號老師，請回網頁繼續。`
         : '✅ 驗證完成，請回網頁填寫老師編號與分店完成綁定。');
+      if (boundCode) await backfillTeacherLine(env, boundCode, uid);
       return true;
     }
     const code = normCode(r.row.teacher_code);
@@ -1433,10 +1439,10 @@ export async function handleBookingLineEvent(env, ev) {
         ? `\n✈️ 預約通知走 Telegram，如尚未綁定請加入完成綁定（10 分鐘內有效）：\n${inv.url}\n或加入 bot 後輸入個人唯一碼：${inv.alt}`
         : `\n✈️ 加入 Telegram 預約通知 bot 後，輸入個人唯一碼完成綁定（10 分鐘內有效）：${inv.alt}`;
     } catch (_e) {}
-    if (!reclaim) await notifyAdminEvent(env, code, 'bind-line', 'LINE 綁定完成', envExtra(await latestBindEnv(env, code)));
     await replyText(env, ev.replyToken, reclaim
       ? `✅ ${code} 號老師，${rowSpec.label}正確！這個設備已認領綁定，請回預約設定頁查看。`
       : `✅ ${code} 號老師，${rowSpec.label}正確！LINE 主動式認證完成（備份認證），客人配對碼已可使用。${tgLine}`);
+    if (!reclaim) await notifyAdminEvent(env, code, 'bind-line', 'LINE 綁定完成', envExtra(await latestBindEnv(env, code)));
     return true;
   }
 
