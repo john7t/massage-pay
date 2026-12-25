@@ -645,6 +645,97 @@ async function lineDisplayName(env, uid) {
 }
 const CONFLICT_MSG = '這個編號已經啟用，且已綁定 LINE 帳號。如果是你本人，請按此聯絡主管處理。';
 
+
+// ---------- 綁定進度 log（Chuan 2026-12-25）----------
+// 每位老師綁定作業每一步記一筆，看大家卡在哪一步、哪步一直循環。
+// 只記編號/流程/步驟/事件/環境，絕不記綁定碼/claim 明文（前端也不送）。
+// 表 lazy 建（CREATE IF NOT EXISTS），不用先貼 SQL；同一步 60 秒內去重不洗版。
+let bpLogReady = false;
+async function ensureBindProgressLog(env) {
+  if (bpLogReady) return true;
+  try {
+    await env.DB.prepare(`CREATE TABLE IF NOT EXISTS bind_progress_log (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT, flow TEXT, step TEXT,
+      event TEXT, env TEXT, created_at INTEGER)`).run();
+    await env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_bpl_code_time ON bind_progress_log(code, created_at)').run();
+    bpLogReady = true; return true;
+  } catch (_e) { return false; }
+}
+const BP_TOKEN = /^[a-zA-Z0-9_-]{1,40}$/;
+async function bindProgressLog(req, env, body) {
+  const code = normCode(body.code);
+  const flow = S(body.flow).trim(), step = S(body.step).trim();
+  const event = S(body.event).trim() || 'enter';
+  const envStr = S(body.env).trim().slice(0, 60);
+  if (!BP_TOKEN.test(flow) || !BP_TOKEN.test(step) || !BP_TOKEN.test(event))
+    return err(req, 'bad_params', '參數不正確', 400);
+  if (!(await ensureBindProgressLog(env))) return err(req, 'internal', '系統忙碌', 500);
+  const t = now();
+  const last = await q1(env,
+    'SELECT created_at FROM bind_progress_log WHERE code=? AND flow=? AND step=? AND event=? ORDER BY created_at DESC LIMIT 1',
+    code, flow, step, event);
+  if (last && t - Number(last.created_at) < 60_000)
+    return json(req, { ok: true, deduped: true });
+  const hour = await q1(env,
+    'SELECT COUNT(*) AS n FROM bind_progress_log WHERE code=? AND created_at>?', code, t - 3600_000);
+  if (hour && Number(hour.n) >= 300) return json(req, { ok: true, deduped: true, rateLimited: true });
+  await env.DB.prepare(
+    'INSERT INTO bind_progress_log (code,flow,step,event,env,created_at) VALUES (?,?,?,?,?,?)')
+    .bind(code, flow, step, event, envStr, t).run();
+  return json(req, { ok: true });
+}
+// 主管彙總：每位老師目前步、停留、循環次數（同 flow/step 重複進入）、最近步驟。
+// 權限照 coverage：ADMIN_TOKEN / S2_ADMIN_IDS / s2_mgrs 主管（區經理以上全店、以下本店）。
+const BP_LEVELS = ['實習副理','櫃台組長','副理','經理','區經理','執行長','網頁管理者'];
+async function bindProgressSummary(req, env, body) {
+  let scopeStore = null, isAdmin = false;
+  if ((env.ADMIN_TOKEN && (req.headers.get('Authorization') === 'Bearer ' + env.ADMIN_TOKEN
+      || body.adminToken === env.ADMIN_TOKEN))) isAdmin = true;
+  else {
+    const uid = await who(env, body);
+    if (!uid) return err(req, 'login_required', '請先登入', 401);
+    const admins = S(env.S2_ADMIN_IDS).split(',').map(x => x.trim()).filter(Boolean);
+    const mgr = await q1(env, 'SELECT level, store FROM s2_mgrs WHERE lineUserId=?', uid);
+    const idx = mgr ? BP_LEVELS.indexOf(mgr.level) : -1;
+    if (admins.includes(uid) || idx === 6) isAdmin = true;
+    else if (idx >= 0) scopeStore = idx >= 4 ? null : (mgr.store || null);
+    else return err(req, 'forbidden', '僅主管可查看綁定進度', 403);
+  }
+  if (!(await ensureBindProgressLog(env))) return err(req, 'internal', '系統忙碌', 500);
+  const days = Math.min(30, Math.max(1, parseInt(body.days, 10) || 7));
+  const since = now() - days * 86400_000;
+  const rows = await qAll(env,
+    'SELECT code,flow,step,event,env,created_at FROM bind_progress_log WHERE created_at>? ORDER BY created_at DESC LIMIT 5000', since);
+  const storeRows = await qAll(env, 'SELECT code, store FROM staff_codes WHERE active=1');
+  const storeOf = {}; for (const r of storeRows) storeOf[normCode(r.code)] = S(r.store);
+  const byCode = new Map();
+  for (const r of rows) {
+    const c = normCode(r.code) || '(未知)';
+    if (!isAdmin && scopeStore && storeOf[c] !== scopeStore) continue;
+    if (!byCode.has(c)) byCode.set(c, { code: c, store: storeOf[c] || '', events: [] });
+    byCode.get(c).events.push(r);
+  }
+  const t = now();
+  const teachers = [...byCode.values()].map(x => {
+    const evs = x.events; // desc
+    const cur = evs[0];
+    const counts = {};
+    for (const e of evs) { const k = e.flow + '/' + e.step; counts[k] = (counts[k] || 0) + 1; }
+    const loops = Object.entries(counts).filter(([, n]) => n >= 3)
+      .map(([k, n]) => ({ step: k, count: n })).sort((a, b) => b.count - a.count);
+    const done = cur.event === 'done' || cur.step === 'done';
+    return { code: x.code, store: x.store, flow: cur.flow, step: cur.step, event: cur.event,
+      env: cur.env || '', lastAt: Number(cur.created_at), stuckMs: done ? 0 : t - Number(cur.created_at),
+      done, total: evs.length, loops,
+      recent: evs.slice(0, 8).map(e => ({ flow: e.flow, step: e.step, event: e.event, at: Number(e.created_at) })) };
+  }).sort((a, b) => (b.loops.length - a.loops.length) || (b.stuckMs - a.stuckMs));
+  const stepCounts = {};
+  for (const x of teachers) { const k = x.flow + '/' + x.step; stepCounts[k] = (stepCounts[k] || 0) + 1; }
+  return json(req, { ok: true, days, updatedAt: t, scopeStore: isAdmin ? null : scopeStore,
+    teachers, currentSteps: Object.entries(stepCounts).map(([step, n]) => ({ step, teachers: n }))
+      .sort((a, b) => b.teachers - a.teachers) });
+}
+
 export async function handleBooking(req, env, ctx, url) {
   const path = url.pathname;
   if (path === '/api/tg/webhook') {
@@ -663,6 +754,9 @@ export async function handleBooking(req, env, ctx, url) {
   }
   if (req.method !== 'POST') return json(req, { ok: false, error: 'method' }, 405);
   const body = await req.json().catch(() => ({}));
+
+  if (path === '/api/booking/bind-progress/log') return bindProgressLog(req, env, body);
+  if (path === '/api/booking/bind-progress/summary') return bindProgressSummary(req, env, body);
 
   // ----- 歡迎頁 LINE 登入：accessToken 驗 userId 後查綁定編號分流 -----
   // Safari LIFF 快取可能靜默已登入，前端不可只憑 isLoggedIn/getMyLineUserId 進填表；

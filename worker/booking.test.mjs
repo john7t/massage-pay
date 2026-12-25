@@ -458,5 +458,30 @@ ok('假/過期 token 不假登入擋下', r.status === 401 && r.data.error === '
 r = await call('/api/booking/onboard/line-lookup', {});
 ok('無 token 擋下', r.status === 401, JSON.stringify(r.data));
 
+
+console.log('== 綁定進度 log：記錄/去重/彙總/權限 ==');
+db.exec(`CREATE TABLE s2_mgrs (lineUserId TEXT, level TEXT, store TEXT);
+INSERT INTO s2_mgrs VALUES ('Uteacher122','經理','龍山寺店');`);
+r = await call('/api/booking/bind-progress/log', { code: '124', flow: 'popup', step: 'shown', event: 'enter', env: 'ios-chrome' });
+ok('進度 log 寫入（lazy 建表）', r.data.ok && !r.data.deduped, JSON.stringify(r.data));
+r = await call('/api/booking/bind-progress/log', { code: '124', flow: 'popup', step: 'shown', event: 'enter', env: 'ios-chrome' });
+ok('同一步 60 秒去重', r.data.ok && r.data.deduped === true);
+db.prepare('UPDATE bind_progress_log SET created_at=created_at-120000').run();
+for (let i = 0; i < 3; i++) {
+  await call('/api/booking/bind-progress/log', { code: '124', flow: 'popup', step: 'shown', event: 'enter', env: 'ios-chrome' });
+  db.prepare('UPDATE bind_progress_log SET created_at=created_at-120000 WHERE code=?').run('124');
+}
+await call('/api/booking/bind-progress/log', { code: '238', flow: 'tg', step: 'joined', event: 'enter', env: 'ios-safari' });
+r = await call('/api/booking/bind-progress/log', { code: '124', flow: 'popup;DROP', step: 'x' });
+ok('非法 flow 擋下', r.status === 400);
+r = await call('/api/booking/bind-progress/summary', { accessToken: 'tok-guest' });
+ok('非主管看不到彙總', r.status === 403, JSON.stringify(r.data));
+r = await call('/api/booking/bind-progress/summary', { accessToken: 'tok-teacher' });
+const t124 = (r.data.teachers || []).find(x => x.code === '124');
+ok('主管彙總本店目前步+循環', r.data.ok && t124 && t124.flow === 'popup' && t124.step === 'shown'
+  && t124.loops.some(l => l.step === 'popup/shown' && l.count >= 4)
+  && !(r.data.teachers || []).some(x => x.code === '238'), JSON.stringify(r.data.teachers));
+ok('彙總不含綁定碼/claim', !JSON.stringify(r.data).includes('claim'));
+
 console.log(`\n結果：${pass} 通過 / ${fail} 失敗`);
 process.exit(fail ? 1 : 0);

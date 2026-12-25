@@ -1,4 +1,4 @@
-/* booking.js v1.0-038 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
+/* booking.js v1.0-039 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
    功能：頂部工作狀態滑動開關（沒做事藍 #0077D6 圓鈕左／做事中紅 #E53935 圓鈕右）、自約按鈕小紅點、
          右側自約改老點預約頁（未綁設備前進頁面都是綁自己設備頁；綁自己完成後
          頁面改預約頁，原設定頁收到預約頁最下面，老師端 TG-only：1綁TG 2認領此設備；
@@ -71,7 +71,38 @@
   }
   function bpStep(name, data) {
     var steps = {}; steps[name] = Object.assign({}, data || {}, { at: Date.now() });
-    return bpWrite({ step: name, steps: steps });
+    var r = bpWrite({ step: name, steps: steps });
+    bpLogSend(name, data || {});
+    return r;
+  }
+  /* 綁定進度 log 同步後端（Chuan 2026-12-25）：每步寫暫存時送一筆，
+     主管可查大家卡在哪一步/哪步循環。只送編號/流程/步驟/事件/環境，
+     不送綁定碼/claim；同一步 60 秒內前端去重，後端再去重。 */
+  var bpLogLast = {};
+  function bpEnvStr() {
+    var ua = navigator.userAgent || '';
+    var os = /iPhone|iPad|iPod/.test(ua) ? 'ios' : /Android/.test(ua) ? 'android' : 'other';
+    var br = /Line\//.test(ua) ? 'line' : /CriOS|Chrome/.test(ua) ? 'chrome'
+      : /Safari/.test(ua) ? 'safari' : 'other';
+    var pwa = (window.matchMedia && matchMedia('(display-mode: standalone)').matches)
+      || navigator.standalone ? '-pwa' : '';
+    return os + '-' + br + pwa;
+  }
+  function bpLogSend(flow, data) {
+    try {
+      if (MOCK || flow === 'settings' || flow === 'status') return;
+      var step = String(data.step || (data.done ? 'done' : 'enter'));
+      var event = data.done ? 'done' : step === 'failed' || step === 'conflict' ? step : 'enter';
+      var c = code() || String(data.formCode || '') || (bpRead() || {}).code || '';
+      var key = c + '|' + flow + '|' + step + '|' + event;
+      var t = Date.now();
+      if (bpLogLast[key] && t - bpLogLast[key] < 60000) return;
+      bpLogLast[key] = t;
+      fetch(API + '/api/booking/bind-progress/log', { method: 'POST', keepalive: true,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: c, flow: flow, step: step, event: event, env: bpEnvStr() }) })
+        .catch(function () {});
+    } catch (e) {}
   }
   function bpGet(name) { var p = bpRead(); return p && p.steps ? p.steps[name] || null : null; }
   function bpClearStep(name) {
@@ -137,6 +168,14 @@
       return { ok: true, state: 'bound', code: String(body.code), store: body.store || '', uid: 'UmockNew', syncToken: 'mock-sync' };
     }
     if (path === '/api/booking/onboard/conflict-notify') return { ok: true, notified: true, notifyCode: '122', message: '已通知主管，請等主管處理' };
+    if (path === '/api/booking/bind-progress/summary') return { ok: true, days: 7,
+      currentSteps: [{ step: 'popup/shown', teachers: 2 }, { step: 'tg/joined', teachers: 1 }],
+      teachers: [
+        { code: '192', store: '龍山寺店', flow: 'popup', step: 'shown', env: 'ios-chrome', stuckMs: 26 * 3600000, total: 14,
+          loops: [{ step: 'popup/shown', count: 6 }, { step: 'activeAuth/code-shown', count: 5 }],
+          recent: [{ flow: 'popup', step: 'shown' }, { flow: 'activeAuth', step: 'code-shown' }, { flow: 'popup', step: 'shown' }] },
+        { code: '238', store: '東門店', flow: 'tg', step: 'joined', env: 'ios-safari', stuckMs: 3 * 3600000, total: 6,
+          loops: [], recent: [{ flow: 'self', step: 'tg' }, { flow: 'tg', step: 'joined' }] }] };
     if (path === '/api/booking/pair-code') return { ok: true, code: code() || '122', pairCode: '01224839', formatted: '0122 4839' };
     if (path === '/api/booking/teacher/list') {
       var today = new Date(); var iso = function (d) { return d.toISOString().slice(0, 10); };
@@ -408,11 +447,16 @@
       '<div class="card" id="bkPairCard" style="display:none"><span class="tag">給客人綁定</span><div id="bkPair"></div></div>' +
       '<div class="card" id="bkLineCard"><div id="bkLine"></div></div>' +
       '<div id="bkNoticeWrap">' + noticeHtml() + '</div>' +
+      '<div class="card" id="bkBpCard"><span class="tag">綁定進度（主管）</span>' +
+      '<div class="sub" style="margin:8px 0">查看每位老師綁定卡在哪一步、哪一步一直循環（近 7 天）。僅主管可看。</div>' +
+      '<button class="btn" id="bkBpLoad">載入綁定進度</button><div id="bkBpList"></div></div>' +
       '</div>' +
       '<div class="err" id="bkErr"></div>';
     document.body.appendChild(overlay);
     document.getElementById('bkClose').addEventListener('click', closeSettings);
     loadBindStatus(); loadPair(); renderLineBackup();
+    var bpBtn = document.getElementById('bkBpLoad');
+    if (bpBtn) bpBtn.addEventListener('click', loadBindProgress);
     pollTimer = setInterval(loadBindStatus, 3000);
   }
   /* 頁面模式：未綁自己完成＝綁自己設備頁（只留綁定卡）；完成＝預約頁＋設定在最下面 */
@@ -426,11 +470,13 @@
     var head = document.getElementById('bkSettingsHead');
     var line = document.getElementById('bkLineCard');
     var notice = document.getElementById('bkNoticeWrap');
+    var bpCard = document.getElementById('bkBpCard');
     if (done) {
       booking.style.display = '';
       if (head) head.style.display = '';
       if (line) line.style.display = '';
       if (notice) notice.style.display = '';
+      if (bpCard) bpCard.style.display = '';
       if (!bkData && !bkLoading) loadTeacherPage();
       if (scrollToSettings) {
         scrollToSettings = false;
@@ -441,7 +487,45 @@
       if (head) head.style.display = 'none';
       if (line) line.style.display = 'none';
       if (notice) notice.style.display = 'none';
+      if (bpCard) bpCard.style.display = 'none';
     }
+  }
+
+  function bpStuckText(ms) {
+    if (!ms) return '已完成';
+    var m = Math.floor(ms / 60000);
+    if (m < 60) return '停留 ' + m + ' 分鐘';
+    var h = Math.floor(m / 60);
+    if (h < 24) return '停留 ' + h + ' 小時';
+    return '停留 ' + Math.floor(h / 24) + ' 天';
+  }
+  function loadBindProgress() {
+    var box = document.getElementById('bkBpList');
+    if (!box) return;
+    box.innerHTML = '<div class="sub" style="margin-top:10px">載入中…</div>';
+    api('/api/booking/bind-progress/summary', { days: 7 }).then(function (j) {
+      if (!j.teachers || !j.teachers.length) {
+        box.innerHTML = '<div class="sub" style="margin-top:10px">近 7 天尚無綁定進度記錄。</div>'; return;
+      }
+      box.innerHTML = '<div class="sub" style="margin:10px 0">' +
+        j.currentSteps.map(function (x) { return esc(x.step) + '：' + x.teachers + ' 人'; }).join('、') + '</div>' +
+        j.teachers.map(function (x) {
+          var loop = x.loops && x.loops.length
+            ? '<div style="color:#c0392b;font-weight:700">循環：' +
+              x.loops.map(function (l) { return esc(l.step) + ' ×' + l.count; }).join('、') + '</div>' : '';
+          var recent = (x.recent || []).map(function (e) {
+            return esc(e.flow + '/' + e.step);
+          }).join(' → ');
+          return '<div style="border-top:1px solid ' + TH.line + ';padding:10px 0">' +
+            '<b>#' + esc(x.code) + '</b> ' + esc(x.store || '') +
+            '　目前 <b>' + esc(x.flow + '/' + x.step) + '</b>（' + bpStuckText(x.stuckMs) + '）' +
+            '<div class="sub">' + esc(x.env || '') + '・共 ' + x.total + ' 步</div>' + loop +
+            '<div class="sub">' + recent + '</div></div>';
+        }).join('');
+    }).catch(function (e) {
+      box.innerHTML = '<div class="sub" style="margin-top:10px">' +
+        esc(e.message || '無法載入（僅主管可查看）') + '</div>';
+    });
   }
   function closeSettings() {
     bpStep('settings', { open: false, step: selfDone() ? 'booking' : 'bind-self' });
