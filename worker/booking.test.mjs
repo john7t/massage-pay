@@ -483,6 +483,12 @@ ok('主管彙總本店目前步+循環', r.data.ok && t124 && t124.flow === 'pop
   && t124.loops.some(l => l.step === 'popup/shown' && l.count >= 4)
   && !(r.data.teachers || []).some(x => x.code === '238'), JSON.stringify(r.data.teachers));
 ok('彙總不含綁定碼/claim', !JSON.stringify(r.data).includes('claim'));
+db.prepare('INSERT INTO personal_backups VALUES (?,?,?,?,?)').run('124',2026,null,Date.now(),null);
+r = await call('/api/booking/bind-progress/summary', { accessToken: 'tok-teacher' });
+const t124b = (r.data.teachers || []).find(x => x.code === '124');
+ok('彙總分開備份上傳與綁定步（已上傳未綁）', t124b && t124b.stepNo === 1
+  && t124b.backup && t124b.backup.exists === true && t124b.backup.bound === false
+  && !JSON.stringify(t124b.backup).includes('Uteacher'), JSON.stringify(t124b));
 ok('彙總帶第幾步與循環步號', t124.stepNo === 1 && t124.loops.some(l => l.stepNo === 1) && r.data.currentSteps.some(x => x.stepNo === 1), JSON.stringify(t124));
 // index 在 Safari/PWA 無 LIFF accessToken：已認領設備靠編號+syncToken 也要能載入
 const { createHash } = await import('node:crypto');

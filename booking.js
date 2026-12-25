@@ -1,4 +1,4 @@
-/* booking.js v1.0-041 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
+/* booking.js v1.0-042 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
    功能：頂部工作狀態滑動開關（沒做事藍 #0077D6 圓鈕左／做事中紅 #E53935 圓鈕右）、自約按鈕小紅點、
          右側自約改老點預約頁（未綁設備前進頁面都是綁自己設備頁；綁自己完成後
          頁面改預約頁，原設定頁收到預約頁最下面，老師端 TG-only：1綁TG 2認領此設備；
@@ -508,8 +508,9 @@
       if (!j.teachers || !j.teachers.length) {
         box.innerHTML = '<div class="sub" style="margin-top:10px">近 7 天尚無綁定進度記錄。</div>'; return;
       }
-      box.innerHTML = '<div class="sub" style="margin:10px 0">' +
-        j.currentSteps.map(function (x) { return (x.stepNo ? '第' + x.stepNo + '步 ' : '') + esc(x.step) + '：' + x.teachers + ' 人'; }).join('、') + '</div>' +
+      box.innerHTML = '<div class="sub" style="margin:10px 0">綁定目前步：' +
+        j.currentSteps.map(function (x) { return (x.stepNo ? '第' + x.stepNo + '步 ' : '') + esc(x.step) + '：' + x.teachers + ' 人'; }).join('、') +
+        '<br>備份上傳是日常自動上傳，未綁定也會上傳，不代表綁定第4步完成。</div>' +
         j.teachers.map(function (x) {
           var loop = x.loops && x.loops.length
             ? '<div style="color:#c0392b;font-weight:700">循環：' +
@@ -517,9 +518,15 @@
           var recent = (x.recent || []).map(function (e) {
             return (e.stepNo ? '第' + e.stepNo + '步 ' : '') + esc(e.flow + '/' + e.step);
           }).join(' → ');
+          var bk = x.backup || {};
+          var bkText = bk.exists
+            ? '備份上傳：已上傳' + (bk.updatedAt ? '（' + new Date(bk.updatedAt).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }) + '）' : '') +
+              (bk.bound ? '・備份已綁 LINE' : '・備份未綁 LINE（日常自動上傳）')
+            : '備份上傳：尚無備份';
           return '<div style="border-top:1px solid ' + TH.line + ';padding:10px 0">' +
             '<b>#' + esc(x.code) + '</b> ' + esc(x.store || '') +
-            '　目前 <b>' + (x.stepNo ? '第' + x.stepNo + '步 ' : '') + esc(x.flow + '/' + x.step) + '</b>（' + bpStuckText(x.stuckMs) + '）' +
+            '<div>綁定：目前 <b>' + (x.stepNo ? '第' + x.stepNo + '步 ' : '') + esc(x.flow + '/' + x.step) + '</b>（' + bpStuckText(x.stuckMs) + '）</div>' +
+            '<div class="sub">' + esc(bkText) + '</div>' +
             '<div class="sub">' + esc(x.env || '') + '・共 ' + x.total + ' 步</div>' + loop +
             '<div class="sub">' + recent + '</div></div>';
         }).join('');

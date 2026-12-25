@@ -728,6 +728,16 @@ async function bindProgressSummary(req, env, body) {
     'SELECT code,flow,step,event,env,created_at,step_no FROM bind_progress_log WHERE created_at>? ORDER BY created_at DESC LIMIT 5000', since);
   const storeRows = await qAll(env, 'SELECT code, store FROM staff_codes WHERE active=1');
   const storeOf = {}; for (const r of storeRows) storeOf[normCode(r.code)] = S(r.store);
+  // 備份上傳與綁定是不同事件：未綁老師每日開 index 也會自動上傳（編號無差別信任），
+  // 不能把「已上傳」讀成綁定流程第4步完成。彙總分開帶備份狀態（不露 uid）。
+  const backupOf = {};
+  try {
+    const brows = await qAll(env,
+      'SELECT code, year, updated_at, bound_line_user_id FROM personal_backups ORDER BY updated_at DESC');
+    for (const r of brows) { const c = normCode(r.code);
+      if (c && !backupOf[c]) backupOf[c] = { exists: true, year: Number(r.year) || null,
+        updatedAt: Number(r.updated_at) || null, bound: !!r.bound_line_user_id }; }
+  } catch (_e) {}
   const byCode = new Map();
   for (const r of rows) {
     const c = normCode(r.code) || '(未知)';
@@ -748,6 +758,7 @@ async function bindProgressSummary(req, env, body) {
     return { code: x.code, store: x.store, flow: cur.flow, step: cur.step, stepNo: bpStepNo(cur.flow, cur.step, cur.step_no), event: cur.event,
       env: cur.env || '', lastAt: Number(cur.created_at), stuckMs: done ? 0 : t - Number(cur.created_at),
       done, total: evs.length, loops,
+      backup: backupOf[x.code] || { exists: false, year: null, updatedAt: null, bound: false },
       recent: evs.slice(0, 8).map(e => ({ flow: e.flow, step: e.step, stepNo: bpStepNo(e.flow, e.step, e.step_no), event: e.event, at: Number(e.created_at) })) };
   }).sort((a, b) => (b.loops.length - a.loops.length) || (b.stuckMs - a.stuckMs));
   const stepCounts = {}, stepNoOf = {};

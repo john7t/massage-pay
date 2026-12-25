@@ -150,7 +150,8 @@ async function backupUpload(req, env, body, ctx) {
   const prior = await env.DB.prepare(
     'SELECT COUNT(*) AS n FROM personal_backup_versions WHERE code=?').bind(code).first().catch(() => null);
   const notify = notifyAdminEvent(env, code, 'upload',
-    prior && prior.n > 1 ? '備份上傳完成（今日首次通知）' : '備份上傳完成（首次上傳）');
+    (prior && prior.n > 1 ? '備份上傳完成（今日首次通知' : '備份上傳完成（首次上傳') +
+      '・日常自動上傳，不代表 LINE 綁定完成）');
   if (ctx && ctx.waitUntil) ctx.waitUntil(notify); else await notify;
   return json(req, { ok: true, size, slipCount, monthsCount, updatedAt: t });
 }
