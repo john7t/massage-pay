@@ -659,15 +659,26 @@ async function ensureBindProgressLog(env) {
       id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT, flow TEXT, step TEXT,
       event TEXT, env TEXT, created_at INTEGER)`).run();
     await env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_bpl_code_time ON bind_progress_log(code, created_at)').run();
+    try { await env.DB.prepare('ALTER TABLE bind_progress_log ADD COLUMN step_no INTEGER').run(); } catch (_e) {}
     bpLogReady = true; return true;
   } catch (_e) { return false; }
 }
 const BP_TOKEN = /^[a-zA-Z0-9_-]{1,40}$/;
+// 彈窗導航步號（p53）：1閱讀說明 2驗證LINE 3綁定編號 4上傳備份；舊 log 無 step_no 以步驟名推。
+const BP_POPUP_STEP_NO = { shown: 1, 'line-login': 2, 'active-auth': 2, failed: 2, binding: 3, uploading: 4, done: 4 };
+function bpStepNo(flow, step, raw) {
+  const n = parseInt(raw, 10);
+  if (n >= 1 && n <= 9) return n;
+  if (flow === 'popup') return BP_POPUP_STEP_NO[step] || 0;
+  if (flow === 'activeAuth') return 2;
+  return 0;
+}
 async function bindProgressLog(req, env, body) {
   const code = normCode(body.code);
   const flow = S(body.flow).trim(), step = S(body.step).trim();
   const event = S(body.event).trim() || 'enter';
   const envStr = S(body.env).trim().slice(0, 60);
+  const stepNo = bpStepNo(flow, step, body.stepNo);
   if (!BP_TOKEN.test(flow) || !BP_TOKEN.test(step) || !BP_TOKEN.test(event))
     return err(req, 'bad_params', '參數不正確', 400);
   if (!(await ensureBindProgressLog(env))) return err(req, 'internal', '系統忙碌', 500);
@@ -681,8 +692,8 @@ async function bindProgressLog(req, env, body) {
     'SELECT COUNT(*) AS n FROM bind_progress_log WHERE code=? AND created_at>?', code, t - 3600_000);
   if (hour && Number(hour.n) >= 300) return json(req, { ok: true, deduped: true, rateLimited: true });
   await env.DB.prepare(
-    'INSERT INTO bind_progress_log (code,flow,step,event,env,created_at) VALUES (?,?,?,?,?,?)')
-    .bind(code, flow, step, event, envStr, t).run();
+    'INSERT INTO bind_progress_log (code,flow,step,event,env,created_at,step_no) VALUES (?,?,?,?,?,?,?)')
+    .bind(code, flow, step, event, envStr, t, stepNo).run();
   return json(req, { ok: true });
 }
 // 主管彙總：每位老師目前步、停留、循環次數（同 flow/step 重複進入）、最近步驟。
@@ -714,7 +725,7 @@ async function bindProgressSummary(req, env, body) {
   const days = Math.min(30, Math.max(1, parseInt(body.days, 10) || 7));
   const since = now() - days * 86400_000;
   const rows = await qAll(env,
-    'SELECT code,flow,step,event,env,created_at FROM bind_progress_log WHERE created_at>? ORDER BY created_at DESC LIMIT 5000', since);
+    'SELECT code,flow,step,event,env,created_at,step_no FROM bind_progress_log WHERE created_at>? ORDER BY created_at DESC LIMIT 5000', since);
   const storeRows = await qAll(env, 'SELECT code, store FROM staff_codes WHERE active=1');
   const storeOf = {}; for (const r of storeRows) storeOf[normCode(r.code)] = S(r.store);
   const byCode = new Map();
@@ -728,20 +739,21 @@ async function bindProgressSummary(req, env, body) {
   const teachers = [...byCode.values()].map(x => {
     const evs = x.events; // desc
     const cur = evs[0];
-    const counts = {};
-    for (const e of evs) { const k = e.flow + '/' + e.step; counts[k] = (counts[k] || 0) + 1; }
+    const counts = {}, noOf = {};
+    for (const e of evs) { const k = e.flow + '/' + e.step; counts[k] = (counts[k] || 0) + 1;
+      noOf[k] = bpStepNo(e.flow, e.step, e.step_no); }
     const loops = Object.entries(counts).filter(([, n]) => n >= 3)
-      .map(([k, n]) => ({ step: k, count: n })).sort((a, b) => b.count - a.count);
+      .map(([k, n]) => ({ step: k, stepNo: noOf[k] || 0, count: n })).sort((a, b) => b.count - a.count);
     const done = cur.event === 'done' || cur.step === 'done';
-    return { code: x.code, store: x.store, flow: cur.flow, step: cur.step, event: cur.event,
+    return { code: x.code, store: x.store, flow: cur.flow, step: cur.step, stepNo: bpStepNo(cur.flow, cur.step, cur.step_no), event: cur.event,
       env: cur.env || '', lastAt: Number(cur.created_at), stuckMs: done ? 0 : t - Number(cur.created_at),
       done, total: evs.length, loops,
-      recent: evs.slice(0, 8).map(e => ({ flow: e.flow, step: e.step, event: e.event, at: Number(e.created_at) })) };
+      recent: evs.slice(0, 8).map(e => ({ flow: e.flow, step: e.step, stepNo: bpStepNo(e.flow, e.step, e.step_no), event: e.event, at: Number(e.created_at) })) };
   }).sort((a, b) => (b.loops.length - a.loops.length) || (b.stuckMs - a.stuckMs));
-  const stepCounts = {};
-  for (const x of teachers) { const k = x.flow + '/' + x.step; stepCounts[k] = (stepCounts[k] || 0) + 1; }
+  const stepCounts = {}, stepNoOf = {};
+  for (const x of teachers) { const k = x.flow + '/' + x.step; stepCounts[k] = (stepCounts[k] || 0) + 1; stepNoOf[k] = x.stepNo || 0; }
   return json(req, { ok: true, days, updatedAt: t, scopeStore: isAdmin ? null : scopeStore,
-    teachers, currentSteps: Object.entries(stepCounts).map(([step, n]) => ({ step, teachers: n }))
+    teachers, currentSteps: Object.entries(stepCounts).map(([step, n]) => ({ step, stepNo: stepNoOf[step] || 0, teachers: n }))
       .sort((a, b) => b.teachers - a.teachers) });
 }
 

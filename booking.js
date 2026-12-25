@@ -1,4 +1,4 @@
-/* booking.js v1.0-040 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
+/* booking.js v1.0-041 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
    功能：頂部工作狀態滑動開關（沒做事藍 #0077D6 圓鈕左／做事中紅 #E53935 圓鈕右）、自約按鈕小紅點、
          右側自約改老點預約頁（未綁設備前進頁面都是綁自己設備頁；綁自己完成後
          頁面改預約頁，原設定頁收到預約頁最下面，老師端 TG-only：1綁TG 2認領此設備；
@@ -100,7 +100,8 @@
       bpLogLast[key] = t;
       fetch(API + '/api/booking/bind-progress/log', { method: 'POST', keepalive: true,
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ code: c, flow: flow, step: step, event: event, env: bpEnvStr() }) })
+        body: JSON.stringify({ code: c, flow: flow, step: step, event: event, env: bpEnvStr(),
+          stepNo: data.navStep || data.stepNo || 0 }) })
         .catch(function () {});
     } catch (e) {}
   }
@@ -169,11 +170,11 @@
     }
     if (path === '/api/booking/onboard/conflict-notify') return { ok: true, notified: true, notifyCode: '122', message: '已通知主管，請等主管處理' };
     if (path === '/api/booking/bind-progress/summary') return { ok: true, days: 7,
-      currentSteps: [{ step: 'popup/shown', teachers: 2 }, { step: 'tg/joined', teachers: 1 }],
+      currentSteps: [{ step: 'popup/shown', stepNo: 1, teachers: 2 }, { step: 'tg/joined', stepNo: 0, teachers: 1 }],
       teachers: [
-        { code: '192', store: '龍山寺店', flow: 'popup', step: 'shown', env: 'ios-chrome', stuckMs: 26 * 3600000, total: 14,
-          loops: [{ step: 'popup/shown', count: 6 }, { step: 'activeAuth/code-shown', count: 5 }],
-          recent: [{ flow: 'popup', step: 'shown' }, { flow: 'activeAuth', step: 'code-shown' }, { flow: 'popup', step: 'shown' }] },
+        { code: '192', store: '龍山寺店', flow: 'popup', step: 'shown', stepNo: 1, env: 'ios-chrome', stuckMs: 26 * 3600000, total: 14,
+          loops: [{ step: 'popup/shown', stepNo: 1, count: 6 }, { step: 'activeAuth/code-shown', stepNo: 2, count: 5 }],
+          recent: [{ flow: 'popup', step: 'shown', stepNo: 1 }, { flow: 'activeAuth', step: 'code-shown', stepNo: 2 }, { flow: 'popup', step: 'shown', stepNo: 1 }] },
         { code: '238', store: '東門店', flow: 'tg', step: 'joined', env: 'ios-safari', stuckMs: 3 * 3600000, total: 6,
           loops: [], recent: [{ flow: 'self', step: 'tg' }, { flow: 'tg', step: 'joined' }] }] };
     if (path === '/api/booking/pair-code') return { ok: true, code: code() || '122', pairCode: '01224839', formatted: '0122 4839' };
@@ -508,17 +509,17 @@
         box.innerHTML = '<div class="sub" style="margin-top:10px">近 7 天尚無綁定進度記錄。</div>'; return;
       }
       box.innerHTML = '<div class="sub" style="margin:10px 0">' +
-        j.currentSteps.map(function (x) { return esc(x.step) + '：' + x.teachers + ' 人'; }).join('、') + '</div>' +
+        j.currentSteps.map(function (x) { return (x.stepNo ? '第' + x.stepNo + '步 ' : '') + esc(x.step) + '：' + x.teachers + ' 人'; }).join('、') + '</div>' +
         j.teachers.map(function (x) {
           var loop = x.loops && x.loops.length
             ? '<div style="color:#c0392b;font-weight:700">循環：' +
-              x.loops.map(function (l) { return esc(l.step) + ' ×' + l.count; }).join('、') + '</div>' : '';
+              x.loops.map(function (l) { return (l.stepNo ? '第' + l.stepNo + '步 ' : '') + esc(l.step) + ' ×' + l.count; }).join('、') + '</div>' : '';
           var recent = (x.recent || []).map(function (e) {
-            return esc(e.flow + '/' + e.step);
+            return (e.stepNo ? '第' + e.stepNo + '步 ' : '') + esc(e.flow + '/' + e.step);
           }).join(' → ');
           return '<div style="border-top:1px solid ' + TH.line + ';padding:10px 0">' +
             '<b>#' + esc(x.code) + '</b> ' + esc(x.store || '') +
-            '　目前 <b>' + esc(x.flow + '/' + x.step) + '</b>（' + bpStuckText(x.stuckMs) + '）' +
+            '　目前 <b>' + (x.stepNo ? '第' + x.stepNo + '步 ' : '') + esc(x.flow + '/' + x.step) + '</b>（' + bpStuckText(x.stuckMs) + '）' +
             '<div class="sub">' + esc(x.env || '') + '・共 ' + x.total + ' 步</div>' + loop +
             '<div class="sub">' + recent + '</div></div>';
         }).join('');
@@ -1391,7 +1392,10 @@
       binding: 'Đang liên kết và tải lên sao lưu…',
       done: '✓ Liên kết hoàn tất, đã tải lên sao lưu',
       fail: 'Liên kết thất bại, vui lòng thử lại',
-      conflict: 'Tài khoản LINE này đã liên kết với mã giáo viên khác. Nếu là bạn, hãy nhấn để liên hệ quản lý.'
+      conflict: 'Tài khoản LINE này đã liên kết với mã giáo viên khác. Nếu là bạn, hãy nhấn để liên hệ quản lý.',
+      nav: ['Đọc thông báo', 'Xác thực LINE', 'Liên kết mã', 'Tải sao lưu'],
+      navDesc: ['Đọc thông báo chuyển máy chủ bên dưới, rồi nhấn nút xanh để bắt đầu.', 'Nhấn nút xanh đăng nhập LINE; không được thì xác thực chủ động dán mã.', 'Hệ thống tự liên kết LINE với mã giáo viên của bạn…', 'Đang tải lên sao lưu dữ liệu của bạn…'],
+      navStep: function (n) { return 'Bước ' + n + '/4: '; }
     } : {
       tag: '搬家通知・綁定 LINE 帳號',
       hello: '各位老師好：',
@@ -1403,7 +1407,10 @@
       binding: '綁定中，正在上傳備份…',
       done: '✓ 綁定完成，已上傳備份',
       fail: '綁定失敗，請再試一次',
-      conflict: '這個 LINE 帳號已綁定其他老師編號。如果是你本人，請按此聯絡主管處理。'
+      conflict: '這個 LINE 帳號已綁定其他老師編號。如果是你本人，請按此聯絡主管處理。',
+      nav: ['閱讀說明', '驗證 LINE', '綁定編號', '上傳備份'],
+      navDesc: ['閱讀下方搬家說明，點綠色按鈕開始綁定。', '點下方綠色按鈕登入 LINE；無法登入時，改用主動式認證貼綁定碼。', '系統自動把 LINE 帳號綁定你的老師編號…', '正在上傳備份你的資料…'],
+      navStep: function (n) { return '第 ' + n + ' 步／共 4 步：'; }
     };
   }
   var lbCheckedCode = '', lbChecking = false, lbDone = false;
@@ -1413,18 +1420,46 @@
     if (MOCK || !M.d1BackupSubmit) return Promise.resolve({ ok: true });
     return M.d1BackupSubmit(code(), st.year || new Date().getFullYear()).catch(function () { return { ok: false }; });
   }
+  /* 彈窗導航進度條（p53，Chuan 2026-12-25 核准）：1閱讀說明 2驗證LINE 3綁定編號 4上傳備份。
+     log 每步帶 navStep 步號，彙總顯示第幾步與循環次數。 */
+  function lbNavHtml(T, n, allDone) {
+    var h = '<div style="display:flex;align-items:flex-start;margin:2px 2px 6px">';
+    for (var i = 1; i <= 4; i++) {
+      var done = allDone || i < n, now = !allDone && i === n;
+      h += '<div style="width:64px;flex:none;text-align:center;position:relative;z-index:1">' +
+        '<div style="width:30px;height:30px;border-radius:50%;margin:0 auto;display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:800;' +
+        (done ? 'background:#06c755;border:2px solid #06c755;color:#fff'
+          : now ? 'background:#0b84c6;border:2px solid #0b84c6;color:#fff;box-shadow:0 0 0 5px #dff1fd'
+          : 'background:#eef3f7;border:2px solid #dde8f0;color:#9db4c4') + '">' + (done ? '✓' : i) + '</div>' +
+        '<b style="display:block;font-size:12px;margin-top:6px;font-weight:700;line-height:1.35;white-space:nowrap;color:' +
+        (done ? '#06a847' : now ? '#0b84c6' : '#9db4c4') + '">' + i + ' ' + esc(T.nav[i - 1]) + '</b></div>';
+      if (i < 4) h += '<div style="flex:1;height:3px;border-radius:99px;margin-top:15px;background:' + (done ? '#06c755' : '#dde8f0') + '"></div>';
+    }
+    return h + '</div><div style="background:#eef7fe;border:1px solid #cfe3f2;border-radius:12px;padding:10px 14px;font-size:13.5px;line-height:1.6;color:#33566e;margin:10px 0 14px">' +
+      '<b style="color:#0b6aa3">' + esc(T.navStep(allDone ? 4 : n) + T.nav[(allDone ? 4 : n) - 1]) + '</b><br>' +
+      esc(T.navDesc[(allDone ? 4 : n) - 1]) + '</div>';
+  }
+  function lbSetNav(wrap, T, n, allDone) {
+    var el = wrap.querySelector('#lbNav'); if (el) el.innerHTML = lbNavHtml(T, n, allDone);
+  }
   function lbFinish(wrap, T) {
     lbDone = true; lbNoteWrite(code());
-    bpStep('popup', { step: 'done', done: true });
+    lbSetNav(wrap, T, 3);
+    bpStep('popup', { step: 'binding', navStep: 3 });
     var msg = wrap.querySelector('#lbMsg');
     msg.style.color = '#5b7d94'; msg.textContent = T.binding;
+    lbSetNav(wrap, T, 4);
+    bpStep('popup', { step: 'uploading', navStep: 4 });
     lbUpload().then(function () {
+      lbSetNav(wrap, T, 4, true);
+      bpStep('popup', { step: 'done', done: true, navStep: 4 });
       msg.style.color = '#06a847'; msg.textContent = T.done;
       setTimeout(function () { wrap.remove(); }, 1000);
     });
   }
   function lbFail(wrap, T, text) {
-    bpStep('popup', { step: 'failed' });
+    lbSetNav(wrap, T, 2);
+    bpStep('popup', { step: 'failed', navStep: 2 });
     var msg = wrap.querySelector('#lbMsg');
     msg.style.color = '#c81e2b'; msg.textContent = text || T.fail;
     var b1 = wrap.querySelector('#lbLogin'), b2 = wrap.querySelector('#lbActive');
@@ -1444,7 +1479,8 @@
     }).catch(function () { lbFail(wrap, T); });
   }
   function lbActive(wrap, T, lang) {
-    bpStep('popup', { step: 'active-auth' });
+    lbSetNav(wrap, T, 2);
+    bpStep('popup', { step: 'active-auth', navStep: 2 });
     obFallback(lang, function (boundCode) {
       if (boundCode) {
         if (String(boundCode) === code()) lbFinish(wrap, T);
@@ -1467,7 +1503,8 @@
       '<div style="position:fixed;inset:0;background:rgba(18,45,66,.42);z-index:99994"></div>' +
       '<div style="position:fixed;left:0;right:0;bottom:0;z-index:99995;background:#fff;color:#173a52;border-radius:28px 28px 0 0;box-shadow:0 -10px 36px rgba(20,60,90,.28);padding:14px 24px calc(env(safe-area-inset-bottom,0px) + 30px);font-family:-apple-system,BlinkMacSystemFont,sans-serif;max-height:92vh;overflow-y:auto">' +
       '<div style="max-width:460px;margin:0 auto">' +
-      '<div style="width:44px;height:5px;border-radius:99px;background:#d5e2ec;margin:0 auto 18px"></div>' +
+      '<div style="width:44px;height:5px;border-radius:99px;background:#d5e2ec;margin:0 auto 16px"></div>' +
+      '<div id="lbNav"></div>' +
       '<span style="display:inline-block;background:#e1f2fd;color:#0b84c6;font-size:12px;font-weight:700;border-radius:99px;padding:3px 10px">' + esc(T.tag) + '</span>' +
       '<div style="font-size:16.5px;line-height:1.75;color:#243b4d;margin-top:14px;background:#e8f3fc;border:1px solid #cfe3f2;border-radius:16px;padding:16px 18px 14px">' +
       '<b>' + esc(T.hello) + '</b><br>' + esc(T.body) +
@@ -1480,9 +1517,13 @@
       '<div style="color:#5b7d94;font-size:12.5px;text-align:center;margin-top:4px">' + esc(T.note) + '</div>' +
       '</div></div>';
     document.body.appendChild(wrap);
-    bpStep('popup', { step: 'shown' });
+    var prev = bpGet('popup');
+    var initNav = prev && /line-login|active-auth|failed/.test(prev.step || '') ? 2 : 1;
+    lbSetNav(wrap, T, initNav);
+    bpStep('popup', { step: 'shown', navStep: initNav });
     wrap.querySelector('#lbLogin').addEventListener('click', function () {
-      bpStep('popup', { step: 'line-login' });
+      lbSetNav(wrap, T, 2);
+      bpStep('popup', { step: 'line-login', navStep: 2 });
       this.disabled = true; wrap.querySelector('#lbActive').disabled = true;
       window.__onboardLineLogin(lang, function () { lbBindViaToken(wrap, T, lang, false); });
     });
@@ -1502,7 +1543,7 @@
     lbChecking = true;
     api('/api/booking/bind/status', {}).then(function (j) {
       lbChecking = false; lbCheckedCode = c;
-      if (j && j.lineBound) { lbNoteWrite(c); bpStep('popup', { step: 'done', done: true }); } /* 後端判定已綁補寫暫存 */
+      if (j && j.lineBound) { lbNoteWrite(c); bpStep('popup', { step: 'done', done: true, navStep: 4 }); } /* 後端判定已綁補寫暫存 */
       else if (j && !j.lineBound) lbShow();
     }).catch(function () { lbChecking = false; /* 查不到不跳，60 秒後再查 */ });
   }

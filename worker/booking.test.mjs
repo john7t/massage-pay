@@ -483,6 +483,7 @@ ok('主管彙總本店目前步+循環', r.data.ok && t124 && t124.flow === 'pop
   && t124.loops.some(l => l.step === 'popup/shown' && l.count >= 4)
   && !(r.data.teachers || []).some(x => x.code === '238'), JSON.stringify(r.data.teachers));
 ok('彙總不含綁定碼/claim', !JSON.stringify(r.data).includes('claim'));
+ok('彙總帶第幾步與循環步號', t124.stepNo === 1 && t124.loops.some(l => l.stepNo === 1) && r.data.currentSteps.some(x => x.stepNo === 1), JSON.stringify(t124));
 // index 在 Safari/PWA 無 LIFF accessToken：已認領設備靠編號+syncToken 也要能載入
 const { createHash } = await import('node:crypto');
 db.prepare('INSERT INTO sync_tokens VALUES (?,?,?,?,?,?)')
