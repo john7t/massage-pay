@@ -1,4 +1,4 @@
-/* booking.js v1.0-049 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
+/* booking.js v1.0-050 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
    功能：頂部工作狀態滑動開關（沒做事藍 #0077D6 圓鈕左／做事中紅 #E53935 圓鈕右）、自約按鈕小紅點、
          右側自約改老點預約頁（未綁設備前進頁面都是綁自己設備頁；綁自己完成後
          頁面改預約頁，原設定頁收到預約頁最下面，老師端 TG-only：1綁TG 2認領此設備；
@@ -1699,6 +1699,15 @@
     /* 暫存已有驗證完成待綁：彈窗一開自動續第3步，不讓老師再點一次看到新碼 */
     if (obLoadAuth()) lbActive(wrap, T, lang);
   }
+  /* 主畫面判定三主題一致：下雪/粉紅有 bkPill；白色經典無 ch-hd 注入點，
+     以已設編號＋主畫面文字判定，歡迎頁不跳（Chuan 2026-12-26）。 */
+  function onMainScreen() {
+    if (document.getElementById('bkPill')) return true;
+    if (!code() || !document.body) return false;
+    var t = document.body.textContent || '';
+    if (/歡迎使用支數記錄系統/.test(t)) return false;
+    return /雲心閣/.test(t);
+  }
   function lbCheck() {
     var c = code();
     if (!c || lbDone || lbChecking || lbCheckedCode === c) return;
@@ -1710,7 +1719,7 @@
     if (bpPopup && bpPopup.done && localUid) { lbCheckedCode = c; lbNoteWrite(c); return; }
     if (note && note.v === 2 && String(note.code) === c) { lbCheckedCode = c; return; } /* 先讀暫存：已綁註記不跳彈窗 */
     if (note && String(note.code) !== c) lbNoteClear(); /* 換編號清註記 */
-    if (!document.getElementById('bkPill')) return; /* 只在 index 主畫面（已設定編號進首頁）跳，歡迎頁不跳 */
+    if (!onMainScreen()) return; /* 只在 index 主畫面跳，歡迎頁不跳；三主題一致 */
     if (overlay) return; /* 設定 overlay 開著先不跳，關閉後下輪再查 */
     lbChecking = true;
     var ensureTk = Promise.resolve();
@@ -1750,7 +1759,7 @@
   function crCheck(force) {
     var c = code();
     if (!c || crChecking) return;
-    if (!document.getElementById('bkPill')) return; /* 只在 index 主畫面 */
+    if (!onMainScreen()) return; /* 只在 index 主畫面；三主題一致 */
     var lang = lbLang();
     try {
       if (!force && sessionStorage.getItem('cloud-restore-checked') === c) return;
