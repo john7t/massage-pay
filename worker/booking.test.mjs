@@ -537,14 +537,18 @@ db.prepare("DELETE FROM staff_codes WHERE code='028'").run();
 const beforeBind = adminTg().length;
 ok('同老師同綁定重複不通知', await notifyAdminEvent(env, '122', 'bind-line', 'LINE 綁定完成') === false
   && adminTg().length === beforeBind);
-ok('上傳完成通知管理者', await notifyAdminEvent(env, '124', 'upload', '備份上傳完成（首次上傳）') === true
-  && adminTg().at(-1).text.includes('完成上傳') && adminTg().at(-1).text.includes('老師編號：124')
+const beforeUpOther = adminTg().length;
+ok('其他老師存檔上傳不通知（只發搬家綁定）', await notifyAdminEvent(env, '124', 'upload', '備份上傳完成（首次上傳）') === false
+  && adminTg().length === beforeUpOther
+  && !db.prepare("SELECT key FROM tg_event_notify WHERE key LIKE 'upload:124:%'").get());
+ok('122 存檔上傳通知管理者', await notifyAdminEvent(env, '122', 'upload', '備份上傳完成（首次上傳）') === true
+  && adminTg().at(-1).text.includes('完成上傳') && adminTg().at(-1).text.includes('老師編號：122')
   && !adminTg().at(-1).text.includes('搬家綁定進度'));
 const beforeUp = adminTg().length;
-ok('同老師同日上傳去重不洗版', await notifyAdminEvent(env, '124', 'upload', '備份上傳完成') === false
+ok('122 同日上傳去重不洗版', await notifyAdminEvent(env, '122', 'upload', '備份上傳完成') === false
   && adminTg().length === beforeUp);
-db.prepare("UPDATE tg_event_notify SET key='upload:124:2000-01-01' WHERE key LIKE 'upload:124:%'").run();
-ok('隔日上傳再通知', await notifyAdminEvent(env, '124', 'upload', '備份上傳完成（今日首次通知）') === true);
+db.prepare("UPDATE tg_event_notify SET key='upload:122:2000-01-01' WHERE key LIKE 'upload:122:%'").run();
+ok('122 隔日上傳再通知', await notifyAdminEvent(env, '122', 'upload', '備份上傳完成（今日首次通知）') === true);
 
 console.log('== 待審核 TG 通知主管/管理者 ==');
 db.exec("INSERT OR IGNORE INTO teacher_tg (teacher_code,tg_chat_id,tg_user_id,bound_at) VALUES ('195','556','tg195',1)");

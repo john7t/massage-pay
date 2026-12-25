@@ -3,8 +3,9 @@
 // 節流去重（tg_event_notify 表，lazy 建，不用先貼 SQL）：
 //   綁定：同一老師同一種綁定只通知一次（key=bind:<type>:<code>，永久去重，
 //         換設備認領/重複驗證不重複通知；主管重置後重新綁定也不再通知，避免洗版）
-//   上傳：同一老師每日（台北日期）最多一則（key=upload:<code>:<date>），
-//         每日自動上傳不會洗版；首次上傳在訊息中標明。
+//   上傳：先只通知 122 本人的存檔（Chuan 2026-12-26），其他老師/店的 index
+//         只發搬家綁定通知；122 每日（台北日期）最多一則
+//         （key=upload:<code>:<date>），首次上傳在訊息中標明。
 // 通知失敗不影響主流程；送出失敗會刪去重 key，之後同事件可再試。
 // LINE 綁定完成通知另附搬家綁定進度（Chuan 2026-12-26）：
 //   分母＝staff_codes active=1 的註冊老師編號（去重、正規化去前導零；
@@ -70,6 +71,8 @@ export async function notifyAdminEvent(env, code, event, label, extra) {
   try {
     code = String(code || '').trim();
     if (!code || !env.TG_BOT_TOKEN || !env.TG_CHAT_ID) return false;
+    // 存檔（完成上傳）先只發 122 本人；其他老師只發搬家綁定通知（不寫去重 key）
+    if (event === 'upload' && normNumCode(code) !== '122') return false;
     if (!(await ensureTable(env))) return false;
     const key = event === 'upload'
       ? `upload:${code}:${tpDateStr()}`
