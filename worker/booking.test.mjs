@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { handleBooking, handleBookingLineEvent, handleTgUpdate,
   normPairCode, effectiveStatus, verifyTgInitData, parseLineCodeText, slotTimesFor, absMin, teacherBookingReady } from './booking.js';
-import { notifyAdminEvent, notifyPendingReview } from './tgnotify.js';
+import { notifyAdminEvent, notifyPendingReview, migrationProgressLines } from './tgnotify.js';
 
 let pass = 0, fail = 0;
 const ok = (name, cond, extra = '') => {
@@ -524,11 +524,22 @@ ok('122 LINE+通知APP綁定各通知管理者一次', adminTg().filter(m => m.t
   && adminTg().every(m => /時間：\d{4}-\d{2}-\d{2}/.test(m.text)), JSON.stringify(adminTg()));
 ok('126 填表綁定通知管理者', adminTg().some(m => m.text.includes('老師編號：126')
   && m.text.includes('完成綁定')));
+ok('LINE 綁定通知附搬家進度與未綁清單', adminTg().some(m => m.text.includes('老師編號：126')
+  && m.text.includes('搬家綁定進度：80%（4/5人）') && m.text.includes('未綁定：196')),
+  JSON.stringify(adminTg().filter(m => m.text.includes('老師編號：126'))));
+ok('通知APP綁定通知不附搬家進度', adminTg().filter(m => m.text.includes('事件：通知APP綁定完成'))
+  .every(m => !m.text.includes('搬家綁定進度')));
+db.prepare("INSERT INTO staff_codes VALUES ('028','龍山寺店',1)").run();
+const progLines = await migrationProgressLines(env);
+ok('進度分母 active 編號去重正規化、未綁數字排序', progLines[0] === '搬家綁定進度：57%（4/7人）'
+  && progLines[1] === '未綁定：28、127、196', JSON.stringify(progLines));
+db.prepare("DELETE FROM staff_codes WHERE code='028'").run();
 const beforeBind = adminTg().length;
 ok('同老師同綁定重複不通知', await notifyAdminEvent(env, '122', 'bind-line', 'LINE 綁定完成') === false
   && adminTg().length === beforeBind);
 ok('上傳完成通知管理者', await notifyAdminEvent(env, '124', 'upload', '備份上傳完成（首次上傳）') === true
-  && adminTg().at(-1).text.includes('完成上傳') && adminTg().at(-1).text.includes('老師編號：124'));
+  && adminTg().at(-1).text.includes('完成上傳') && adminTg().at(-1).text.includes('老師編號：124')
+  && !adminTg().at(-1).text.includes('搬家綁定進度'));
 const beforeUp = adminTg().length;
 ok('同老師同日上傳去重不洗版', await notifyAdminEvent(env, '124', 'upload', '備份上傳完成') === false
   && adminTg().length === beforeUp);

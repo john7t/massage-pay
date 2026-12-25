@@ -6,6 +6,13 @@
 //   上傳：同一老師每日（台北日期）最多一則（key=upload:<code>:<date>），
 //         每日自動上傳不會洗版；首次上傳在訊息中標明。
 // 通知失敗不影響主流程；送出失敗會刪去重 key，之後同事件可再試。
+// LINE 綁定完成通知另附搬家綁定進度（Chuan 2026-12-26）：
+//   分母＝staff_codes active=1 的註冊老師編號（去重、正規化去前導零；
+//         與上傳覆蓋 total 同口徑，且含未註冊 2 系列的老師如 306）；
+//   已完成＝分母中 backupBound 者（teacher_line 或 personal_backups 已綁 LINE，
+//         與搬家彈窗判定一致，s2_users 有 userId 不算）；
+//   未綁定清單即時算、數字小到大。完成上傳/通知APP/信箱綁定不附，
+//   避免把日常上傳誤讀成綁定完成、也避免每日洗版。
 let ready = false;
 async function ensureTable(env) {
   if (ready) return true;
@@ -31,6 +38,32 @@ async function sendTgTo(env, chatId, text) {
   } catch (_e) { return false; }
 }
 
+const normNumCode = v => String(v == null ? '' : v).replace(/\D/g, '').replace(/^0+(?=\d)/, '');
+
+// 搬家綁定進度兩行；查不到（表未建等）回空陣列，不擋通知主流程。
+export async function migrationProgressLines(env) {
+  try {
+    const all = async sql => ((await env.DB.prepare(sql).all()).results || []);
+    const denom = new Set((await all('SELECT code FROM staff_codes WHERE active=1'))
+      .map(r => normNumCode(r.code)).filter(Boolean));
+    if (!denom.size) return [];
+    const bound = new Set();
+    for (const r of await all('SELECT teacher_code AS code FROM teacher_line'))
+      bound.add(normNumCode(r.code));
+    for (const r of await all(
+      'SELECT code FROM personal_backups WHERE bound_line_user_id IS NOT NULL'))
+      bound.add(normNumCode(r.code));
+    const codes = [...denom].sort((a, b) => Number(a) - Number(b));
+    const unbound = codes.filter(c => !bound.has(c));
+    const done = codes.length - unbound.length;
+    const pct = Math.round(done / codes.length * 100);
+    return [
+      `搬家綁定進度：${pct}%（${done}/${codes.length}人）`,
+      `未綁定：${unbound.length ? unbound.join('、') : '無'}`,
+    ];
+  } catch (_e) { return []; }
+}
+
 // event: 'bind-line' | 'bind-email' | 'bind-tg' | 'upload'
 // label: 顯示用事件文字；extra: 附加行（可空）
 export async function notifyAdminEvent(env, code, event, label, extra) {
@@ -47,8 +80,10 @@ export async function notifyAdminEvent(env, code, event, label, extra) {
     if (!ins.meta || ins.meta.changes !== 1) return false; // 已通知過，節流
     const icon = event === 'upload' ? '☁️' : '✅';
     const head = event === 'upload' ? '完成上傳' : '完成綁定';
+    const progress = event === 'bind-line' ? await migrationProgressLines(env) : [];
     const text = [`${icon} ${head}`, `老師編號：${code}`, `事件：${label}`,
-      ...(extra ? [extra] : []), `時間：${tpNowStr()}（台北）`].join('\n');
+      ...(extra ? [extra] : []), `時間：${tpNowStr()}（台北）`,
+      ...(progress.length ? ['', ...progress] : [])].join('\n');
     const sent = await sendTgTo(env, env.TG_CHAT_ID, text);
     if (!sent) {
       // 送出失敗刪 key，之後同事件（上傳隔日/綁定重試）可再通知
