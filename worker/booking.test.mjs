@@ -25,8 +25,10 @@ INSERT INTO staff_codes VALUES ('122','龍山寺店',1);
 CREATE TABLE download_log (code TEXT, method TEXT, ip_hash TEXT, success INTEGER, created_at INTEGER);
 INSERT INTO staff_codes VALUES ('124','龍山寺店',1);
 INSERT INTO staff_codes VALUES ('125','龍山寺店',0);
-CREATE TABLE personal_backups (code TEXT, year INTEGER, profile_json TEXT, updated_at INTEGER);
-INSERT INTO personal_backups VALUES ('122',2026,'{"store":"龍山寺店","workStart":"17:00","workEnd":"05:00"}',1);
+CREATE TABLE personal_backups (code TEXT, year INTEGER, profile_json TEXT, updated_at INTEGER, bound_line_user_id TEXT);
+INSERT INTO personal_backups VALUES ('122',2026,'{"store":"龍山寺店","workStart":"17:00","workEnd":"05:00"}',1,NULL);
+INSERT INTO staff_codes VALUES ('238','東門店',1);
+INSERT INTO personal_backups VALUES ('238',2026,NULL,1,'Uteacher238');
 `);
 const today = new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
 const addDays = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 86400e3).toISOString().slice(0, 10);
@@ -158,6 +160,8 @@ ok('從未綁設備 everDeviceBound=false（LINE 來自 s2 登記不算）',
   r.data.everDeviceBound === false, JSON.stringify(r.data));
 r = await call('/api/booking/bind/status', { code: '124' });
 ok('未綁 LINE 也 everDeviceBound=false', r.data.everDeviceBound === false);
+r = await call('/api/booking/bind/status', { code: '238' });
+ok('僅備份綁定也 lineBound=true（彈窗不再重複認證）', r.data.ok && r.data.lineBound === true, JSON.stringify(r.data));
 r = await call('/api/booking/bind/status', { code: '122', syncToken: 'bogus-token' });
 ok('token 無效顯示未綁定設備', r.data.deviceBound === false);
 r = await call('/api/booking/bind/line-code', { code: '122' });
@@ -343,8 +347,8 @@ r = await call('/api/booking/guest?code=124&days=2', null, 'GET');
 ok('無在店資訊 fallback 09~21', r.data.ok && r.data.workHours.source === 'fallback'
   && r.data.days[0].slots[0].label === '09:00' && r.data.days[0].slots.at(-1).label === '21:00',
   JSON.stringify(r.data.workHours));
-await env.DB.prepare("INSERT INTO personal_backups VALUES ('124',2026,'{\"workStart\":\"\",\"workEnd\":\"\"}',2)").run();
-await env.DB.prepare("INSERT INTO personal_backups VALUES ('124',2025,'{\"workStart\":\"17:00\",\"workEnd\":\"05:00\"}',1)").run();
+await env.DB.prepare("INSERT INTO personal_backups VALUES ('124',2026,'{\"workStart\":\"\",\"workEnd\":\"\"}',2,NULL)").run();
+await env.DB.prepare("INSERT INTO personal_backups VALUES ('124',2025,'{\"workStart\":\"17:00\",\"workEnd\":\"05:00\"}',1,NULL)").run();
 r = await call('/api/booking/guest?code=124&days=2', null, 'GET');
 ok('最新 profile 空上下工時往舊筆找有效值', r.data.workHours.source === 'profile'
   && r.data.workHours.workStart === '17:00', JSON.stringify(r.data.workHours));

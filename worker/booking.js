@@ -610,7 +610,23 @@ async function boundUidByCode(env, code) {
   const t = await q1(env, 'SELECT line_uid FROM teacher_line WHERE teacher_code=?', code);
   if (t && S(t.line_uid)) return S(t.line_uid);
   const info = await teacherInfo(env, code);
-  return info ? S(info.lineUid) : '';
+  if (info && S(info.lineUid)) return S(info.lineUid);
+  // 備份綁定（personal_backups.bound_line_user_id）也是已綁來源，須與 boundCodeByUid 一致，
+  // 否則 bot 說已綁、bind/status 卻 lineBound=false，搬家彈窗永遠判定未綁重複認證。
+  const vs = codeVariants(code);
+  const b = await q1(env,
+    `SELECT bound_line_user_id FROM personal_backups WHERE code IN (${inPh(vs)}) AND bound_line_user_id IS NOT NULL LIMIT 1`, ...vs)
+    .catch(() => null);
+  return b ? S(b.bound_line_user_id) : '';
+}
+// 已確認 uid 綁定該編號時回填 teacher_line，讓各判定來源一致。
+async function backfillTeacherLine(env, code, uid) {
+  if (!code || !uid) return;
+  try {
+    await env.DB.prepare('DELETE FROM teacher_line WHERE line_uid=? AND teacher_code<>?').bind(uid, code).run();
+    await env.DB.prepare(`INSERT INTO teacher_line (teacher_code,line_uid,bound_at) VALUES (?,?,?)
+      ON CONFLICT(teacher_code) DO NOTHING`).bind(code, uid, now()).run();
+  } catch (_e) {}
 }
 async function onboardRowByToken(env, token, prefix) {
   if (!token) return null;
@@ -667,6 +683,7 @@ export async function handleBooking(req, env, ctx, url) {
     if (!inserted) return err(req, 'internal', '系統忙碌，請稍後再試', 500);
     const code = await boundCodeByUid(env, uid);
     if (code) {
+      await backfillTeacherLine(env, code, uid);
       const info = await teacherInfo(env, code);
       const syncToken = await issueDeviceToken(env, code, uid);
       return json(req, { ok: true, state: 'bound', code, store: info ? info.store : '', uid, syncToken, onboardToken });
@@ -719,6 +736,7 @@ export async function handleBooking(req, env, ctx, url) {
       return err(req, 'claim_used', '驗證已使用，請重新產生綁定碼', 409);
     const info = await teacherInfo(env, code);
     const uid = await boundUidByCode(env, code);
+    await backfillTeacherLine(env, code, uid);
     const syncToken = await issueDeviceToken(env, code, uid);
     return json(req, { ok: true, state: 'bound', code, store: info ? info.store : '', uid, syncToken });
   }
@@ -912,7 +930,7 @@ export async function handleBooking(req, env, ctx, url) {
       q1(env, 'SELECT tg_chat_id FROM teacher_tg WHERE teacher_code=?', code),
     ]);
     const info0 = await teacherInfo(env, code);
-    const lineBound = !!lineRow || !!lineUid || !!(info0 && info0.lineUid);
+    const lineBound = !!lineRow || !!lineUid || !!(info0 && info0.lineUid) || !!(await boundUidByCode(env, code));
     if (path === '/api/booking/bind/status') {
       const [guests, pc] = await Promise.all([
         q1(env, 'SELECT COUNT(*) AS n FROM guest_pairs WHERE teacher_code=?', code),
@@ -1186,6 +1204,7 @@ export async function handleBookingLineEvent(env, ev) {
     }
     if (r.row.purpose === 'line-onboard') {
       const boundCode = await boundCodeByUid(env, uid);
+      if (boundCode) await backfillTeacherLine(env, boundCode, uid);
       await env.DB.prepare('UPDATE bind_codes SET teacher_code=? WHERE value=?')
         .bind(boundCode || ('uid:' + uid), r.row.value).run();
       await replyText(env, ev.replyToken, boundCode
