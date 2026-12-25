@@ -525,7 +525,8 @@ ok('122 LINE+通知APP綁定各通知管理者一次', adminTg().filter(m => m.t
 ok('126 填表綁定通知管理者', adminTg().some(m => m.text.includes('老師編號：126')
   && m.text.includes('完成綁定')));
 ok('LINE 綁定通知附搬家進度與未綁清單', adminTg().some(m => m.text.includes('老師編號：126')
-  && m.text.includes('搬家綁定進度：80%（4/5人）') && m.text.includes('未綁定：196')),
+  && m.text.includes('搬家綁定進度（龍山寺店）：100%（3/3人）') && m.text.includes('未綁定（龍山寺店）：無')
+  && !m.text.includes('196')),
   JSON.stringify(adminTg().filter(m => m.text.includes('老師編號：126'))));
 ok('通知APP綁定通知不附搬家進度', adminTg().filter(m => m.text.includes('事件：通知APP綁定完成'))
   .every(m => !m.text.includes('搬家綁定進度')));
@@ -533,8 +534,11 @@ ok('完成綁定通知附分店名稱', adminTg().some(m => m.text.includes('老
   && m.text.includes('分店：龍山寺店')), JSON.stringify(adminTg().filter(m => m.text.includes('老師編號：126'))));
 db.prepare("INSERT INTO staff_codes VALUES ('028','龍山寺店',1)").run();
 const progLines = await migrationProgressLines(env);
-ok('進度分母 active 編號去重正規化、未綁數字排序', progLines[0] === '搬家綁定進度：57%（4/7人）'
-  && progLines[1] === '未綁定：28、127、196', JSON.stringify(progLines));
+ok('查不到店別才全店並註明、分母去重正規化未綁排序', progLines[0] === '搬家綁定進度（全店，查不到分店）：57%（4/7人）'
+  && progLines[1] === '未綁定（全店，查不到分店）：28、127、196', JSON.stringify(progLines));
+const gutingLines = await migrationProgressLines(env, '古亭店');
+ok('古亭進度只算古亭編號不附全店清單', gutingLines[0] === '搬家綁定進度（古亭店）：0%（0/1人）'
+  && gutingLines[1] === '未綁定（古亭店）：196', JSON.stringify(gutingLines));
 db.prepare("DELETE FROM staff_codes WHERE code='028'").run();
 const beforeBind = adminTg().length;
 ok('同老師同綁定重複不通知', await notifyAdminEvent(env, '122', 'bind-line', 'LINE 綁定完成') === false
@@ -569,13 +573,16 @@ console.log('== 196 型漏發：s2 已知 uid 回填綁定通知/補發 ==');
 // 已回填完成但未通知（196 現況）：teacher_line 近期 bound_at、無去重 key
 db.prepare("INSERT INTO teacher_line (teacher_code,line_uid,bound_at) VALUES ('196','Uteacher196',?)")
   .run(Date.now());
+db.prepare("INSERT INTO bind_progress_log (code,flow,step,event,env,created_at) VALUES ('196','popup','done','done','ios-safari-pwa',?)").run(Date.now());
 const before196 = adminTg().length;
-r = await call('/api/booking/bind/status', { code: '196', env: 'ios-safari-pwa' });
+r = await call('/api/booking/bind/status', { code: '196', env: 'other-other' });
 ok('196 已綁未通知 status 補發一次（附古亭店、進度、環境 ios/pwa）', r.data.backupBound === true
   && adminTg().length === before196 + 1
   && adminTg().at(-1).text.includes('老師編號：196')
   && adminTg().at(-1).text.includes('分店：古亭店')
-  && adminTg().at(-1).text.includes('搬家綁定進度')
+  && adminTg().at(-1).text.includes('搬家綁定進度（古亭店）：100%（1/1人）')
+  && adminTg().at(-1).text.includes('未綁定（古亭店）：無')
+  && !adminTg().at(-1).text.includes('122')
   && adminTg().at(-1).text.includes('環境：ios/pwa'), JSON.stringify(adminTg().slice(before196)));
 r = await call('/api/booking/bind/status', { code: '196' });
 ok('196 補發後去重不重發', adminTg().length === before196 + 1);

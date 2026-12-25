@@ -8,8 +8,9 @@
 //         （key=upload:<code>:<date>），首次上傳在訊息中標明。
 // 通知失敗不影響主流程；送出失敗會刪去重 key，之後同事件可再試。
 // LINE 綁定完成通知另附搬家綁定進度（Chuan 2026-12-26）：
-//   分母＝staff_codes active=1 的註冊老師編號（去重、正規化去前導零；
-//         與上傳覆蓋 total 同口徑，且含未註冊 2 系列的老師如 306）；
+//   只附該老師分店的進度與未綁清單（古亭老師只看古亭，不附全店）；
+//   分母＝staff_codes active=1 且同店的註冊老師編號（去重、正規化去前導零；
+//         含未註冊 2 系列的老師如 306）；查不到店別/該店無編號才全店並註明；
 //   已完成＝分母中 backupBound 者（teacher_line 或 personal_backups 已綁 LINE，
 //         與搬家彈窗判定一致，s2_users 有 userId 不算）；
 //   未綁定清單即時算、數字小到大。完成上傳/通知APP/信箱綁定不附，
@@ -57,7 +58,10 @@ export function bindEnvLabel(req, body) {
       : /Safari/.test(ua) ? 'safari' : 'other';
     pwa = false;
   }
-  return os + '/' + (pwa ? 'pwa' : br);
+  const label = os + '/' + (pwa ? 'pwa' : br);
+  // other/other 多半是後端補發/驗證查詢的 UA，不是老師裝置：回空讓呼叫端
+  // 改取綁定進度 log 的真環境（196 補發曾顯示 other/other）。
+  return label === 'other/other' ? '' : label;
 }
 export const envExtra = label => label ? `環境：${label}` : '';
 
@@ -79,13 +83,20 @@ async function storeOf(env, code) {
   return '';
 }
 
-// 搬家綁定進度兩行；查不到（表未建等）回空陣列，不擋通知主流程。
-export async function migrationProgressLines(env) {
+// 搬家綁定進度兩行（分店別）；查不到（表未建等）回空陣列，不擋通知主流程。
+export async function migrationProgressLines(env, store) {
   try {
-    const all = async sql => ((await env.DB.prepare(sql).all()).results || []);
-    const denom = new Set((await all('SELECT code FROM staff_codes WHERE active=1'))
+    const all = async (sql, ...a) => ((await env.DB.prepare(sql).bind(...a).all()).results || []);
+    store = String(store || '').trim();
+    let denom = new Set();
+    if (store) denom = new Set((await all(
+      'SELECT code FROM staff_codes WHERE active=1 AND store=?', store))
+      .map(r => normNumCode(r.code)).filter(Boolean));
+    const scoped = denom.size > 0;
+    if (!scoped) denom = new Set((await all('SELECT code FROM staff_codes WHERE active=1'))
       .map(r => normNumCode(r.code)).filter(Boolean));
     if (!denom.size) return [];
+    const scope = scoped ? store : '全店，查不到分店';
     const bound = new Set();
     for (const r of await all('SELECT teacher_code AS code FROM teacher_line'))
       bound.add(normNumCode(r.code));
@@ -97,8 +108,8 @@ export async function migrationProgressLines(env) {
     const done = codes.length - unbound.length;
     const pct = Math.round(done / codes.length * 100);
     return [
-      `搬家綁定進度：${pct}%（${done}/${codes.length}人）`,
-      `未綁定：${unbound.length ? unbound.join('、') : '無'}`,
+      `搬家綁定進度（${scope}）：${pct}%（${done}/${codes.length}人）`,
+      `未綁定（${scope}）：${unbound.length ? unbound.join('、') : '無'}`,
     ];
   } catch (_e) { return []; }
 }
@@ -121,8 +132,8 @@ export async function notifyAdminEvent(env, code, event, label, extra) {
     if (!ins.meta || ins.meta.changes !== 1) return false; // 已通知過，節流
     const icon = event === 'upload' ? '☁️' : '✅';
     const head = event === 'upload' ? '完成上傳' : '完成綁定';
-    const progress = event === 'bind-line' ? await migrationProgressLines(env) : [];
     const store = await storeOf(env, code);
+    const progress = event === 'bind-line' ? await migrationProgressLines(env, store) : [];
     const text = [`${icon} ${head}`, `老師編號：${code}`,
       ...(store ? [`分店：${store}`] : []), `事件：${label}`,
       ...(extra ? [extra] : []), `時間：${tpNowStr()}（台北）`,

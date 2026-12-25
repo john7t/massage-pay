@@ -628,7 +628,8 @@ async function boundUidByCode(env, code) {
 async function latestBindEnv(env, code) {
   try {
     const r = await q1(env,
-      'SELECT env FROM bind_progress_log WHERE code=? AND env IS NOT NULL ORDER BY created_at DESC LIMIT 1', code);
+      `SELECT env FROM bind_progress_log WHERE code=? AND env IS NOT NULL
+         AND env NOT LIKE 'other%' ORDER BY created_at DESC LIMIT 1`, code);
     return r ? bindEnvLabel(null, { env: r.env }) : '';
   } catch (_e) { return ''; }
 }
