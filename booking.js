@@ -1,4 +1,4 @@
-/* booking.js v1.0-036 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
+/* booking.js v1.0-037 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
    功能：頂部工作狀態滑動開關（沒做事藍 #0077D6 圓鈕左／做事中紅 #E53935 圓鈕右）、自約按鈕小紅點、
          右側自約改老點預約頁（未綁設備前進頁面都是綁自己設備頁；綁自己完成後
          頁面改預約頁，原設定頁收到預約頁最下面，老師端 TG-only：1綁TG 2認領此設備；
@@ -36,6 +36,14 @@
 
   function settings() { try { return JSON.parse(localStorage.getItem('app-settings') || 'null') || {}; } catch (e) { return {}; } }
   function code() { return String(settings().code || ''); }
+  /* 綁定暫存註記（Chuan 2026-12-25）：綁定完成寫 localStorage，下次先讀暫存，
+     有註記且編號相符就不跳搬家彈窗，不依賴後端判定（後端判定不一致曾造成循環）。
+     後端判定已綁時補寫；登出（my-line-logout）或換編號清註記。 */
+  var LB_NOTE_KEY = 'line-bound-note-v1';
+  function lbNoteRead() { try { return JSON.parse(localStorage.getItem(LB_NOTE_KEY) || 'null'); } catch (e) { return null; } }
+  function lbNoteWrite(c) { try { localStorage.setItem(LB_NOTE_KEY, JSON.stringify({ code: String(c || code()), at: Date.now() })); } catch (e) {} }
+  function lbNoteClear() { try { localStorage.removeItem(LB_NOTE_KEY); } catch (e) {} }
+  window.__lineBoundNoteClear = lbNoteClear;
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function accessToken() { try { return (window.liff && liff.getAccessToken && liff.getAccessToken()) || ''; } catch (e) { return ''; } }
 
@@ -1190,7 +1198,7 @@
     return M.d1BackupSubmit(code(), st.year || new Date().getFullYear()).catch(function () { return { ok: false }; });
   }
   function lbFinish(wrap, T) {
-    lbDone = true;
+    lbDone = true; lbNoteWrite(code());
     var msg = wrap.querySelector('#lbMsg');
     msg.style.color = '#5b7d94'; msg.textContent = T.binding;
     lbUpload().then(function () {
@@ -1262,12 +1270,17 @@
   function lbCheck() {
     var c = code();
     if (!c || lbDone || lbChecking || lbCheckedCode === c) return;
+    try { if (localStorage.getItem('my-line-logout') === '1') lbNoteClear(); } catch (e) {}
+    var note = lbNoteRead();
+    if (note && String(note.code) === c) { lbCheckedCode = c; return; } /* 先讀暫存：已綁註記不跳彈窗 */
+    if (note && String(note.code) !== c) lbNoteClear(); /* 換編號清註記 */
     if (!document.getElementById('bkPill')) return; /* 只在 index 主畫面（已設定編號進首頁）跳，歡迎頁不跳 */
     if (overlay) return; /* 設定 overlay 開著先不跳，關閉後下輪再查 */
     lbChecking = true;
     api('/api/booking/bind/status', {}).then(function (j) {
       lbChecking = false; lbCheckedCode = c;
-      if (j && !j.lineBound) lbShow();
+      if (j && j.lineBound) lbNoteWrite(c); /* 後端判定已綁補寫暫存 */
+      else if (j && !j.lineBound) lbShow();
     }).catch(function () { lbChecking = false; /* 查不到不跳，60 秒後再查 */ });
   }
 
