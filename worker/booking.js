@@ -621,12 +621,17 @@ async function boundUidByCode(env, code) {
   return b ? S(b.bound_line_user_id) : '';
 }
 // 已確認 uid 綁定該編號時回填 teacher_line，讓各判定來源一致。
+// 196 漏發（2026-12-26）：s2 已知 uid 者走 line-lookup/claim/webhook 回填就完成
+// 備份綁定，三處都沒通知。回填新插入＝backupBound 首次成立，在此統一通知
+// （notifyAdminEvent 去重 key 擋重複，已通知者不重發）。
 async function backfillTeacherLine(env, code, uid) {
   if (!code || !uid) return;
   try {
     await env.DB.prepare('DELETE FROM teacher_line WHERE line_uid=? AND teacher_code<>?').bind(uid, code).run();
-    await env.DB.prepare(`INSERT INTO teacher_line (teacher_code,line_uid,bound_at) VALUES (?,?,?)
+    const ins = await env.DB.prepare(`INSERT INTO teacher_line (teacher_code,line_uid,bound_at) VALUES (?,?,?)
       ON CONFLICT(teacher_code) DO NOTHING`).bind(code, uid, now()).run();
+    if (ins.meta && ins.meta.changes === 1)
+      await notifyAdminEvent(env, code, 'bind-line', 'LINE 綁定完成');
   } catch (_e) {}
 }
 // claim 續領（306 碼重生修復）：貼碼後切 App/PWA 回收，claim 可能已被自動檢查領取一次，
@@ -1071,7 +1076,7 @@ export async function handleBooking(req, env, ctx, url) {
       code = ct.code; store = ct.store; lineUid = ct.lineUid;
     }
     const [lineRow, tgRow] = await Promise.all([
-      q1(env, 'SELECT line_uid FROM teacher_line WHERE teacher_code=?', code),
+      q1(env, 'SELECT line_uid, bound_at FROM teacher_line WHERE teacher_code=?', code),
       q1(env, 'SELECT tg_chat_id FROM teacher_tg WHERE teacher_code=?', code),
     ]);
     const info0 = await teacherInfo(env, code);
@@ -1084,6 +1089,21 @@ export async function handleBooking(req, env, ctx, url) {
     const backupBound = !!lineRow || !!bkRow;
     const s2LineKnown = !!(lineUid || (info0 && info0.lineUid));
     if (path === '/api/booking/bind/status') {
+      // 補發安全網（196 已回填完成、transition 通知修好前就綁完）：近 7 天完成
+      // 備份綁定但去重 key 不存在者，status 查詢時補通知一次；舊綁定不洗版。
+      if (backupBound) {
+        const claimedRow = await q1(env,
+          `SELECT claimed_at FROM personal_backups WHERE code IN (${inPh(codeVariants(code))})
+             AND bound_line_user_id IS NOT NULL AND claimed_at IS NOT NULL
+             ORDER BY claimed_at DESC LIMIT 1`, ...codeVariants(code)).catch(() => null);
+        const boundAt = Math.max(Number(lineRow && lineRow.bound_at) || 0,
+          Number(claimedRow && claimedRow.claimed_at) || 0);
+        if (boundAt && now() - boundAt < 7 * 24 * 3600_000) {
+          const notified = await q1(env,
+            'SELECT key FROM tg_event_notify WHERE key=?', `bind:bind-line:${code}`).catch(() => null);
+          if (!notified) await notifyAdminEvent(env, code, 'bind-line', 'LINE 綁定完成');
+        }
+      }
       const [guests, pc] = await Promise.all([
         q1(env, 'SELECT COUNT(*) AS n FROM guest_pairs WHERE teacher_code=?', code),
         q1(env, 'SELECT pair_code FROM pair_codes WHERE teacher_code=?', code),

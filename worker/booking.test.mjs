@@ -565,5 +565,30 @@ ok('同申請人同日重複送出去重', await notifyPendingReview(env, pendOp
 ok('主管申請待審核另通知', await notifyPendingReview(env, { ...pendOpts, kind: 'mgr', extra: '申請職級：副理' }) === true
   && sent.tg.at(-1).text.includes('主管設定申請待審核'));
 
+console.log('== 196 型漏發：s2 已知 uid 回填綁定通知/補發 ==');
+// 已回填完成但未通知（196 現況）：teacher_line 近期 bound_at、無去重 key
+db.prepare("INSERT INTO teacher_line (teacher_code,line_uid,bound_at) VALUES ('196','Uteacher196',?)")
+  .run(Date.now());
+const before196 = adminTg().length;
+r = await call('/api/booking/bind/status', { code: '196' });
+ok('196 已綁未通知 status 補發一次（附古亭店與進度）', r.data.backupBound === true
+  && adminTg().length === before196 + 1
+  && adminTg().at(-1).text.includes('老師編號：196')
+  && adminTg().at(-1).text.includes('分店：古亭店')
+  && adminTg().at(-1).text.includes('搬家綁定進度'), JSON.stringify(adminTg().slice(before196)));
+r = await call('/api/booking/bind/status', { code: '196' });
+ok('196 補發後去重不重發', adminTg().length === before196 + 1);
+// 未來 s2 已知 uid 者：主動式認證貼碼回填 transition 即通知
+db.exec(`INSERT INTO s2_users VALUES ('Uteacher197','teacher','古亭店','197','');
+INSERT INTO staff_codes VALUES ('197','古亭店',1);`);
+r = await call('/api/booking/onboard/line-code', {});
+const before197 = adminTg().length;
+await handleBookingLineEvent(env, lineEv('Uteacher197', r.data.pasteText));
+ok('s2 已知 uid 貼碼回填即通知完成綁定', adminTg().length === before197 + 1
+  && adminTg().at(-1).text.includes('老師編號：197')
+  && adminTg().at(-1).text.includes('事件：LINE 綁定完成'), JSON.stringify(adminTg().slice(before197)));
+r = await call('/api/booking/bind/status', { code: '197' });
+ok('197 之後 status 不重複通知', r.data.backupBound === true && adminTg().length === before197 + 1);
+
 console.log(`\n結果：${pass} 通過 / ${fail} 失敗`);
 process.exit(fail ? 1 : 0);
