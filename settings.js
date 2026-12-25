@@ -278,23 +278,24 @@ function BackupSection({settings,t,onUpdate,lineUserId}){
   const Pill=({on,children})=>(<span className={`text-xs font-bold px-2.5 py-1 rounded-full whitespace-nowrap ${on?'bg-emerald-500/15 text-emerald-400':'border border-white/[0.15] text-gray-300'}`}>{children}</span>);
   const Head=({n,title,pill})=>(<div className="flex items-center gap-2.5 mb-2"><span className="w-[26px] h-[26px] rounded-full bg-amber-400 text-gray-950 text-sm font-extrabold flex items-center justify-center flex-shrink-0">{n}</span><h4 className="flex-1 text-lg font-bold text-gray-100">{title}</h4>{pill}</div>);
   const emailOn=!!(settings&&settings.email);
+  const showEmail=emailOn&&!lineUserId&&((window.MP&&window.MP.emailBackupLegacy)?window.MP.emailBackupLegacy(settings.code):false); // v1.14-076 Email 選項移除,已綁者 LINE 未綁前維持
   return(<div className="pt-2 pb-4">
-    <p className="text-sm text-gray-400 leading-relaxed pb-3">{zh?'三種備份方式，可以同時使用。換手機時任一種都能還原。':'Ba cách sao lưu, có thể dùng cùng lúc. Khi đổi điện thoại, cách nào cũng khôi phục được.'}</p>
+    <p className="text-sm text-gray-400 leading-relaxed pb-3">{showEmail?(zh?'LINE 綁定前，先維持原本的 Email 備份；綁定 LINE 後改用 LINE 自動備份。':'Trước khi liên kết LINE, vẫn giữ sao lưu Email cũ.'):(zh?'備份以 LINE 為準：登入 LINE 後自動備份，換手機登入就能還原。':'Sao lưu theo LINE.')}</p>
     <section className="border-t border-white/[0.1] py-5">
       <Head n="1" title={zh?'LINE 自動備份':'Sao lưu LINE tự động'} pill={<Pill on={!!lineUserId}>{lineUserId?(zh?'✓ 已開啟':'✓ Đã bật'):(zh?'未開啟':'Chưa bật')}</Pill>}/>
       <p className="text-sm text-gray-400 leading-relaxed">{lineUserId?(t.cloudAutoBackupActiveMsg||t.cloudBackupDesc):(zh?'用 LINE 登入後，每天第一次開啟 App 會自動備份到雲端，換手機後登入就能還原。目前本裝置尚未用 LINE 登入。':'Sau khi đăng nhập LINE, mỗi ngày lần mở đầu tiên sẽ tự động sao lưu lên đám mây. Thiết bị này chưa đăng nhập LINE.')}</p>
       {lineUserId&&cloudMsg&&<p className={`mt-2 text-sm ${cloudMsg.ok?'text-emerald-400':'text-red-400'}`}>{cloudMsg.text}</p>}
     </section>
-    <section className="border-t border-white/[0.1] py-5">
+    {showEmail&&(<section className="border-t border-white/[0.1] py-5">
       <Head n="2" title={t.emailBackupTitle||'Email 雲端備份'} pill={<Pill on={emailOn}>{emailOn?(zh?'✓ 已設定':'✓ Đã đặt'):(zh?'未設定':'Chưa đặt')}</Pill>}/>
       <p className="text-sm text-gray-400 leading-relaxed">{t.emailBackupDesc}</p>
       <input type="email" inputMode="email" autoComplete="email" autoCapitalize="none" value={emailInput} onChange={e=>{setEmailInput(e.target.value);setEmailMsg(null)}} placeholder="name@example.com" className="mt-3 w-full h-12 bg-white/[0.06] border border-white/[0.1] rounded-xl px-3.5 text-base text-gray-100 focus:outline-none focus:border-amber-400"/>
       {emailMsg&&<p className={`mt-2 text-sm ${emailMsg.ok?'text-emerald-400':'text-red-400'}`}>{emailMsg.text}</p>}
       <button onClick={saveEmail} disabled={emailBusy} className="mt-3 w-full h-12 rounded-xl bg-amber-400 text-gray-950 text-[15px] font-bold disabled:opacity-60 active:opacity-85">{emailBusy?'…':t.emailSaveBtn}</button>
       <p className="mt-3 text-[13px] text-amber-300 leading-relaxed">{t.emailPrivacy}</p>
-    </section>
+    </section>)}
     <section className="border-t border-white/[0.1] py-5">
-      <Head n="3" title={zh?'手動匯出／匯入':'Xuất / nhập thủ công'} pill={<Pill on={false}>{zh?'自己保管':'Tự lưu'}</Pill>}/>
+      <Head n={showEmail?"3":"2"} title={zh?'手動匯出／匯入':'Xuất / nhập thủ công'} pill={<Pill on={false}>{zh?'自己保管':'Tự lưu'}</Pill>}/>
       <p className="text-sm text-gray-400 leading-relaxed">{t.jsonExportDesc||'下載一份本年度資料的JSON檔案，自行保存在手機或電腦，不上傳雲端。'}</p>
       <div className="grid grid-cols-2 gap-2.5 mt-3">
         <button onClick={doJsonExport} className="h-12 rounded-xl border border-white/[0.15] text-gray-100 text-[15px] font-semibold active:bg-white/[0.08]">{zh?'匯出備份檔':(t.jsonExportBtn||'Xuất')}</button>

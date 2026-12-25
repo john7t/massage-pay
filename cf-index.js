@@ -1,5 +1,5 @@
 /* cf-index.js — CF 版 index 專屬（只在 workers.dev / localhost 啟用，GitHub 版行為不變）
-   功能：打編號還原 D1 備份 → 第一次登入綁 LINE 或信箱（綁定後編號下載關閉）、
+   功能：打編號還原 D1 備份 → 第一次登入綁 LINE（綁定後編號下載關閉；已綁信箱者 LINE 綁定前仍可信箱還原）、
          上傳覆蓋檢視（老師看彙總、主管看本店未上傳名單、管理者看全部）。
    GitHub Pages 正式入口不變；此檔在 github.io 上直接 return。 */
 (function () {
@@ -69,14 +69,13 @@
     '<div id="cfCard">' +
     '<div style="display:flex;justify-content:space-between;align-items:center"><h2>支數記錄 CF</h2>' +
     '<button id="cfClose" type="button" style="border:0;background:transparent;font-size:22px;color:' + TH.sub + ';cursor:pointer">✕</button></div>' +
-    '<p>這是 Cloudflare 版（測試入口，正式入口不變）。第一次在這裡使用：打編號還原你的支數記錄，再綁 LINE 或信箱。' +
-    '<b>綁定後，只打編號就不能再下載</b>，之後要用編號＋信箱，或 LINE 登入還原。</p>' +
+    '<p>這是 Cloudflare 版（測試入口，正式入口不變）。第一次在這裡使用：打編號還原你的支數記錄，再綁 LINE。' +
+    '<b>綁定後，只打編號就不能再下載</b>，之後用 LINE 登入還原（先前已綁信箱者，LINE 綁定前仍可用編號＋信箱還原）。</p>' +
     '<label>老師編號</label><input id="cfCode" inputmode="numeric" autocomplete="off" value="' + esc(st0.code || '') + '" placeholder="例如 122">' +
-    '<label>信箱（綁信箱／已綁信箱還原時填；只記錄，不寄驗證碼）</label><input id="cfEmail" type="email" autocomplete="email" value="' + esc(st0.email || '') + '" placeholder="name@example.com">' +
+    '<label>信箱（先前已綁信箱還原時填）</label><input id="cfEmail" type="email" autocomplete="email" value="' + esc(st0.email || '') + '" placeholder="name@example.com">' +
     '<button class="cfBtn" id="cfRestoreCode" type="button">打編號還原</button>' +
     '<button class="cfBtn alt" id="cfRestoreEmail" type="button">編號＋信箱還原</button>' +
     '<button class="cfBtn line" id="cfBindLine" type="button">綁定 LINE</button>' +
-    '<button class="cfBtn alt" id="cfBindEmail" type="button">綁定信箱</button>' +
     '<div id="cfMsg"></div>' +
     '<h3>上傳覆蓋（每日上傳記錄）</h3>' +
     '<p>老師登入 LINE 後看彙總數字；主管可看本店尚未上傳名單；管理者看全部。</p>' +
@@ -121,7 +120,7 @@
   var ERR = {
     unknown_code: '找不到這個編號，請確認編號正確。',
     not_found: '這個編號還沒有上傳記錄（舊版還沒開過，或上傳失敗）。先回正式版開一次，等每日上傳後再來。',
-    already_bound: '這個編號已經綁定過，只打編號不能下載。請用編號＋信箱還原，或綁定 LINE 後用 LINE 還原；忘記綁哪個請找主管重置。',
+    already_bound: '這個編號已經綁定過，只打編號不能下載。請綁定 LINE 後用 LINE 還原（先前已綁信箱者可用編號＋信箱還原）；忘記綁哪個請找主管重置。',
     forbidden: '編號下載目前關閉，請找主管。',
     rate_limited: '嘗試太多次，請一小時後再試。',
     bad_email: '信箱格式不正確。',
@@ -150,7 +149,7 @@
       try {
         localStorage.setItem('activated-' + code(), JSON.stringify({ deviceId: M.getDeviceId ? M.getDeviceId() : '', ts: Date.now() }));
       } catch (_e) {}
-      msg('✓ 已還原（備份時間 ' + new Date(r.updatedAt).toLocaleString('zh-TW') + '）。\n第一次登入請完成綁定：按「綁定 LINE」或填信箱按「綁定信箱」。綁定後只打編號不能再下載。綁完重新整理即可開始使用。', true);
+      msg('✓ 已還原（備份時間 ' + new Date(r.updatedAt).toLocaleString('zh-TW') + '）。\n第一次登入請完成綁定：按「綁定 LINE」。綁定後只打編號不能再下載。綁完重新整理即可開始使用。', true);
     } catch (e) { msg('還原失敗：' + String(e && e.message || e)); }
     finally { busy(id, false, method === 'email' ? '編號＋信箱還原' : '打編號還原'); }
   }
@@ -175,20 +174,8 @@
       var r = await M.d1BindLine(code(), tok);
       if (r && r.ok) msg('✓ LINE 綁定完成。之後只打編號不能下載；換裝置用 LINE 登入還原。重新整理即可使用。', true);
       else msg(errText(r));
-    } catch (e) { msg('LINE 綁定失敗：' + String(e && e.message || e) + '。可改綁信箱。'); }
+    } catch (e) { msg('LINE 綁定失敗：' + String(e && e.message || e) + '。請重新登入 LINE 再試。'); }
     finally { busy('cfBindLine', false, '綁定 LINE'); }
-  }
-
-  async function bindEmail() {
-    if (!code()) return msg('請先打編號。');
-    if (!email()) return msg('請填信箱。');
-    busy('cfBindEmail', true, '綁定中…'); msg('');
-    try {
-      var r = await M.d1BindEmail(code(), email());
-      if (r && r.ok) msg('✓ 信箱綁定完成（只記錄，不寄驗證碼）。之後還原請打編號＋這個信箱；只打編號不能下載。重新整理即可使用。', true);
-      else msg(errText(r));
-    } catch (e) { msg('信箱綁定失敗：' + String(e && e.message || e)); }
-    finally { busy('cfBindEmail', false, '綁定信箱'); }
   }
 
   function renderCoverage(d) {
@@ -249,7 +236,6 @@
     document.getElementById('cfRestoreCode').onclick = function () { restore('code'); };
     document.getElementById('cfRestoreEmail').onclick = function () { restore('email'); };
     document.getElementById('cfBindLine').onclick = bindLine;
-    document.getElementById('cfBindEmail').onclick = bindEmail;
     document.getElementById('cfCoverage').onclick = function () { loadCoverage(false); };
     document.getElementById('cfCoverageAdmin').onclick = function () { loadCoverage(true); };
   }

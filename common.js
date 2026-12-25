@@ -1050,7 +1050,7 @@ function parsePersonalBackup(obj){
 }
 function restorePersonalBackup(parsed){
   const {code,year,data}=parsed;let okN=0,failN=0;
-  try{if(data.settings){LS.set('app-settings',data.settings);okN++}}catch(_e){failN++}
+  try{if(data.settings){LS.set('app-settings',data.settings);okN++;if(data.settings.email)markEmailBackupLegacy(code)}}catch(_e){failN++}
   try{if(data.theme){localStorage.setItem('app-theme',data.theme);okN++}}catch(_e){failN++}
   if(data.months){Object.entries(data.months).forEach(([m,d])=>{try{LS.set(dk(code,year,Number(m)),d);okN++}catch(_e){failN++}})}
   // 自約還原採「合併」而非整包覆蓋:備份內容(通常是另一台裝置的)跟本機現有的自約以id為準合併,同id以備份內容為主,
@@ -1062,6 +1062,16 @@ function restorePersonalBackup(parsed){
 }
 // ===== Email雲端備份(1.13-034):填了Email才會每日自動把備份傳到雲端(GAS存Drive,以「編號+Email雜湊」分檔) =====
 function normEmail(s){return String(s||'').trim().toLowerCase()}
+// v1.14-076:Email 備份選項移除——新綁定不再提供;政策上線前已用 Email 備份者,LINE 未綁定前維持。
+// 首次載入新版時本機已有 Email 者標記 legacy;之後才填 Email(基本資料)不啟用 Email 備份。
+function emailBackupLegacy(code){try{return !!code&&localStorage.getItem('email-backup-legacy-'+code)==='1'}catch(_e){return false}}
+function markEmailBackupLegacy(code){try{if(code)localStorage.setItem('email-backup-legacy-'+code,'1')}catch(_e){}}
+(function emailBackupPolicyInit(){try{
+  if(localStorage.getItem('email-backup-policy-v1'))return;
+  const st=LS.get('app-settings');
+  if(st&&st.code&&isValidEmail(st.email))markEmailBackupLegacy(st.code);
+  localStorage.setItem('email-backup-policy-v1','1');
+}catch(_e){}})();
 function isValidEmail(s){const e=normEmail(s);return e.length>0&&e.length<=120&&/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e)}
 async function gasEmailBackupSubmit(code,email,year,jsonData){
   const r=await gasCallPost('emailBackupSubmit',{code,email:normEmail(email),year,jsonData},20000);
@@ -1210,6 +1220,8 @@ async function d1BindEmail(code, email) {
 async function doEmailBackupNow(settings){
   try{
     if(!settings||!settings.code||!isValidEmail(settings.email))return{ok:false,skipped:true};
+    if(getMyLineUserId())return{ok:false,skipped:true,reason:'line_bound'}; // LINE 已綁定改 LINE 備份,不再 Email 備份
+    if(!emailBackupLegacy(settings.code))return{ok:false,skipped:true,reason:'email_backup_closed'}; // 新綁定不再提供
     const year=settings.year||bizParts().y;
     try{d1BackupSubmit(settings.code,year,{store:settings.store||settings.storeSel||'',gender:settings.gender||'',shift:settings.shift||'',workStart:settings.workStart||'',workEnd:settings.workEnd||''}).catch(()=>{})}catch(_e){} // D1 雙寫
     const obj=makePersonalBackup(settings.code,year);
@@ -1395,7 +1407,7 @@ window.MP={
   // data helpers
   SKILL_KEYS,SKILL_SHORT,SKILL_PRICES,SKILL_COLORS,SK,SBG,STC,canWork,
   getBindId,bindClaimNow,bindVerify,readUnboundNotice,clearUnboundNotice,localHasPersonalData,backupUploadAllowed,toB36,fromB36,dim,dow,bizDate,bizParts,BIZ_CUTOFF_MIN,getBizCutoff,dk,eDay,stamp,calcSal,getUnitPriceForDate,eMon,encMonth,decBackup,dataMonthRange,encRange,decRange,makePersonalBackup,parsePersonalBackup,restorePersonalBackup,
-  newSlip,slipUnitsTotal,slipLaodianTotal,PRESS_LEVELS,BODY_PARTS,CLIENT_REQS,custKey,loadCustDB,saveCustDB,getCust,getGasUrl,setGasUrl,getBuiltinGasUrl,shouldClaimKey,autoClaimKey,diagClaimKey,gasCall,gasCallPost,gasWarmup,getNoticesLocal,saveNoticesLocal,fetchNotices,getNoticeHomeCount,getNoticeShow,getNoticeListText,getNoticeCountType,getNoticeMainCats,publishNotices,noticeBody,noticeTitle,noticeSummary,noticeCats,noticeTags,getMyKey,setMyKey,hasMyKey,HIDE_COMPANY_FEATURES,DISABLE_GH_DATA_FETCH,INDEX_LIFF_ID,getMyLineUserId,setMyLineUserId,clearMyLineUserId,getLineLogoutFlag,setLineLogoutFlag,clearLineLogoutFlag,isNoticeRead,markNoticeRead,getNoticeReadCount,getNoticeReaders,getNoticeUnread,gasTranslate,gasAnalyze,gasUsage,gasAddNotice,gasEditNotice,gasSubmitAction,gasCheckAction,gasApproveAction,gasBlacklistSubmit,gasBlacklistCheck,gasBlacklistApprove,gasBlacklistSearch,gasBackupSubmit,gasBackupCheck,gasBackupFetch,gasSfGetPendingDetail,gasSfApprovePendingRegistration,gasUpdatePwd,gasLoginPwd,gasSetInitialPwd,gasResetLockPwd,gasSyncProfile,gasCheckCode,gasCheckStaffCode,gasAuthStaffList,gasGetGHConfigForSupervisor,gasRevokeSup,gasRejectAction,gasVerifyKey,gasLogNoticeOpen,gasLeaveTeacher,gasPreApprove,gasGetPreApprove,gasCancelPreApprove,gasToggleNoticeStatus,gasSubmitSuggestion,gasListSuggestions,gasPushNoticeFlexToMe,gasLogDailyCheck,gasLogFlowEnter,gasDebugEcho,gasCreateGroupBuy,gasListGroupBuys,gasJoinGroupBuy,gasMyGroupBuyOrders,gasSubmitDisasterReport,gasDeclineGroupBuy,gasLogGroupBuyOpen,gasCloseGroupBuy,gasGroupBuyDetail,gasSetGroupBuyOrderStatus,gasSetGroupBuyStatus,gasCreateDisasterSurvey,gasEndDisasterSurvey,gasDeleteDisasterSurvey,gasListDisasterSurveys,gasMyDisasterReports,gasDisasterDayStatus,getAdminSecret,setAdminSecret,hasAdminSecret,issueKey,claimMyKey,upsertCust,deleteCust,searchCustDB,recentCust,custLastSlip,migrateDayGroups,migrateMonthGroups,slipSvcLabel,slipStartTime,loadTagHistory,addTagHistory,visitStats,collectSlips,collectAllSlips,tagStats,searchSlips,personalChartStats,normEmail,isValidEmail,gasEmailBackupCheck,doEmailBackupNow,emailRestore,d1BackupSubmit,d1BackupFetch,d1BindLine,d1BindEmail,cfAction,CF_GB2_N2,CF_BATCH2,CF_SAFETY2,CF_LEAVE_FD,CF_COUNTER,D1_API_BASE,CARD_STORE_DEFAULTS,loadCardStores,CARD_BRAND,getCardData,sendCardFlex,breakDayKey,loadBreakStatus,breakFlipGreenLocal,breakFlipWhiteLocal,
+  newSlip,slipUnitsTotal,slipLaodianTotal,PRESS_LEVELS,BODY_PARTS,CLIENT_REQS,custKey,loadCustDB,saveCustDB,getCust,getGasUrl,setGasUrl,getBuiltinGasUrl,shouldClaimKey,autoClaimKey,diagClaimKey,gasCall,gasCallPost,gasWarmup,getNoticesLocal,saveNoticesLocal,fetchNotices,getNoticeHomeCount,getNoticeShow,getNoticeListText,getNoticeCountType,getNoticeMainCats,publishNotices,noticeBody,noticeTitle,noticeSummary,noticeCats,noticeTags,getMyKey,setMyKey,hasMyKey,HIDE_COMPANY_FEATURES,DISABLE_GH_DATA_FETCH,INDEX_LIFF_ID,getMyLineUserId,setMyLineUserId,clearMyLineUserId,getLineLogoutFlag,setLineLogoutFlag,clearLineLogoutFlag,isNoticeRead,markNoticeRead,getNoticeReadCount,getNoticeReaders,getNoticeUnread,gasTranslate,gasAnalyze,gasUsage,gasAddNotice,gasEditNotice,gasSubmitAction,gasCheckAction,gasApproveAction,gasBlacklistSubmit,gasBlacklistCheck,gasBlacklistApprove,gasBlacklistSearch,gasBackupSubmit,gasBackupCheck,gasBackupFetch,gasSfGetPendingDetail,gasSfApprovePendingRegistration,gasUpdatePwd,gasLoginPwd,gasSetInitialPwd,gasResetLockPwd,gasSyncProfile,gasCheckCode,gasCheckStaffCode,gasAuthStaffList,gasGetGHConfigForSupervisor,gasRevokeSup,gasRejectAction,gasVerifyKey,gasLogNoticeOpen,gasLeaveTeacher,gasPreApprove,gasGetPreApprove,gasCancelPreApprove,gasToggleNoticeStatus,gasSubmitSuggestion,gasListSuggestions,gasPushNoticeFlexToMe,gasLogDailyCheck,gasLogFlowEnter,gasDebugEcho,gasCreateGroupBuy,gasListGroupBuys,gasJoinGroupBuy,gasMyGroupBuyOrders,gasSubmitDisasterReport,gasDeclineGroupBuy,gasLogGroupBuyOpen,gasCloseGroupBuy,gasGroupBuyDetail,gasSetGroupBuyOrderStatus,gasSetGroupBuyStatus,gasCreateDisasterSurvey,gasEndDisasterSurvey,gasDeleteDisasterSurvey,gasListDisasterSurveys,gasMyDisasterReports,gasDisasterDayStatus,getAdminSecret,setAdminSecret,hasAdminSecret,issueKey,claimMyKey,upsertCust,deleteCust,searchCustDB,recentCust,custLastSlip,migrateDayGroups,migrateMonthGroups,slipSvcLabel,slipStartTime,loadTagHistory,addTagHistory,visitStats,collectSlips,collectAllSlips,tagStats,searchSlips,personalChartStats,normEmail,isValidEmail,emailBackupLegacy,gasEmailBackupCheck,doEmailBackupNow,emailRestore,d1BackupSubmit,d1BackupFetch,d1BindLine,d1BindEmail,cfAction,CF_GB2_N2,CF_BATCH2,CF_SAFETY2,CF_LEAVE_FD,CF_COUNTER,D1_API_BASE,CARD_STORE_DEFAULTS,loadCardStores,CARD_BRAND,getCardData,sendCardFlex,breakDayKey,loadBreakStatus,breakFlipGreenLocal,breakFlipWhiteLocal,
   getCustomers,saveCustomers,getBookings,saveBookings,uid,upsertCustomer,normPhone,searchCustomers,addBooking,updateBooking,deleteBooking,confirmBooking,BOOK_TITLES,bookTitleName,fetchAcupoints,clearAcupointsCache,checkCredentialValid,
   SERVICES,svcByCode,bookUnits,bookMinutes,bookLabel,bookRange,findConflicts,dayOffStatus,bookLog,skName,
   TW_REGIONS,LANG_SCHOOLS,

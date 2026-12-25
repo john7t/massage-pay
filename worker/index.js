@@ -272,6 +272,8 @@ async function bindEmail(req, env, body, ctx) {
   ).bind(code).first();
   if (mine && mine.bound_email_hash !== hash)
     return json(req, { ok: false, error: 'code_bound_other_email' }, 409);
+  // v1.14-076:Email 備份選項移除,新綁定不再受理;已綁同一信箱者維持(還原/重新領 token)
+  if (!mine) return json(req, { ok: false, error: 'email_bind_closed' }, 403);
   const hasBackup = await env.DB.prepare(
     'SELECT code FROM personal_backups WHERE code=? LIMIT 1'
   ).bind(code).first();

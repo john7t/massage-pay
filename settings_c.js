@@ -724,11 +724,13 @@ function BackupSection({
     className: "flex-1 text-lg font-bold text-gray-100"
   }, title), pill);
   var emailOn = !!(settings && settings.email);
+  // v1.14-076:Email 備份選項移除;僅政策前已綁 Email 且 LINE 未綁定者顯示維持,LINE 綁定後改 LINE 備份
+  var showEmail = emailOn && !lineUserId && ((window.MP&&window.MP.emailBackupLegacy)?window.MP.emailBackupLegacy(settings.code):false);
   return React.createElement("div", {
     className: "pt-2 pb-4"
   }, React.createElement("p", {
     className: "text-sm text-gray-400 leading-relaxed pb-3"
-  }, zh ? '三種備份方式，可以同時使用。換手機時任一種都能還原。' : 'Ba cách sao lưu, có thể dùng cùng lúc. Khi đổi điện thoại, cách nào cũng khôi phục được.'), React.createElement("section", {
+  }, showEmail ? (zh ? 'LINE 綁定前，先維持原本的 Email 備份；綁定 LINE 後改用 LINE 自動備份。' : 'Trước khi liên kết LINE, vẫn giữ sao lưu Email cũ; sau khi liên kết LINE sẽ chuyển sang sao lưu LINE.') : (zh ? '備份以 LINE 為準：登入 LINE 後自動備份，換手機登入就能還原。' : 'Sao lưu theo LINE: đăng nhập LINE để tự động sao lưu.')), React.createElement("section", {
     className: "border-t border-white/[0.1] py-5"
   }, React.createElement(Head, {
     n: "1",
@@ -740,7 +742,7 @@ function BackupSection({
     className: "text-sm text-gray-400 leading-relaxed"
   }, lineUserId ? t.cloudAutoBackupActiveMsg || t.cloudBackupDesc : zh ? '用 LINE 登入後，每天第一次開啟 App 會自動備份到雲端，換手機後登入就能還原。目前本裝置尚未用 LINE 登入。' : 'Sau khi đăng nhập LINE, mỗi ngày lần mở đầu tiên sẽ tự động sao lưu lên đám mây. Thiết bị này chưa đăng nhập LINE.'), lineUserId && cloudMsg && React.createElement("p", {
     className: `mt-2 text-sm ${cloudMsg.ok ? 'text-emerald-400' : 'text-red-400'}`
-  }, cloudMsg.text)), React.createElement("section", {
+  }, cloudMsg.text)), showEmail && React.createElement("section", {
     className: "border-t border-white/[0.1] py-5"
   }, React.createElement(Head, {
     n: "2",
@@ -790,6 +792,7 @@ function BackupSection({
         });
         return;
       }
+      try { localStorage.removeItem('email-backup-legacy-' + settings.code); } catch (_e) {}
       if (onUpdate) onUpdate(Object.assign({}, settings, {
         email: ''
       }));
@@ -842,7 +845,7 @@ function BackupSection({
   }, t.emailPrivacy)), React.createElement("section", {
     className: "border-t border-white/[0.1] py-5"
   }, React.createElement(Head, {
-    n: "3",
+    n: showEmail ? "3" : "2",
     title: zh ? '手動匯出／匯入' : 'Xuất / nhập thủ công',
     pill: React.createElement(Pill, {
       on: false
