@@ -628,5 +628,21 @@ db.exec("INSERT INTO personal_backups VALUES ('198',2026,NULL,1,NULL)");
 r = await call('/api/booking/bind/status', { code: '198', syncToken: 'tok-sync-198' });
 ok('設備 syncToken 已綁+已上傳 status 自動回填 backupBound=true', r.data.backupBound === true, JSON.stringify(r.data));
 
+// index 使用統計（p63）：開啟記錄裝置、一般只看數字、主管展開本店明細
+r = await call('/api/booking/usage/open', { code: '122', browser: 'Safari', screenW: 390, screenH: 844, dpr: 3, env: 'ios-safari' });
+ok('usage/open 記錄開啟', r.data.ok === true);
+r = await call('/api/booking/usage/open', { code: '122', browser: 'Safari', screenW: 390, screenH: 844 });
+ok('usage/open 60 秒內去重', r.data.deduped === true);
+r = await call('/api/booking/usage/open', { code: '196', browser: 'Chrome', screenW: 360, screenH: 800, dpr: 3, env: 'android-chrome' });
+ok('usage/open 196 記錄', r.data.ok === true);
+r = await call('/api/booking/usage/stats', { code: '196' });
+ok('一般老師只看今日/昨日數字無明細', r.data.mgr === false && r.data.today.pv === 2 && r.data.today.uv === 2 && !r.data.stores, JSON.stringify(r.data));
+r = await call('/api/booking/usage/stats', { code: '122', accessToken: 'tok-teacher' });
+ok('主管展開本店明細含裝置', r.data.mgr === true && r.data.scopeStore === '龍山寺店'
+  && r.data.day.pv === 1 && r.data.stores.length === 1 && r.data.stores[0].people[0].code === '122'
+  && r.data.stores[0].people[0].screenW === 390 && r.data.hoursDay.length === 24
+  && Array.isArray(r.data.days), JSON.stringify(r.data).slice(0, 400));
+
+
 console.log(`\n結果：${pass} 通過 / ${fail} 失敗`);
 process.exit(fail ? 1 : 0);

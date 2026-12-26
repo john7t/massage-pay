@@ -1,4 +1,4 @@
-/* booking.js v1.0-052 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
+/* booking.js v1.0-053 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
    功能：頂部工作狀態滑動開關（沒做事藍 #0077D6 圓鈕左／做事中紅 #E53935 圓鈕右）、自約按鈕小紅點、
          右側自約改老點預約頁（未綁設備前進頁面都是綁自己設備頁；綁自己完成後
          頁面改預約頁，原設定頁收到預約頁最下面，老師端 TG-only：1綁TG 2認領此設備；
@@ -195,6 +195,17 @@
           recent: [{ flow: 'popup', step: 'shown', stepNo: 1 }, { flow: 'activeAuth', step: 'code-shown', stepNo: 2 }] },
         { code: '238', store: '東門店', flow: 'tg', step: 'joined', env: 'ios-safari', stuckMs: 3 * 3600000, total: 6,
           loops: [], recent: [{ flow: 'self', step: 'tg' }, { flow: 'tg', step: 'joined' }] }] };
+    if (path === '/api/booking/usage/open') return { ok: true };
+    if (path === '/api/booking/usage/stats') return { ok: true, mgr: true, today: { pv: 18, uv: 12 }, yesterday: { pv: 25, uv: 15 },
+      date: new Date().toISOString().slice(0, 10), scopeLabel: '全店', day: { pv: 18, uv: 12 },
+      shift: { early: { pv: 5, uv: 4 }, late: { pv: 12, uv: 9 }, counter: { pv: 1, uv: 1 }, other: { pv: 0, uv: 0 } },
+      hoursDay: [0,0,0,0,0,1,2,1,1,0,0,1,1,0,1,1,2,4,2,1,0,0,0,0],
+      hours30: [0,0,0,0,0,3,6,4,5,2,1,3,4,2,3,4,6,9,5,3,1,0,0,0],
+      month: new Date().toISOString().slice(0, 7),
+      days: Array.from({ length: 31 }, function (_, i) { return { pv: i < 26 ? 8 + (i % 7) : 0, uv: i < 26 ? 6 + (i % 5) : 0 }; }),
+      stores: [{ store: '龍山寺店', pv: 12, uv: 8, people: [
+        { code: '122', count: 2, times: ['08:17', '17:05'], ua: 'iPhone Safari', browser: 'Safari', screenW: 390, screenH: 844, dpr: 3, env: 'ios-safari' },
+        { code: '192', count: 3, times: ['08:17', '12:40', '17:05'], ua: 'Android SM-S9180 Chrome', browser: 'Chrome・PWA', screenW: 360, screenH: 800, dpr: 3, env: 'android-chrome-pwa' }] }] };
     if (path === '/api/booking/pair-code') return { ok: true, code: code() || '122', pairCode: '01224839', formatted: '0122 4839' };
     if (path === '/api/booking/teacher/list') {
       var today = new Date(); var iso = function (d) { return d.toISOString().slice(0, 10); };
@@ -1919,4 +1930,179 @@
     e.preventDefault(); e.stopPropagation();
     glovesSheet();
   }, true);
+
+  /* ── index 使用統計（p63，Chuan 2026-12-26）──
+     開啟記一筆（編號/UA/瀏覽器/螢幕長寬）到 D1；設定頁卡片一般只看
+     今日/昨日人次人數，主管展開明細含裝置。 */
+  function browserLabel() {
+    var ua = navigator.userAgent || '';
+    var b = /Line\//i.test(ua) ? 'LINE' : /CriOS/i.test(ua) ? 'Chrome'
+      : /Edg/i.test(ua) ? 'Edge' : /Firefox|FxiOS/i.test(ua) ? 'Firefox'
+      : /Chrome/i.test(ua) ? 'Chrome' : /Safari/i.test(ua) ? 'Safari' : '其他';
+    var pwa = (window.matchMedia && matchMedia('(display-mode: standalone)').matches)
+      || navigator.standalone;
+    return b + (pwa ? '・PWA' : '');
+  }
+  function usageLogOpen() {
+    try {
+      if (!code() || sessionStorage.getItem('usage-open-logged')) return;
+      sessionStorage.setItem('usage-open-logged', '1');
+      api('/api/booking/usage/open', { browser: browserLabel(),
+        screenW: screen.width || innerWidth, screenH: screen.height || innerHeight,
+        dpr: window.devicePixelRatio || 1 }).catch(function () {});
+    } catch (e) {}
+  }
+  setTimeout(usageLogOpen, 1500);
+  var usageState = { data: null, open: false, date: '', pick: null, hMode: 'day', dMode: 'pv', loading: false };
+  function usageBars(vals, hiIdx, labelEvery) {
+    var mx = Math.max.apply(null, vals.concat([1]));
+    var bars = vals.map(function (v, i) {
+      return '<div style="flex:1;display:flex;flex-direction:column;justify-content:flex-end;height:64px" title="' + v + '">' +
+        '<div style="width:100%;border-radius:3px 3px 0 0;background:' + (i === hiIdx ? '#f59e0b' : '#0284c7') +
+        ';height:' + (v ? Math.max(3, Math.round(v / mx * 60)) : 0) + 'px"></div></div>';
+    }).join('');
+    var axis = vals.map(function (v, i) {
+      return '<span style="flex:1;text-align:center;font-size:9px;color:' + TH.sub + '">' +
+        (i % labelEvery === 0 ? (labelEvery === 3 ? i : i + 1) : '') + '</span>';
+    }).join('');
+    return '<div style="display:flex;gap:2px;align-items:flex-end">' + bars + '</div>' +
+      '<div style="display:flex;gap:2px;margin-top:3px">' + axis + '</div>';
+  }
+  function usageDetailHtml(d) {
+    var vi = settings().lang === 'vi';
+    var seg = function (cur, opts, attr) {
+      return '<div style="display:inline-flex;background:' + TH.soft + ';border-radius:10px;padding:3px;font-size:13px;margin-bottom:8px">' +
+        opts.map(function (o) {
+          return '<button data-usage-' + attr + '="' + o[0] + '" style="border:0;cursor:pointer;padding:6px 12px;border-radius:8px;font-size:13px;' +
+            (cur === o[0] ? 'background:#0284c7;color:#fff;font-weight:700' : 'background:transparent;color:' + TH.sub) + '">' + o[1] + '</button>';
+        }).join('') + '</div>';
+    };
+    var shL = { early: '早班', late: '晚班', counter: '櫃台', other: '未分' };
+    var shMax = Math.max(1, d.shift.early.pv, d.shift.late.pv, d.shift.counter.pv, d.shift.other.pv);
+    var shiftHtml = ['early', 'late', 'counter', 'other'].filter(function (k) { return k !== 'other' || d.shift.other.pv; })
+      .map(function (k) {
+        return '<div style="display:flex;align-items:center;gap:8px;font-size:13px;margin:7px 0">' +
+          '<span style="width:42px">' + shL[k] + '</span>' +
+          '<div style="flex:1;height:12px;background:' + TH.soft + ';border-radius:99px;overflow:hidden">' +
+          '<div style="height:100%;border-radius:99px;background:#0284c7;width:' + Math.round(d.shift[k].pv / shMax * 100) + '%"></div></div>' +
+          '<span style="width:96px;text-align:right;color:' + TH.sub + '">' + d.shift[k].pv + ' 人次・' + d.shift[k].uv + ' 人</span></div>';
+      }).join('');
+    var hours = usageState.hMode === 'day' ? d.hoursDay : d.hours30;
+    var peakH = hours.indexOf(Math.max.apply(null, hours));
+    var dayVals = d.days.map(function (x) { return x[usageState.dMode]; });
+    var avg = function (a) { return a.length ? Math.round(a.reduce(function (p, q) { return p + q; }, 0) / a.length * 10) / 10 : 0; };
+    var inW = dayVals.filter(function (v, i) { return i + 1 >= 10 && i + 1 <= 12; });
+    var outW = dayVals.filter(function (v, i) { return !(i + 1 >= 10 && i + 1 <= 12) && v > 0; });
+    var storesHtml = d.stores.map(function (st) {
+      return '<div style="font-size:14px;margin:10px 0 6px"><b>' + esc(st.store) + '</b> ' + st.uv + ' 人・' + st.pv + ' 人次：</div>' +
+        '<div style="display:flex;flex-wrap:wrap;gap:6px">' + st.people.map(function (pp) {
+          var on = usageState.pick && usageState.pick.store === st.store && usageState.pick.code === pp.code;
+          return '<button data-usage-pick="' + esc(st.store) + '|' + esc(pp.code) + '" style="cursor:pointer;border:1px solid ' +
+            (on ? '#38bdf8' : TH.line) + ';background:' + (on ? '#e0f2fe' : TH.soft) + ';color:' + TH.text +
+            ';border-radius:10px;padding:6px 12px;font-size:14px;font-family:ui-monospace,monospace">' + esc(pp.code) +
+            (pp.count > 1 ? ' <small style="color:' + TH.sub + '">×' + pp.count + '</small>' : '') + '</button>';
+        }).join('') + '</div>';
+    }).join('');
+    var devHtml = '';
+    if (usageState.pick) {
+      var st2 = d.stores.filter(function (x) { return x.store === usageState.pick.store; })[0];
+      var pp2 = st2 && st2.people.filter(function (x) { return x.code === usageState.pick.code; })[0];
+      if (pp2) devHtml = '<div style="background:' + TH.soft + ';border-radius:14px;padding:12px 14px;margin-top:12px;font-size:13.5px;line-height:1.75">' +
+        '<b>編號 ' + esc(pp2.code) + '・' + pp2.count + ' 人次</b><br>' +
+        '開啟時間：' + esc(pp2.times.join('、')) + '<br>' +
+        '手機：' + esc(pp2.ua || '未知') + '<br>' +
+        '瀏覽器：' + esc(pp2.browser || '未知') + (pp2.env ? '（' + esc(pp2.env) + '）' : '') + '<br>' +
+        '螢幕長寬：' + (pp2.screenW || '?') + ' × ' + (pp2.screenH || '?') +
+        (pp2.dpr ? '（裝置像素比 ' + pp2.dpr + '）' : '') + '</div>';
+    }
+    var todayStr = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
+    return '<div style="margin-top:12px;border-top:1px solid ' + TH.line + ';padding-top:12px">' +
+      '<div style="display:flex;align-items:center;justify-content:space-between;text-align:center">' +
+      '<button data-usage-shift="-1" style="width:40px;height:40px;border:0;border-radius:12px;background:' + TH.soft + ';color:' + TH.text + ';font-size:20px;cursor:pointer">‹</button>' +
+      '<div><b style="font-size:17px">' + esc(d.date) + '</b><div style="color:' + TH.sub + ';font-size:13px">' + esc(d.scopeLabel) + '</div></div>' +
+      '<button data-usage-shift="1" ' + (d.date >= todayStr ? 'disabled' : '') + ' style="width:40px;height:40px;border:0;border-radius:12px;background:' + TH.soft + ';color:' + TH.text + ';font-size:20px;cursor:pointer;opacity:' + (d.date >= todayStr ? '.35' : '1') + '">›</button></div>' +
+      '<div style="display:flex;gap:10px;margin:12px 0">' +
+      '<div style="flex:1;background:' + TH.soft + ';border-radius:14px;padding:10px 12px"><div style="font-size:12px;color:' + TH.sub + '">人次（累計）</div><div style="font-size:24px;font-weight:800">' + d.day.pv + ' <small style="font-size:13px">人次</small></div></div>' +
+      '<div style="flex:1;background:' + TH.soft + ';border-radius:14px;padding:10px 12px"><div style="font-size:12px;color:' + TH.sub + '">人數（不重複）</div><div style="font-size:24px;font-weight:800">' + d.day.uv + ' <small style="font-size:13px">人</small></div></div></div>' +
+      '<h3 style="font-size:15px;margin:16px 0 8px">🕘 早晚班使用情形</h3>' + shiftHtml +
+      '<h3 style="font-size:15px;margin:16px 0 8px">⏰ 24 小時尖峰時段</h3>' +
+      seg(usageState.hMode, [['day', '當日'], ['d30', '近30日累計']], 'hmode') +
+      usageBars(hours, peakH, 3) +
+      '<div style="color:' + TH.sub + ';font-size:12.5px;margin-top:6px">尖峰：' + String(peakH).padStart(2, '0') + ':00～' + String((peakH + 1) % 24).padStart(2, '0') + ':00（' + hours[peakH] + ' 人次）</div>' +
+      '<h3 style="font-size:15px;margin:16px 0 8px">📅 ' + esc(d.month) + ' 每日使用（10~12 號＝開放排休）</h3>' +
+      seg(usageState.dMode, [['pv', '人次'], ['uv', '人']], 'dmode') +
+      usageBars(dayVals, 10, 5) +
+      '<div style="color:' + TH.sub + ';font-size:12.5px;margin-top:6px">10~12 號平均 <b>' + avg(inW) + '</b>・其他日平均 <b>' + avg(outW) + '</b> ' + (usageState.dMode === 'pv' ? '人次' : '人') + '</div>' +
+      '<h3 style="font-size:15px;margin:16px 0 8px">🏬 店別名單</h3>' + (storesHtml || '<div style="color:' + TH.sub + ';font-size:13px">這天尚無開啟記錄</div>') +
+      devHtml +
+      '<button data-usage-reload="1" style="width:100%;border:0;background:' + TH.soft + ';color:' + TH.accent + ';border-radius:12px;padding:11px;font-size:14px;font-weight:700;margin-top:12px;cursor:pointer">重新整理</button></div>';
+  }
+  function renderUsageCard() {
+    var card = document.getElementById('bkUsageCard');
+    if (!card) return;
+    var d = usageState.data, vi = settings().lang === 'vi';
+    var head = '<div style="font-size:13px;font-weight:700;color:' + TH.sub + ';margin:0 2px 6px">' +
+      (vi ? 'Mức sử dụng ghi số ca' : '支數記錄使用情形') + '</div>';
+    if (!d) {
+      card.innerHTML = head + '<div style="background:' + TH.card + ';border:1px solid ' + TH.line +
+        ';border-radius:20px;padding:14px 16px;color:' + TH.sub + ';font-size:14px">📊 ' +
+        (usageState.loading ? '載入中…' : '暫時無法載入') + '</div>';
+      return;
+    }
+    card.innerHTML = head +
+      '<div style="background:' + TH.card + ';border:1px solid ' + TH.line + ';border-radius:20px;padding:14px 16px;box-shadow:0 8px 20px rgba(70,120,165,.10);color:' + TH.text + '">' +
+      '<button data-usage-toggle="1" ' + (d.mgr ? '' : 'disabled') + ' style="width:100%;display:flex;gap:12px;align-items:center;background:none;border:0;padding:0;text-align:left;color:' + TH.text + ';cursor:' + (d.mgr ? 'pointer' : 'default') + '">' +
+      '<span style="font-size:24px">📊</span><span style="flex:1;font-size:16px;line-height:1.55">' +
+      (vi ? 'Hôm nay' : '今日') + '　<b style="font-size:19px">' + d.today.pv + '</b> ' + (vi ? 'lượt' : '人次') +
+      '・<b style="font-size:19px">' + d.today.uv + '</b> ' + (vi ? 'người' : '人') + '<br>' +
+      '<span style="color:' + TH.sub + '">' + (vi ? 'Hôm qua' : '昨日') + '　<b>' + d.yesterday.pv + '</b> ' +
+      (vi ? 'lượt' : '人次') + '・<b>' + d.yesterday.uv + '</b> ' + (vi ? 'người' : '人') + '</span></span>' +
+      (d.mgr ? '<span style="color:' + TH.sub + ';font-size:20px">' + (usageState.open ? '⌄' : '›') + '</span>' : '') +
+      '</button>' +
+      (d.mgr && usageState.open ? usageDetailHtml(d)
+        : '<div style="color:' + TH.sub + ';font-size:12.5px;margin-top:10px">今天有 ' + d.today.uv + ' 位老師打開支數記錄，共 ' + d.today.pv + ' 人次。</div>') +
+      '</div>';
+  }
+  function loadUsageStats() {
+    if (usageState.loading) return;
+    usageState.loading = true; renderUsageCard();
+    api('/api/booking/usage/stats', usageState.date ? { date: usageState.date } : {})
+      .then(function (j) { usageState.data = j; if (j.date) usageState.date = j.date; })
+      .catch(function () {})
+      .then(function () { usageState.loading = false; renderUsageCard(); });
+  }
+  function injectUsageCard() {
+    if (document.getElementById('bkUsageCard')) return;
+    var heads = document.querySelectorAll('div');
+    for (var i = 0; i < heads.length; i++) {
+      var t = (heads[i].textContent || '').trim();
+      if ((t === '外觀' || t === 'Giao diện') && heads[i].parentNode) {
+        var card = document.createElement('div');
+        card.id = 'bkUsageCard';
+        heads[i].parentNode.appendChild(card);
+        card.addEventListener('click', function (e) {
+          var el = e.target.closest ? e.target.closest('[data-usage-toggle],[data-usage-shift],[data-usage-hmode],[data-usage-dmode],[data-usage-pick],[data-usage-reload]') : null;
+          if (!el) return;
+          if (el.dataset.usageToggle) { usageState.open = !usageState.open; renderUsageCard(); }
+          else if (el.dataset.usageShift) {
+            var base = usageState.date || new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
+            var dt = new Date(Date.parse(base + 'T00:00:00Z') + Number(el.dataset.usageShift) * 86400000);
+            usageState.date = dt.toISOString().slice(0, 10); usageState.pick = null; loadUsageStats();
+          }
+          else if (el.dataset.usageHmode) { usageState.hMode = el.dataset.usageHmode; renderUsageCard(); }
+          else if (el.dataset.usageDmode) { usageState.dMode = el.dataset.usageDmode; renderUsageCard(); }
+          else if (el.dataset.usagePick) {
+            var parts = el.dataset.usagePick.split('|');
+            usageState.pick = { store: parts[0], code: parts[1] }; renderUsageCard();
+          }
+          else if (el.dataset.usageReload) loadUsageStats();
+        });
+        renderUsageCard(); loadUsageStats();
+        return;
+      }
+    }
+  }
+  new MutationObserver(function () { injectUsageCard(); })
+    .observe(document.documentElement, { childList: true, subtree: true });
+
 })();

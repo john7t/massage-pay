@@ -793,6 +793,111 @@ async function bindProgressSummary(req, env, body) {
       .sort((a, b) => b.teachers - a.teachers) });
 }
 
+// ---------- index 使用統計（Chuan 2026-12-26，p63）----------
+// index 開啟記一筆（編號/店別/UA/瀏覽器/螢幕長寬），設定頁今日/昨日人次人數；
+// 一般老師只看數字，主管展開明細（日期/早晚班/尖峰/每日/店別名單/裝置），
+// 主管看本店、區經理以上全店。表 lazy 建，不用先貼 SQL。
+let usageReady = false;
+async function ensureUsageLog(env) {
+  if (usageReady) return true;
+  try {
+    await env.DB.prepare(`CREATE TABLE IF NOT EXISTS index_open_log (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT, store TEXT, ua TEXT,
+      browser TEXT, screen_w INTEGER, screen_h INTEGER, dpr REAL,
+      env TEXT, created_at INTEGER)`).run();
+    await env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_iol_time ON index_open_log(created_at)').run();
+    usageReady = true; return true;
+  } catch (_e) { return false; }
+}
+async function usageOpen(req, env, body) {
+  const code = normCode(body.code);
+  if (!code) return json(req, { ok: true, skipped: true });
+  if (!(await ensureUsageLog(env))) return err(req, 'internal', '系統忙碌', 500);
+  const t = now();
+  const last = await q1(env,
+    'SELECT created_at FROM index_open_log WHERE code=? ORDER BY created_at DESC LIMIT 1', code);
+  if (last && t - Number(last.created_at) < 60_000)
+    return json(req, { ok: true, deduped: true });
+  const info = await teacherInfo(env, code);
+  const num = (v, mx) => { const n = Math.round(Number(v) || 0); return n > 0 && n <= mx ? n : 0; };
+  await env.DB.prepare(
+    'INSERT INTO index_open_log (code,store,ua,browser,screen_w,screen_h,dpr,env,created_at) VALUES (?,?,?,?,?,?,?,?,?)')
+    .bind(code, info ? info.store : S(body.store).slice(0, 30),
+      S(req.headers.get('User-Agent') || body.ua).slice(0, 300),
+      S(body.browser).slice(0, 60), num(body.screenW, 10000), num(body.screenH, 10000),
+      Math.min(10, Math.max(0, Number(body.dpr) || 0)), S(body.env).slice(0, 60), t).run();
+  return json(req, { ok: true });
+}
+const tpDateOf = ms => new Date(ms + 8 * 3600_000).toISOString().slice(0, 10);
+const tpHourOf = ms => new Date(ms + 8 * 3600_000).getUTCHours();
+const tpTimeOf = ms => new Date(ms + 8 * 3600_000).toISOString().slice(11, 16);
+async function usageStats(req, env, body) {
+  if (!(await ensureUsageLog(env))) return err(req, 'internal', '系統忙碌', 500);
+  // 身分三路同 bind-progress summary；查不到身分只給今日/昨日數字（不露明細）
+  let uid = await who(env, body);
+  if (!uid) {
+    const auth = await teacherAuth(env, body);
+    if (auth && auth.code) uid = auth.uid || await boundUidByCode(env, auth.code);
+  }
+  let mgr = false, scopeStore = null;
+  if (env.ADMIN_TOKEN && (req.headers.get('Authorization') === 'Bearer ' + env.ADMIN_TOKEN
+      || body.adminToken === env.ADMIN_TOKEN)) mgr = true;
+  else if (uid) {
+    const admins = S(env.S2_ADMIN_IDS).split(',').map(x => x.trim()).filter(Boolean);
+    const m = await q1(env, 'SELECT level, store FROM s2_mgrs WHERE lineUserId=?', uid);
+    const idx = m ? BP_LEVELS.indexOf(m.level) : -1;
+    if (admins.includes(uid) || idx === 6) mgr = true;
+    else if (idx >= 0) { mgr = true; scopeStore = idx >= 4 ? null : (m.store || null); }
+  }
+  const today = todayTp(), yesterday = addDays(today, -1);
+  const since = Date.parse(addDays(today, -40) + 'T00:00:00Z') - 8 * 3600_000;
+  const rows = await qAll(env,
+    'SELECT code,store,ua,browser,screen_w,screen_h,dpr,env,created_at FROM index_open_log WHERE created_at>? ORDER BY created_at ASC LIMIT 20000', since);
+  const agg = list => ({ pv: list.length, uv: new Set(list.map(r => normCode(r.code))).size });
+  const byDate = d => rows.filter(r => tpDateOf(Number(r.created_at)) === d);
+  const out = { ok: true, mgr, today: agg(byDate(today)), yesterday: agg(byDate(yesterday)) };
+  if (!mgr) return json(req, out);
+  const date = isDate(body.date) && body.date <= today ? body.date : today;
+  const scoped = rows.filter(r => !scopeStore || S(r.store) === scopeStore);
+  const dayRows = scoped.filter(r => tpDateOf(Number(r.created_at)) === date);
+  // 早晚班/櫃台：s2_users role+shift（查不到歸未分）
+  const segOf = {};
+  for (const u of await qAll(env, 'SELECT code, role, shift FROM s2_users')) {
+    const c = normCode(u.code); if (!c) continue;
+    segOf[c] = S(u.role) !== 'teacher' ? 'counter'
+      : S(u.shift) === 'early' || S(u.shift).indexOf('早') === 0 ? 'early'
+      : S(u.shift) === 'late' || S(u.shift).indexOf('晚') === 0 ? 'late' : 'other';
+  }
+  const shift = {};
+  for (const k of ['early', 'late', 'counter', 'other'])
+    shift[k] = agg(dayRows.filter(r => (segOf[normCode(r.code)] || 'other') === k));
+  const hoursOf = list => { const h = Array(24).fill(0);
+    for (const r of list) h[tpHourOf(Number(r.created_at))]++; return h; };
+  const month = date.slice(0, 7), dim = new Date(Date.UTC(+month.slice(0, 4), +month.slice(5, 7), 0)).getUTCDate();
+  const days = [];
+  for (let d = 1; d <= dim; d++)
+    days.push(agg(scoped.filter(r => tpDateOf(Number(r.created_at)) === month + '-' + String(d).padStart(2, '0'))));
+  const storeMap = new Map();
+  for (const r of dayRows) {
+    const st = S(r.store) || '未分店', c = normCode(r.code);
+    if (!storeMap.has(st)) storeMap.set(st, new Map());
+    const pm = storeMap.get(st);
+    if (!pm.has(c)) pm.set(c, { code: c, count: 0, times: [], ua: '', browser: '', screenW: 0, screenH: 0, dpr: 0, env: '' });
+    const p = pm.get(c); p.count++; p.times.push(tpTimeOf(Number(r.created_at)));
+    p.ua = S(r.ua); p.browser = S(r.browser); p.screenW = Number(r.screen_w) || 0;
+    p.screenH = Number(r.screen_h) || 0; p.dpr = Number(r.dpr) || 0; p.env = S(r.env);
+  }
+  const stores = [...storeMap.entries()].map(([store, pm]) => {
+    const people = [...pm.values()].sort((a, b) => Number(a.code) - Number(b.code));
+    return { store, pv: people.reduce((a, p) => a + p.count, 0), uv: people.length, people };
+  }).sort((a, b) => b.pv - a.pv);
+  return json(req, { ...out, date, scopeLabel: scopeStore || '全店', scopeStore,
+    day: agg(dayRows), shift, hoursDay: hoursOf(dayRows),
+    hours30: hoursOf(scoped.filter(r => tpDateOf(Number(r.created_at)) > addDays(date, -30)
+      && tpDateOf(Number(r.created_at)) <= date)),
+    days, month, stores });
+}
+
 export async function handleBooking(req, env, ctx, url) {
   const path = url.pathname;
   if (path === '/api/tg/webhook') {
@@ -814,6 +919,8 @@ export async function handleBooking(req, env, ctx, url) {
 
   if (path === '/api/booking/bind-progress/log') return bindProgressLog(req, env, body);
   if (path === '/api/booking/bind-progress/summary') return bindProgressSummary(req, env, body);
+  if (path === '/api/booking/usage/open') return usageOpen(req, env, body);
+  if (path === '/api/booking/usage/stats') return usageStats(req, env, body);
 
   // ----- 歡迎頁 LINE 登入：accessToken 驗 userId 後查綁定編號分流 -----
   // Safari LIFF 快取可能靜默已登入，前端不可只憑 isLoggedIn/getMyLineUserId 進填表；
