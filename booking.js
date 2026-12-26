@@ -1,4 +1,4 @@
-/* booking.js v1.0-058 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
+/* booking.js v1.0-059 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
    功能：頂部工作狀態滑動開關（沒做事藍 #0077D6 圓鈕左／做事中紅 #E53935 圓鈕右）、自約按鈕小紅點、
          右側自約改老點預約頁（未綁設備前進頁面都是綁自己設備頁；綁自己完成後
          頁面改預約頁，原設定頁收到預約頁最下面，老師端 TG-only：1綁TG 2認領此設備；
@@ -592,7 +592,7 @@
   var oaStep = 0;
   var oaForm = { channelId: '', channelSecret: '', botBasicId: '', accessToken: '' };
   function oaNav(cur) {
-    var labs = [tx('申請<br>官方帳號','Đăng ký<br>tài khoản'), tx('開啟<br>Messaging API','Bật<br>Messaging API'),
+    var labs = [tx('下載 App<br>建立帳號','Tải App<br>tạo tài khoản'), tx('開啟<br>Messaging API','Bật<br>Messaging API'),
       'Basic<br>settings', 'Messaging API<br>settings'];
     var h = '<div class="nav oaNav">';
     for (var i = 1; i <= 4; i++) {
@@ -632,9 +632,16 @@
         '<div class="oaBox sel"><div class="oaRow"><div class="oaGrow"><div class="oaT">' + tx('老師自建官方帳號', 'Tài khoản chính thức của giáo viên') + '</div>' +
         '<div class="sub">' + tx('客人直接加你的官方帳號，系統就知道是預約你，<b>不用配對碼</b>。名片與推播用你的帳號，額度算你的。', 'Khách thêm trực tiếp tài khoản của bạn, hệ thống biết khách đặt bạn, <b>không cần mã ghép cặp</b>. Danh thiếp và thông báo dùng tài khoản của bạn.') + '</div></div>' +
         '<span class="oaBadge g">' + tx('可申請', 'Có thể đăng ký') + '</span></div>' + oaNav(1) +
-        '<button class="btn green" id="bkOaStart">' + tx('開始申請介接', 'Bắt đầu kết nối') + '</button>' +
+        '<div class="oaT" style="margin-top:12px">' + tx('第一步：下載 LINE 官方帳號 App，建立你的官方帳號', 'Bước 1: Tải App LINE Official Account và tạo tài khoản của bạn') + '</div>' +
+        '<div class="step"><div class="num">1</div><div><span>' + tx('從手機商店下載「LINE Official Account」App（不是平常聊天的 LINE）', 'Tải App “LINE Official Account” từ cửa hàng ứng dụng (không phải LINE chat thường ngày)') + '</span></div></div>' +
+        '<a class="btn ghost" target="_blank" rel="noopener" href="https://apps.apple.com/tw/app/line-official-account/id1450599059">' + tx('iOS 下載（App Store）↗', 'Tải iOS (App Store) ↗') + '</a>' +
+        '<a class="btn ghost" target="_blank" rel="noopener" href="https://play.google.com/store/apps/details?id=com.linecorp.lineoa">' + tx('Android 下載（Google Play）↗', 'Tải Android (Google Play) ↗') + '</a>' +
+        '<div class="step"><div class="num">2</div><div><span>' + tx('開啟 App，用你自己的 LINE 帳號登入', 'Mở App, đăng nhập bằng tài khoản LINE của bạn') + '</span></div></div>' +
+        '<div class="step"><div class="num">3</div><div><span>' + tx('在 App 內建立個人的 LINE 官方帳號，填帳號名稱等資料完成建立', 'Tạo tài khoản LINE chính thức cá nhân trong App, điền tên tài khoản và hoàn tất') + '</span></div></div>' +
+        '<div class="warn" style="margin:12px 0;max-width:none">' + tx('注意：LINE Developers 網頁無法建立新的官方帳號，一定要先在官方帳號 App 內建立好，下一步才去開 Messaging API。', 'Lưu ý: Trang LINE Developers không tạo được tài khoản chính thức mới, phải tạo trước trong App rồi mới bật Messaging API ở bước sau.') + '</div>' +
+        '<button class="btn green" id="bkOaStart">' + tx('我已建立官方帳號，下一步開啟 Messaging API', 'Đã tạo tài khoản, bước sau bật Messaging API') + '</button>' +
         '<div class="sub" style="margin-top:9px">' + tx('沒有申請也沒關係，維持雲心閣官方帳號＋配對碼，老點預約照常使用。', 'Không đăng ký cũng không sao, vẫn dùng tài khoản Yun Xin Ge + mã ghép cặp như cũ.') + '</div></div>' +
-        '<div class="warn" style="margin:12px 0 0;max-width:none">' + tx('申請前準備：你自己的 LINE 官方帳號（免費即可），用同一個 LINE 帳號能登入官方帳號後台與 LINE Developers。', 'Chuẩn bị: tài khoản LINE chính thức của bạn (miễn phí), dùng cùng tài khoản LINE để đăng nhập trang quản lý và LINE Developers.') + '</div>' +
+        '<div class="warn" style="margin:12px 0 0;max-width:none">' + tx('免費即可。之後開啟 Messaging API 與 LINE Developers，都用同一個 LINE 帳號登入。', 'Miễn phí. Sau này bật Messaging API và vào LINE Developers đều đăng nhập bằng cùng tài khoản LINE.') + '</div>' +
         '<div class="oaSec">' + tx('客人要不要配對？', 'Khách có cần ghép cặp không?') + '</div>' +
         '<div class="oaBox"><table class="oaTable"><tr><th></th><th>' + tx('雲心閣帳號', 'Tài khoản Yun Xin Ge') + '</th><th>' + tx('老師自建帳號', 'Tài khoản giáo viên') + '</th></tr>' +
         '<tr><td><b>' + tx('識別老師', 'Nhận diện giáo viên') + '</b></td><td>' + tx('靠配對碼', 'Bằng mã ghép cặp') + '</td><td>' + tx('加好友就知道', 'Thêm bạn là biết') + '</td></tr>' +
