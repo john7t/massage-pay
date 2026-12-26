@@ -478,7 +478,8 @@
       if (cs) kx.codeSession = cs.session;
     }
     const raw = await sendAction(action, Object.assign({}, params || {}, {
-      accessToken: tok
+      accessToken: tok,
+      syncToken: tok ? '' : (() => { try { return localStorage.getItem('d1-sync-token') || ''; } catch (_e) { return ''; } })()
     }, kx), S2_TIMEOUT[action] || 20000);
     if (!raw) return {
       ok: false,
@@ -517,7 +518,8 @@
       if (cs) kx.codeSession = cs.session;
     }
     const r = (await sendAction(action, Object.assign({}, params || {}, {
-      accessToken: tok
+      accessToken: tok,
+      syncToken: tok ? '' : (() => { try { return localStorage.getItem('d1-sync-token') || ''; } catch (_e) { return ''; } })()
     }, kx), S2_TIMEOUT[action] || 20000)) || {
       ok: false,
       error: '連不上伺服器,請稍後再試' + (window.__gasErr ? '（' + window.__gasErr + '）' : '')

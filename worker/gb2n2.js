@@ -31,12 +31,23 @@ async function upd(env, tbl, rowid, obj) {
 }
 
 // ── 身分/權限 ──
+async function sha256Hex(s){ const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(S(s))); return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join(''); }
 async function who(env, p) {
-  const tok = S(p && p.accessToken).trim(); if (!tok) return '';
-  const r = await fetch('https://api.line.me/v2/profile', {headers:{Authorization:'Bearer '+tok}});
-  if (!r.ok) return '';
-  const j = await r.json().catch(()=>null);
-  return j && j.userId ? S(j.userId) : '';
+  const tok = S(p && p.accessToken).trim();
+  if (tok) {
+    const r = await fetch('https://api.line.me/v2/profile', {headers:{Authorization:'Bearer '+tok}});
+    if (r.ok) { const j = await r.json().catch(()=>null); if (j && j.userId) return S(j.userId); }
+  }
+  /* 非 LIFF（index 彈窗開 2 系列）讀主動式認證憑證：syncToken 是綁定/認領設備時
+     後端發的設備憑證，以雜湊查 sync_tokens 取 LINE userId；查無 uid 再以編號查 teacher_line。 */
+  const st = S(p && p.syncToken).trim(); if (!st || S(p && p.code).trim()) return ''; /* 帶編號的請求（booking 彙總等）維持編號+token 相符驗證，不走此路 */
+  try {
+    const row = await env.DB.prepare('SELECT code,line_user_id FROM sync_tokens WHERE token_hash=?').bind(await sha256Hex(st)).first();
+    if (!row) return '';
+    if (S(row.line_user_id)) return S(row.line_user_id);
+    const t = await env.DB.prepare('SELECT line_uid FROM teacher_line WHERE teacher_code=?').bind(S(row.code)).first();
+    return t ? S(t.line_uid) : '';
+  } catch (_e) { return ''; }
 }
 const label = u => u ? (S(u.role)==='teacher' ? S(u.code)+'號' : S(u.code)) : '';
 function seg(u) { if (S(u.role)!=='teacher') return 'c'; const sh=S(u.shift).trim().toLowerCase(); return (sh==='early'||sh.indexOf('早')===0)?'te':(sh==='late'||sh.indexOf('晚')===0)?'tl':'tn'; }

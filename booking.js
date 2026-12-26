@@ -1,4 +1,4 @@
-/* booking.js v1.0-051 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
+/* booking.js v1.0-052 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
    功能：頂部工作狀態滑動開關（沒做事藍 #0077D6 圓鈕左／做事中紅 #E53935 圓鈕右）、自約按鈕小紅點、
          右側自約改老點預約頁（未綁設備前進頁面都是綁自己設備頁；綁自己完成後
          頁面改預約頁，原設定頁收到預約頁最下面，老師端 TG-only：1綁TG 2認領此設備；
@@ -1848,4 +1848,75 @@
     }).catch(function () { return { bound: false, uid: '' }; });
   };
   window.__bookingOpenSettings = openSettings;
+
+  /* index 彈窗開手套團購（Chuan 2026-12-26）：點手套公告不切頁，
+     彈窗 iframe 嵌 2 系列手套頁原格式（embed=1 不跳 LIFF 登入，
+     非 LIFF 讀主動式認證憑證 syncToken）；無憑證顯示登入頁新文案，
+     登入完成自動回到手套團購。 */
+  function glovesCred() {
+    try { return !!(localStorage.getItem('my-line-userid') && localStorage.getItem('d1-sync-token')); }
+    catch (e) { return false; }
+  }
+  function glovesSheet() {
+    var old = document.getElementById('glovesSheet'); if (old) old.remove();
+    var vi = settings().lang === 'vi';
+    var wrap = document.createElement('div'); wrap.id = 'glovesSheet';
+    wrap.style.cssText = 'position:fixed;inset:0;z-index:99980;background:rgba(15,35,55,.45);display:flex;align-items:flex-end';
+    var sheet = document.createElement('div');
+    sheet.style.cssText = 'background:#fff;width:100%;height:86%;border-radius:24px 24px 0 0;padding:12px 16px 20px;box-sizing:border-box;display:flex;flex-direction:column;font-family:-apple-system,sans-serif;color:#123';
+    var head = document.createElement('div');
+    head.style.cssText = 'display:flex;justify-content:space-between;align-items:center';
+    head.innerHTML = '<b style="font-size:20px">' + (vi ? 'Mua chung găng tay' : '手套團購') + '</b>';
+    var x = document.createElement('button'); x.type = 'button'; x.textContent = '✕';
+    x.style.cssText = 'border:0;background:none;font-size:22px;color:#64748b;padding:4px 8px';
+    x.onclick = function () { wrap.remove(); };
+    head.appendChild(x); sheet.appendChild(head);
+    var body = document.createElement('div');
+    body.style.cssText = 'flex:1;display:flex;flex-direction:column;min-height:0';
+    sheet.appendChild(body); wrap.appendChild(sheet);
+    wrap.addEventListener('click', function (e) { if (e.target === wrap) wrap.remove(); });
+    document.body.appendChild(wrap);
+    function showGloves() {
+      body.innerHTML = '';
+      var f = document.createElement('iframe');
+      f.src = './safety-report/index.html?gb2=l&embed=1' + (code() ? '&code=' + encodeURIComponent(code()) : '');
+      f.style.cssText = 'flex:1;width:100%;border:0;min-height:0';
+      body.appendChild(f);
+    }
+    function showLogin() {
+      body.innerHTML =
+        '<div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:16px;padding:16px;margin:14px 0"><b>' +
+        (vi ? 'Cần đăng nhập để xem mua chung găng tay' : '需要登入才能查看手套團購') + '</b></div>';
+      var b1 = document.createElement('button'); b1.type = 'button';
+      b1.textContent = vi ? 'Đăng nhập LINE để bắt đầu sử dụng' : '登入 LINE 帳號後開始使用';
+      b1.style.cssText = 'width:100%;border:0;border-radius:14px;padding:16px;font-size:17px;font-weight:800;background:#06c755;color:#fff;margin-top:4px';
+      b1.onclick = function () {
+        wrap.remove();
+        window.__onboardLineLogin(vi ? 'vi' : 'zh', function () { glovesSheet(); });
+      };
+      var b2 = document.createElement('button'); b2.type = 'button';
+      b2.textContent = vi ? 'Không đăng nhập LINE được? Xác thực chủ động' : '無法完成 LINE 登入？改以主動式認證方式驗證';
+      b2.style.cssText = 'width:100%;border:0;border-radius:14px;padding:16px;font-size:16px;font-weight:800;background:#e0f2fe;color:#0369a1;margin-top:12px';
+      b2.onclick = function () {
+        wrap.remove();
+        window.__settingsActiveAuth(vi ? 'vi' : 'zh', function () { glovesSheet(); });
+      };
+      var b3 = document.createElement('button'); b3.type = 'button';
+      b3.textContent = vi ? 'Đóng trước' : '先關閉';
+      b3.style.cssText = 'width:100%;border:0;border-radius:14px;padding:16px;font-size:16px;font-weight:700;background:#f1f5f9;color:#334155;margin-top:12px';
+      b3.onclick = function () { wrap.remove(); };
+      body.appendChild(b1); body.appendChild(b2); body.appendChild(b3);
+      var note = document.createElement('div');
+      note.textContent = vi ? 'Đăng nhập xong sẽ tự quay lại mua chung găng tay' : '登入完成後自動回到手套團購';
+      note.style.cssText = 'color:#64748b;font-size:14px;text-align:center;margin-top:14px';
+      body.appendChild(note);
+    }
+    if (glovesCred() || inLineApp()) showGloves(); else showLogin();
+  }
+  document.addEventListener('click', function (e) {
+    var a = e.target && e.target.closest ? e.target.closest('a[href*="safety-report"][href*="gb2"]') : null;
+    if (!a) return;
+    e.preventDefault(); e.stopPropagation();
+    glovesSheet();
+  }, true);
 })();

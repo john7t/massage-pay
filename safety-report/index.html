@@ -258,7 +258,7 @@ html.cf-snow [style*="gradient"],html.cf-snow [style*="gradient"] *{color:inheri
 <script src="../petals.js?v=1.0-004"></script>
 <script>/* CF 頁面飄雪/落葉:跟隨 index 效果設定 mp-fx(off 才關;白雪除 off 一律落雪,比照 index) */try{var __de=document.documentElement;if(__de.classList.contains('cf-snow')||__de.classList.contains('cf-pink')){var __fx='';try{__fx=localStorage.getItem('mp-fx')||''}catch(e){}if(__fx!=='off'){if(__de.classList.contains('cf-snow')&&window.MPSnow)window.MPSnow.on();else if(window.MPPetals&&(__fx==='petals'||__fx===''))window.MPPetals.on();}}}catch(e){}</script>
 <script>window.__tm("common");</script>
-<script src="./safety2.js?v=1.13-055c"></script>
+<script src="./safety2.js?v=1.13-056c"></script>
 <script src="./notice2.js?v=1.0-017c"></script>
 <script src="./blacklist2.js?v=1.0-011c"></script>
 <script src="./gloves2.js?v=1.0-011c"></script>
@@ -3342,6 +3342,8 @@ html.cf-snow [style*="gradient"],html.cf-snow [style*="gradient"] *{color:inheri
             window.__liffReadyRes && window.__liffReadyRes();
           } catch (_e) {}
           if (!liff.isLoggedIn()) {
+            /* index 彈窗 embed：不跳 LINE 登入，改讀主動式認證憑證（syncToken） */
+            if (new URLSearchParams(location.search).get('embed') === '1') { setPhase('s2'); return; }
             window.__leaving = true;
             liff.login({
               redirectUri: location.href
