@@ -1,4 +1,4 @@
-/* booking.js v1.0-062 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
+/* booking.js v1.0-063 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
    功能：頂部工作狀態滑動開關（沒做事藍 #0077D6 圓鈕左／做事中紅 #E53935 圓鈕右）、自約按鈕小紅點、
          右側自約改老點預約頁（未綁設備前進頁面都是綁自己設備頁；綁自己完成後
          頁面改預約頁，原設定頁收到預約頁最下面，老師端 TG-only：1綁TG 2認領此設備；
@@ -234,8 +234,8 @@
       month: new Date().toISOString().slice(0, 7),
       days: Array.from({ length: 31 }, function (_, i) { return { pv: i < 26 ? 8 + (i % 7) : 0, uv: i < 26 ? 6 + (i % 5) : 0 }; }),
       stores: [{ store: '龍山寺店', pv: 12, uv: 8, people: [
-        { code: '122', count: 2, times: ['08:17', '17:05'], ua: 'iPhone Safari', browser: 'Safari', screenW: 390, screenH: 844, dpr: 3, env: 'ios-safari' },
-        { code: '192', count: 3, times: ['08:17', '12:40', '17:05'], ua: 'Android SM-S9180 Chrome', browser: 'Chrome・PWA', screenW: 360, screenH: 800, dpr: 3, env: 'android-chrome-pwa' }] }] };
+        { code: '122', count: 2, times: ['08:17', '17:05'], ua: 'iPhone Safari', browser: 'Safari', screenW: 390, screenH: 844, dpr: 3, env: 'ios-safari', theme: 'snow', themeDefault: true },
+        { code: '192', count: 3, times: ['08:17', '12:40', '17:05'], ua: 'Android SM-S9180 Chrome', browser: 'Chrome・PWA', screenW: 360, screenH: 800, dpr: 3, env: 'android-chrome-pwa', theme: 'classic', themeDefault: false }] }] };
     if (path === '/api/booking/pair-code') return { ok: true, code: code() || '122', pairCode: '01224839', formatted: '0122 4839' };
     if (path === '/api/booking/teacher/list') {
       var today = new Date(); var iso = function (d) { return d.toISOString().slice(0, 10); };
@@ -2277,9 +2277,14 @@
     try {
       if (!code() || sessionStorage.getItem('usage-open-logged')) return;
       sessionStorage.setItem('usage-open-logged', '1');
+      var rawTheme = null;
+      try { rawTheme = localStorage.getItem('app-ui'); } catch (e2) {}
+      var theme = (rawTheme === 'card' || rawTheme === 'classic' || rawTheme === 'snow') ? rawTheme : 'snow';
       api('/api/booking/usage/open', { browser: browserLabel(),
         screenW: screen.width || innerWidth, screenH: screen.height || innerHeight,
-        dpr: window.devicePixelRatio || 1 }).catch(function () {});
+        dpr: window.devicePixelRatio || 1,
+        theme: theme, themeDefault: !(rawTheme === 'card' || rawTheme === 'classic' || rawTheme === 'snow') })
+        .catch(function () {});
     } catch (e) {}
   }
   setTimeout(usageLogOpen, 1500);
@@ -2343,7 +2348,12 @@
         tx('手機：', 'Điện thoại: ') + esc(pp2.ua || tx('未知', 'Không rõ')) + '<br>' +
         tx('瀏覽器：', 'Trình duyệt: ') + esc(String(pp2.browser || tx('未知', 'Không rõ')).replace('其他', tx('其他', 'Khác'))) + (pp2.env ? '（' + esc(pp2.env) + '）' : '') + '<br>' +
         tx('螢幕長寬：', 'Kích thước màn hình: ') + (pp2.screenW || '?') + ' × ' + (pp2.screenH || '?') +
-        (pp2.dpr ? tx('（裝置像素比 ', ' (tỷ lệ pixel thiết bị ') + pp2.dpr + '）' : '') + '</div>';
+        (pp2.dpr ? tx('（裝置像素比 ', ' (tỷ lệ pixel thiết bị ') + pp2.dpr + '）' : '') + '<br>' +
+        tx('主題：', 'Giao diện: ') + (pp2.theme
+          ? esc({ snow: tx('白色下雪', 'Tuyết trắng'), card: tx('粉紅櫻花落葉', 'Hoa hồng'),
+              classic: tx('經典(白色)', 'Cổ điển (trắng)') }[pp2.theme] || pp2.theme)
+            + (pp2.themeDefault ? tx('（預設）', ' (mặc định)') : '')
+          : tx('未記錄', 'Chưa ghi')) + '</div>';
     }
     var todayStr = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
     return '<div style="margin-top:12px;border-top:1px solid ' + TH.line + ';padding-top:12px">' +

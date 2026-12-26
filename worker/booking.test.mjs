@@ -629,7 +629,7 @@ r = await call('/api/booking/bind/status', { code: '198', syncToken: 'tok-sync-1
 ok('設備 syncToken 已綁+已上傳 status 自動回填 backupBound=true', r.data.backupBound === true, JSON.stringify(r.data));
 
 // index 使用統計（p63）：開啟記錄裝置、一般只看數字、主管展開本店明細
-r = await call('/api/booking/usage/open', { code: '122', browser: 'Safari', screenW: 390, screenH: 844, dpr: 3, env: 'ios-safari' });
+r = await call('/api/booking/usage/open', { code: '122', browser: 'Safari', screenW: 390, screenH: 844, dpr: 3, env: 'ios-safari', theme: 'classic', themeDefault: false });
 ok('usage/open 記錄開啟', r.data.ok === true);
 r = await call('/api/booking/usage/open', { code: '122', browser: 'Safari', screenW: 390, screenH: 844 });
 ok('usage/open 60 秒內去重', r.data.deduped === true);
@@ -640,7 +640,8 @@ ok('一般老師只看今日/昨日數字無明細', r.data.mgr === false && r.d
 r = await call('/api/booking/usage/stats', { code: '122', accessToken: 'tok-teacher' });
 ok('主管展開本店明細含裝置', r.data.mgr === true && r.data.scopeStore === '龍山寺店'
   && r.data.day.pv === 1 && r.data.stores.length === 1 && r.data.stores[0].people[0].code === '122'
-  && r.data.stores[0].people[0].screenW === 390 && r.data.hoursDay.length === 24
+  && r.data.stores[0].people[0].screenW === 390 && r.data.stores[0].people[0].theme === 'classic'
+  && r.data.stores[0].people[0].themeDefault === false && r.data.hoursDay.length === 24
   && Array.isArray(r.data.days), JSON.stringify(r.data).slice(0, 400));
 
 

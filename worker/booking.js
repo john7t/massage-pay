@@ -831,7 +831,10 @@ async function ensureUsageLog(env) {
     await env.DB.prepare(`CREATE TABLE IF NOT EXISTS index_open_log (
       id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT, store TEXT, ua TEXT,
       browser TEXT, screen_w INTEGER, screen_h INTEGER, dpr REAL,
-      env TEXT, created_at INTEGER)`).run();
+      env TEXT, theme TEXT, theme_default INTEGER, created_at INTEGER)`).run();
+    // 既有表補主題欄（Chuan 2026-12-27）；已存在會丟錯，忽略
+    try { await env.DB.prepare('ALTER TABLE index_open_log ADD COLUMN theme TEXT').run(); } catch (_e) {}
+    try { await env.DB.prepare('ALTER TABLE index_open_log ADD COLUMN theme_default INTEGER').run(); } catch (_e) {}
     await env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_iol_time ON index_open_log(created_at)').run();
     usageReady = true; return true;
   } catch (_e) { return false; }
@@ -847,12 +850,14 @@ async function usageOpen(req, env, body) {
     return json(req, { ok: true, deduped: true });
   const info = await teacherInfo(env, code);
   const num = (v, mx) => { const n = Math.round(Number(v) || 0); return n > 0 && n <= mx ? n : 0; };
+  const theme = ['snow', 'card', 'classic'].includes(S(body.theme)) ? S(body.theme) : 'snow';
   await env.DB.prepare(
-    'INSERT INTO index_open_log (code,store,ua,browser,screen_w,screen_h,dpr,env,created_at) VALUES (?,?,?,?,?,?,?,?,?)')
+    'INSERT INTO index_open_log (code,store,ua,browser,screen_w,screen_h,dpr,env,theme,theme_default,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)')
     .bind(code, info ? info.store : S(body.store).slice(0, 30),
       S(req.headers.get('User-Agent') || body.ua).slice(0, 300),
       S(body.browser).slice(0, 60), num(body.screenW, 10000), num(body.screenH, 10000),
-      Math.min(10, Math.max(0, Number(body.dpr) || 0)), S(body.env).slice(0, 60), t).run();
+      Math.min(10, Math.max(0, Number(body.dpr) || 0)), S(body.env).slice(0, 60),
+      theme, body.themeDefault ? 1 : 0, t).run();
   return json(req, { ok: true });
 }
 const tpDateOf = ms => new Date(ms + 8 * 3600_000).toISOString().slice(0, 10);
@@ -879,7 +884,7 @@ async function usageStats(req, env, body) {
   const today = todayTp(), yesterday = addDays(today, -1);
   const since = Date.parse(addDays(today, -40) + 'T00:00:00Z') - 8 * 3600_000;
   const rows = await qAll(env,
-    'SELECT code,store,ua,browser,screen_w,screen_h,dpr,env,created_at FROM index_open_log WHERE created_at>? ORDER BY created_at ASC LIMIT 20000', since);
+    'SELECT code,store,ua,browser,screen_w,screen_h,dpr,env,theme,theme_default,created_at FROM index_open_log WHERE created_at>? ORDER BY created_at ASC LIMIT 20000', since);
   const agg = list => ({ pv: list.length, uv: new Set(list.map(r => normCode(r.code))).size });
   const byDate = d => rows.filter(r => tpDateOf(Number(r.created_at)) === d);
   const out = { ok: true, mgr, today: agg(byDate(today)), yesterday: agg(byDate(yesterday)) };
@@ -909,10 +914,11 @@ async function usageStats(req, env, body) {
     const st = S(r.store) || '未分店', c = normCode(r.code);
     if (!storeMap.has(st)) storeMap.set(st, new Map());
     const pm = storeMap.get(st);
-    if (!pm.has(c)) pm.set(c, { code: c, count: 0, times: [], ua: '', browser: '', screenW: 0, screenH: 0, dpr: 0, env: '' });
+    if (!pm.has(c)) pm.set(c, { code: c, count: 0, times: [], ua: '', browser: '', screenW: 0, screenH: 0, dpr: 0, env: '', theme: '', themeDefault: false });
     const p = pm.get(c); p.count++; p.times.push(tpTimeOf(Number(r.created_at)));
     p.ua = S(r.ua); p.browser = S(r.browser); p.screenW = Number(r.screen_w) || 0;
     p.screenH = Number(r.screen_h) || 0; p.dpr = Number(r.dpr) || 0; p.env = S(r.env);
+    p.theme = S(r.theme); p.themeDefault = !!Number(r.theme_default);
   }
   const stores = [...storeMap.entries()].map(([store, pm]) => {
     const people = [...pm.values()].sort((a, b) => Number(a.code) - Number(b.code));
