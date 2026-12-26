@@ -1,4 +1,4 @@
-/* booking.js v1.0-054 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
+/* booking.js v1.0-055 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
    功能：頂部工作狀態滑動開關（沒做事藍 #0077D6 圓鈕左／做事中紅 #E53935 圓鈕右）、自約按鈕小紅點、
          右側自約改老點預約頁（未綁設備前進頁面都是綁自己設備頁；綁自己完成後
          頁面改預約頁，原設定頁收到預約頁最下面，老師端 TG-only：1綁TG 2認領此設備；
@@ -359,9 +359,15 @@
   var state = { busy: null, since: '', pending: 0, ready: false };
   var pill = null, gear = null;
 
+  var pillRenderedKey = '';
   function renderPill() {
     if (!pill) return;
     var busy = !!state.busy;
+    /* v1.14-089:innerHTML 重寫會觸發自己的 MutationObserver→無限迴圈凍結主執行緒(卡骨架)。
+       狀態/語言沒變就不重寫。 */
+    var key = (busy ? '1' : '0') + '|' + (isVi() ? 'vi' : 'zh') + '|' + (state.since || '');
+    if (key === pillRenderedKey && pill.childNodes.length) return;
+    pillRenderedKey = key;
     pill.className = busy ? 'busy' : 'idle'; pill.id = 'bkPill';
     pill.innerHTML = '<span class="knob"></span><span class="lab">' + (busy ? tx('做事中', 'Đang làm') : tx('沒做事', 'Không làm')) + '</span>';
     pill.setAttribute('aria-label', busy ? tx('做事中，點一下切換為沒做事', 'Đang làm, bấm để chuyển sang không làm') : tx('沒做事，點一下切換為做事中', 'Không làm, bấm để chuyển sang đang làm'));
@@ -2103,6 +2109,7 @@
     }
     var heads = document.querySelectorAll('div');
     for (var i = 0; i < heads.length; i++) {
+      if (heads[i].childElementCount) continue; /* v1.14-089:只看葉節點,全頁 textContent 是 O(n²) 會凍結 */
       var t = (heads[i].textContent || '').trim();
       if ((t === '外觀' || t === 'Giao diện') && heads[i].parentNode) {
         var card = document.createElement('div');
@@ -2130,7 +2137,10 @@
       }
     }
   }
-  new MutationObserver(function () { injectUsageCard(); })
-    .observe(document.documentElement, { childList: true, subtree: true });
+  var usageInjectTimer = null;
+  new MutationObserver(function () {
+    if (usageInjectTimer) return; /* 合併連續 mutation,最多 250ms 掃一次 */
+    usageInjectTimer = setTimeout(function () { usageInjectTimer = null; injectUsageCard(); }, 250);
+  }).observe(document.documentElement, { childList: true, subtree: true });
 
 })();
