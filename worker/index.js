@@ -361,7 +361,20 @@ async function coverageView(req, env, body) {
   if (adminOk(req, env) || (env.ADMIN_TOKEN && body.adminToken === env.ADMIN_TOKEN)) {
     role = 'admin';
   } else {
-    const uid = await verifyLine(body.accessToken);
+    let uid = await verifyLine(body.accessToken);
+    if (!uid && body.syncToken) {
+      // CF 網址無 LIFF：主動式認證發的 syncToken 以雜湊查身分（同 booking 憑證）
+      const row = await env.DB.prepare('SELECT code, line_user_id FROM sync_tokens WHERE token_hash=?')
+        .bind(await sha256Hex(String(body.syncToken))).first().catch(() => null);
+      if (row && (!body.code || String(row.code) === String(body.code))) {
+        uid = row.line_user_id || null;
+        if (!uid && row.code) {
+          const tl = await env.DB.prepare('SELECT line_uid AS line_user_id FROM teacher_line WHERE teacher_code=?')
+            .bind(String(row.code)).first().catch(() => null);
+          uid = (tl && tl.line_user_id) || null;
+        }
+      }
+    }
     if (!uid) return json(req, { ok: false, error: 'login_required' }, 401);
     const mgr = await env.DB.prepare('SELECT level, store FROM s2_mgrs WHERE lineUserId=?').bind(uid).first().catch(() => null);
     const usr = await env.DB.prepare('SELECT store, code FROM s2_users WHERE lineUserId=?').bind(uid).first().catch(() => null);

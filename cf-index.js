@@ -1,5 +1,5 @@
 /* cf-index.js — CF 版 index 專屬（只在 workers.dev / localhost 啟用，GitHub 版行為不變）
-   功能：打編號還原 D1 備份 → 第一次登入綁 LINE（綁定後編號下載關閉；已綁信箱者 LINE 綁定前仍可信箱還原）、
+   功能：打編號還原 D1 備份 → 主動式認證綁 LINE（CF 網址不在 LIFF endpoint 下，不走 LINE 登入跳轉）、
          上傳覆蓋檢視（老師看彙總、主管看本店未上傳名單、管理者看全部）。
    GitHub Pages 正式入口不變；此檔在 github.io 上直接 return。 */
 (function () {
@@ -69,18 +69,15 @@
     '<div id="cfCard">' +
     '<div style="display:flex;justify-content:space-between;align-items:center"><h2>支數記錄 CF</h2>' +
     '<button id="cfClose" type="button" style="border:0;background:transparent;font-size:22px;color:' + TH.sub + ';cursor:pointer">✕</button></div>' +
-    '<p>這是 Cloudflare 版（測試入口，正式入口不變）。第一次在這裡使用：打編號還原你的支數記錄，再綁 LINE。' +
-    '<b>綁定後，只打編號就不能再下載</b>，之後用 LINE 登入還原（先前已綁信箱者，LINE 綁定前仍可用編號＋信箱還原）。</p>' +
+    '<p>這是 Cloudflare 版。第一次在這裡使用：打編號還原你的支數記錄，再完成主動式認證綁定 LINE 帳號。</p>' +
     '<label>老師編號</label><input id="cfCode" inputmode="numeric" autocomplete="off" value="' + esc(st0.code || '') + '" placeholder="例如 122">' +
-    '<label>信箱（先前已綁信箱還原時填）</label><input id="cfEmail" type="email" autocomplete="email" value="' + esc(st0.email || '') + '" placeholder="name@example.com">' +
     '<button class="cfBtn" id="cfRestoreCode" type="button">打編號還原</button>' +
-    '<button class="cfBtn alt" id="cfRestoreEmail" type="button">編號＋信箱還原</button>' +
-    '<button class="cfBtn line" id="cfBindLine" type="button">綁定 LINE</button>' +
+    '<button class="cfBtn line" id="cfBindLine" type="button">主動式認證綁定 LINE</button>' +
     '<div id="cfMsg"></div>' +
     '<h3>上傳覆蓋（每日上傳記錄）</h3>' +
-    '<p>老師登入 LINE 後看彙總數字；主管可看本店尚未上傳名單；管理者看全部。</p>' +
-    '<button class="cfBtn" id="cfCoverage" type="button">用 LINE 查看上傳覆蓋</button>' +
-    '<label>管理者密碼（選填，Chuan 用；不儲存）</label><input id="cfAdmin" type="password" autocomplete="off">' +
+    '<p>完成主動式認證後看彙總數字；主管可看本店尚未上傳名單；管理者看全部。</p>' +
+    '<button class="cfBtn" id="cfCoverage" type="button">主動式認證查看上傳覆蓋</button>' +
+    '<label>管理者密碼（選填；不儲存）</label><input id="cfAdmin" type="password" autocomplete="off">' +
     '<button class="cfBtn alt" id="cfCoverageAdmin" type="button">管理者查看全部</button>' +
     '<div id="cfCov"></div>' +
     '</div>';
@@ -94,15 +91,6 @@
     wire();
     /* 本機還沒有設定（CF 新 origin）→ 直接打開還原/綁定面板 */
     if (!settings().code) panel.classList.add('open');
-    /* LINE 登入跳轉回來後，若有待綁定/待看覆蓋，自動接續 */
-    try {
-      var pend = sessionStorage.getItem('cf-pending');
-      if (pend && /access_token=/.test(location.hash)) {
-        sessionStorage.removeItem('cf-pending');
-        panel.classList.add('open');
-        setTimeout(function () { if (pend === 'bind') bindLine(); else loadCoverage(false); }, 600);
-      }
-    } catch (_e) {}
   }
 
   function msg(t, ok) {
@@ -111,7 +99,6 @@
     el.style.color = ok ? '#059669' : '#dc2626';
   }
   function code() { return (document.getElementById('cfCode').value || '').trim(); }
-  function email() { return (document.getElementById('cfEmail').value || '').trim().toLowerCase(); }
   function busy(id, on, label) {
     var b = document.getElementById(id); if (!b) return;
     b.disabled = !!on; if (label) b.textContent = label;
@@ -120,18 +107,18 @@
   var ERR = {
     unknown_code: '找不到這個編號，請確認編號正確。',
     not_found: '這個編號還沒有上傳記錄（舊版還沒開過，或上傳失敗）。先回正式版開一次，等每日上傳後再來。',
-    already_bound: '這個編號已經綁定過，只打編號不能下載。請綁定 LINE 後用 LINE 還原（先前已綁信箱者可用編號＋信箱還原）；忘記綁哪個請找主管重置。',
-    forbidden: '編號下載目前關閉，請找主管。',
+    already_bound: '這個編號已經綁定 LINE 帳號，請用主動式認證驗證後還原。',
+    forbidden: '編號下載目前關閉，請改用主動式認證。',
     rate_limited: '嘗試太多次，請一小時後再試。',
     bad_email: '信箱格式不正確。',
     email_bound_other_code: '這個信箱已綁其他編號。',
     code_bound_other_email: '這個編號已綁其他信箱。',
     code_bound_other_line: '這個編號已綁其他 LINE。',
     line_bound_other_code: '這個 LINE 已綁其他編號。',
-    known_conflict: '這個 LINE 先前對照到其他編號，請找主管確認。',
+    known_conflict: '這個 LINE 先前對照到其他編號，請確認編號後再試。',
     no_backup: '這個編號還沒有上傳記錄，先回正式版開一次再綁定。',
     line_verify_failed: 'LINE 驗證失敗，請重新登入 LINE 再試。',
-    login_required: '請先登入 LINE。',
+    login_required: '請先完成主動式認證。',
     not_registered: '這個 LINE 還沒登記人員資料，看不到覆蓋數據。',
     unauthorized: '管理者密碼不正確。',
   };
@@ -139,43 +126,37 @@
 
   async function restore(method) {
     if (!code()) return msg('請先打編號。');
-    if (method === 'email' && !email()) return msg('請填信箱。');
-    var id = method === 'email' ? 'cfRestoreEmail' : 'cfRestoreCode';
+    var id = 'cfRestoreCode';
     busy(id, true, '還原中…'); msg('');
     try {
-      var r = await M.d1BackupFetch(code(), method, method === 'email' ? { email: email() } : {});
+      var r = await M.d1BackupFetch(code(), method, {});
       if (!r || !r.ok) { msg(errText(r)); return; }
       M.restorePersonalBackup(r.parsed);
       try {
         localStorage.setItem('activated-' + code(), JSON.stringify({ deviceId: M.getDeviceId ? M.getDeviceId() : '', ts: Date.now() }));
       } catch (_e) {}
-      msg('✓ 已還原（備份時間 ' + new Date(r.updatedAt).toLocaleString('zh-TW') + '）。\n第一次登入請完成綁定：按「綁定 LINE」。綁定後只打編號不能再下載。綁完重新整理即可開始使用。', true);
+      msg('✓ 已還原（備份時間 ' + new Date(r.updatedAt).toLocaleString('zh-TW') + '）。\n請再完成主動式認證綁定 LINE 帳號，綁完重新整理即可開始使用。', true);
     } catch (e) { msg('還原失敗：' + String(e && e.message || e)); }
-    finally { busy(id, false, method === 'email' ? '編號＋信箱還原' : '打編號還原'); }
+    finally { busy(id, false, '打編號還原'); }
   }
 
-  async function lineToken(pending) {
-    if (typeof liff === 'undefined') throw new Error('LINE SDK 未載入');
-    await liff.init({ liffId: M.INDEX_LIFF_ID });
-    if (!liff.isLoggedIn()) {
-      try { sessionStorage.setItem('cf-pending', pending); } catch (_e) {}
-      liff.login({ redirectUri: location.href.split('#')[0] });
-      return null;
-    }
-    return liff.getAccessToken();
+  /* CF 網址沒有 LIFF：主動式認證貼碼驗證，不走 LINE 登入跳轉（會 404） */
+  function activeAuth(onDone) {
+    if (!window.__onboardLineFallback) { msg('主動式認證載入中，請稍後再試。'); return; }
+    window.__onboardLineFallback('zh', onDone, 'index');
   }
-
-  async function bindLine() {
+  function bindLine() {
     if (!code()) return msg('請先打編號。');
-    busy('cfBindLine', true, '綁定中…'); msg('');
-    try {
-      var tok = await lineToken('bind');
-      if (!tok) return; /* 已跳轉 LINE 登入 */
-      var r = await M.d1BindLine(code(), tok);
-      if (r && r.ok) msg('✓ LINE 綁定完成。之後只打編號不能下載；換裝置用 LINE 登入還原。重新整理即可使用。', true);
-      else msg(errText(r));
-    } catch (e) { msg('LINE 綁定失敗：' + String(e && e.message || e) + '。請重新登入 LINE 再試。'); }
-    finally { busy('cfBindLine', false, '綁定 LINE'); }
+    msg('');
+    activeAuth(function (boundCode) {
+      if (boundCode && String(boundCode) !== code()) { msg('這個 LINE 已綁其他編號。'); return; }
+      if (boundCode) { msg('✓ LINE 綁定完成。重新整理即可使用。', true); return; }
+      if (!window.__onboardActiveBind) { msg('主動式認證載入中，請稍後再試。'); return; }
+      window.__onboardActiveBind(code(), settings().store || settings().storeSel || '', 'zh').then(function (j) {
+        if (j && (j.ok || j.skipped)) msg('✓ LINE 綁定完成。重新整理即可使用。', true);
+        else msg((j && j.message) || errText(j));
+      });
+    });
   }
 
   function renderCoverage(d) {
@@ -218,9 +199,18 @@
         if (!pw) { msg('請填管理者密碼。'); return; }
         body.adminToken = pw;
       } else {
-        var tok = await lineToken('coverage');
-        if (!tok) return;
-        body.accessToken = tok;
+        var syncToken = '';
+        try { syncToken = localStorage.getItem('d1-sync-token') || ''; } catch (_e) {}
+        if (!syncToken) {
+          busy(id, false, '主動式認證查看上傳覆蓋');
+          activeAuth(function () {
+            var t2 = ''; try { t2 = localStorage.getItem('d1-sync-token') || ''; } catch (_e) {}
+            if (t2) loadCoverage(false); else msg('請先完成主動式認證綁定 LINE 帳號，再查看上傳覆蓋。');
+          });
+          return;
+        }
+        body.syncToken = syncToken;
+        body.code = code();
       }
       var r = await origFetch(API + '/api/coverage', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
@@ -229,12 +219,11 @@
       if (!j || !j.ok) { msg(errText(j)); return; }
       renderCoverage(j);
     } catch (e) { msg('覆蓋數據載入失敗：' + String(e && e.message || e)); }
-    finally { busy(id, false, useAdmin ? '管理者查看全部' : '用 LINE 查看上傳覆蓋'); }
+    finally { busy(id, false, useAdmin ? '管理者查看全部' : '主動式認證查看上傳覆蓋'); }
   }
 
   function wire() {
     document.getElementById('cfRestoreCode').onclick = function () { restore('code'); };
-    document.getElementById('cfRestoreEmail').onclick = function () { restore('email'); };
     document.getElementById('cfBindLine').onclick = bindLine;
     document.getElementById('cfCoverage').onclick = function () { loadCoverage(false); };
     document.getElementById('cfCoverageAdmin').onclick = function () { loadCoverage(true); };

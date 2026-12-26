@@ -1411,6 +1411,29 @@
     } else finishIfBound(function () { if (!finished) generate(); });
   }
   window.__onboardLineFallback = obFallback;
+  /* CF 歡迎頁直接顯示主動式認證入口（不藏在 LINE 登入失敗後） */
+  function cfWelcomeActiveBtn() {
+    if (!/\.workers\.dev$/i.test(location.hostname || '')) return;
+    if (document.getElementById('cfWelcomeActive')) return;
+    var btns = document.querySelectorAll('button');
+    for (var i = 0; i < btns.length; i++) {
+      var t = (btns[i].textContent || '').trim();
+      if (t === '登入 LINE 帳號後開始使用' || t === 'Đăng nhập LINE để bắt đầu sử dụng') {
+        var vi = t.indexOf('Đăng') === 0;
+        var b = document.createElement('button');
+        b.id = 'cfWelcomeActive'; b.type = 'button';
+        b.textContent = vi ? 'Không đăng nhập LINE được? Xác thực chủ động' : '無法完成 LINE 登入？改以主動式認證方式驗證';
+        b.style.cssText = 'display:block;width:100%;box-sizing:border-box;border:1.5px solid #cfe3f2;cursor:pointer;background:#fff;color:#0b84c6;text-align:center;font-size:15.5px;font-weight:700;border-radius:16px;padding:13px;margin-top:11px';
+        b.addEventListener('click', function () { btns[i].click(); });
+        btns[i].parentNode.insertBefore(b, btns[i].nextSibling);
+        return;
+      }
+    }
+  }
+  if (/\.workers\.dev$/i.test(location.hostname || '')) {
+    new MutationObserver(cfWelcomeActiveBtn).observe(document.documentElement, { childList: true, subtree: true });
+    setTimeout(cfWelcomeActiveBtn, 300);
+  }
   function obRetryPanel(lang, onProceed) {
     var vi = lang === 'vi';
     var old = document.getElementById('obRetry'); if (old) old.remove();
@@ -1427,6 +1450,13 @@
     });
   }
   window.__onboardLineLogin = function (lang, onProceed, opts) {
+    /* CF 網址不在 LIFF endpoint 下，liff.login 會跳 404（Chuan 2026-12-26）：
+       workers.dev 直接走主動式認證，不再嘗試 LINE 登入跳轉。 */
+    if (/\.workers\.dev$/i.test(location.hostname || '')) {
+      bpStep('welcome', { step: 'cf-active-auth', lang: lang || 'zh' });
+      obFallback(lang, onProceed);
+      return;
+    }
     bpStep('welcome', { step: 'line-login', lang: lang || 'zh', returned: !!(opts && opts.returned) });
     var M = window.MP || {};
     try { localStorage.setItem('onboard-flow-marker', 'initial'); } catch (e) {}
