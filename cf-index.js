@@ -61,7 +61,7 @@
   document.head.appendChild(style);
 
   var fab = document.createElement('button');
-  fab.id = 'cfFab'; fab.type = 'button'; fab.textContent = '支數記錄 CF';
+  fab.id = 'cfFab'; fab.type = 'button'; fab.textContent = '上傳覆蓋';
   var panel = document.createElement('div');
   panel.id = 'cfPanel';
   var st0 = settings();
@@ -69,11 +69,7 @@
     '<div id="cfCard">' +
     '<div style="display:flex;justify-content:space-between;align-items:center"><h2>支數記錄 CF</h2>' +
     '<button id="cfClose" type="button" style="border:0;background:transparent;font-size:22px;color:' + TH.sub + ';cursor:pointer">✕</button></div>' +
-    '<p>這是 Cloudflare 版。第一次在這裡使用：打編號還原你的支數記錄，再完成主動式認證綁定 LINE 帳號。</p>' +
-    '<label>老師編號</label><input id="cfCode" inputmode="numeric" autocomplete="off" value="' + esc(st0.code || '') + '" placeholder="例如 122">' +
-    '<button class="cfBtn" id="cfRestoreCode" type="button">打編號還原</button>' +
-    '<button class="cfBtn line" id="cfBindLine" type="button">主動式認證綁定 LINE</button>' +
-    '<div id="cfMsg"></div>' +
+    '<p>登入與綁定比照正式版：在歡迎頁完成 LINE 登入或主動式認證即可，這裡只看上傳覆蓋。</p>' +
     '<h3>上傳覆蓋（每日上傳記錄）</h3>' +
     '<p>完成主動式認證後看彙總數字；主管可看本店尚未上傳名單；管理者看全部。</p>' +
     '<button class="cfBtn" id="cfCoverage" type="button">主動式認證查看上傳覆蓋</button>' +
@@ -89,8 +85,6 @@
     panel.addEventListener('click', function (e) { if (e.target === panel) panel.classList.remove('open'); });
     document.getElementById('cfClose').onclick = function () { panel.classList.remove('open'); };
     wire();
-    /* 本機還沒有設定（CF 新 origin）→ 直接打開還原/綁定面板 */
-    if (!settings().code) panel.classList.add('open');
   }
 
   function msg(t, ok) {
@@ -98,7 +92,7 @@
     el.textContent = t || '';
     el.style.color = ok ? '#059669' : '#dc2626';
   }
-  function code() { return (document.getElementById('cfCode').value || '').trim(); }
+  function code() { return String(settings().code || '').trim(); }
   function busy(id, on, label) {
     var b = document.getElementById(id); if (!b) return;
     b.disabled = !!on; if (label) b.textContent = label;
@@ -124,39 +118,10 @@
   };
   function errText(r) { return (r && ERR[r.error]) || ('失敗：' + ((r && r.error) || '無回應')); }
 
-  async function restore(method) {
-    if (!code()) return msg('請先打編號。');
-    var id = 'cfRestoreCode';
-    busy(id, true, '還原中…'); msg('');
-    try {
-      var r = await M.d1BackupFetch(code(), method, {});
-      if (!r || !r.ok) { msg(errText(r)); return; }
-      M.restorePersonalBackup(r.parsed);
-      try {
-        localStorage.setItem('activated-' + code(), JSON.stringify({ deviceId: M.getDeviceId ? M.getDeviceId() : '', ts: Date.now() }));
-      } catch (_e) {}
-      msg('✓ 已還原（備份時間 ' + new Date(r.updatedAt).toLocaleString('zh-TW') + '）。\n請再完成主動式認證綁定 LINE 帳號，綁完重新整理即可開始使用。', true);
-    } catch (e) { msg('還原失敗：' + String(e && e.message || e)); }
-    finally { busy(id, false, '打編號還原'); }
-  }
-
   /* CF 網址沒有 LIFF：主動式認證貼碼驗證，不走 LINE 登入跳轉（會 404） */
   function activeAuth(onDone) {
     if (!window.__onboardLineFallback) { msg('主動式認證載入中，請稍後再試。'); return; }
     window.__onboardLineFallback('zh', onDone, 'index');
-  }
-  function bindLine() {
-    if (!code()) return msg('請先打編號。');
-    msg('');
-    activeAuth(function (boundCode) {
-      if (boundCode && String(boundCode) !== code()) { msg('這個 LINE 已綁其他編號。'); return; }
-      if (boundCode) { msg('✓ LINE 綁定完成。重新整理即可使用。', true); return; }
-      if (!window.__onboardActiveBind) { msg('主動式認證載入中，請稍後再試。'); return; }
-      window.__onboardActiveBind(code(), settings().store || settings().storeSel || '', 'zh').then(function (j) {
-        if (j && (j.ok || j.skipped)) msg('✓ LINE 綁定完成。重新整理即可使用。', true);
-        else msg((j && j.message) || errText(j));
-      });
-    });
   }
 
   function renderCoverage(d) {
@@ -223,8 +188,6 @@
   }
 
   function wire() {
-    document.getElementById('cfRestoreCode').onclick = function () { restore('code'); };
-    document.getElementById('cfBindLine').onclick = bindLine;
     document.getElementById('cfCoverage').onclick = function () { loadCoverage(false); };
     document.getElementById('cfCoverageAdmin').onclick = function () { loadCoverage(true); };
   }
