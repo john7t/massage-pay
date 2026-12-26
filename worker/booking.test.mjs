@@ -412,7 +412,7 @@ const obClaimBound = r.data.claimToken, obCodeBound = r.data.pasteText;
 r = await call('/api/booking/onboard/claim', { claimToken: obClaimBound });
 ok('貼碼前 claim pending', r.data.ok && r.data.state === 'pending');
 ok('已綁 userId 貼碼', await handleBookingLineEvent(env, lineEv('Uteacher122', obCodeBound)) === true
-  && JSON.stringify(sent.line.at(-1)).includes('已綁定 122 號老師'));
+  && JSON.stringify(sent.line.at(-1)).includes('已綁定 龍山寺店 122 號老師'));
 r = await call('/api/booking/onboard/claim', { claimToken: obClaimBound });
 ok('綁過照 LINE 登入流程帶編號+syncToken', r.data.ok && r.data.state === 'bound'
   && r.data.code === '122' && !!r.data.syncToken, JSON.stringify(r.data));
@@ -428,14 +428,15 @@ ok('webhook 處理中 claim pending（不回 bound 空編號）', r.data.ok && r
 db.prepare("UPDATE bind_codes SET used_at=NULL WHERE value=?").run(obCode13);
 const orderBefore13 = sent.order.length;
 ok('13 已綁 userId 貼碼回覆', await handleBookingLineEvent(env, lineEv('Uteacher13', '綁定碼 ' + obCode13)) === true
-  && JSON.stringify(sent.line.at(-1)).includes('已綁定 13 號老師'));
+  && JSON.stringify(sent.line.at(-1)).includes('已綁定 龍山寺店 13 號老師'));
 ok('LINE 回覆先於 TG 通知（replyToken 不被 TG 拖慢）',
   sent.order.slice(orderBefore13).join(',') === 'line,tg', sent.order.slice(orderBefore13).join(','));
 r = await call('/api/booking/onboard/claim', { claimToken: obClaim13 });
 ok('13 claim 帶編號 bound', r.data.ok && r.data.state === 'bound' && r.data.code === '13', JSON.stringify(r.data));
-r = await call('/api/booking/onboard/line-code', {});
+r = await call('/api/booking/onboard/line-code', { code: '126' });
 const obClaimNew = r.data.claimToken;
-ok('未綁 userId 貼碼', await handleBookingLineEvent(env, lineEv('UnewTeacher', r.data.pasteText)) === true
+ok('未綁 userId 貼碼回覆含分店+編號認人', await handleBookingLineEvent(env, lineEv('UnewTeacher', r.data.pasteText)) === true
+  && JSON.stringify(sent.line.at(-1)).includes('驗證完成（龍山寺店 126 號老師）')
   && JSON.stringify(sent.line.at(-1)).includes('填寫老師編號'));
 r = await call('/api/booking/onboard/claim', { claimToken: obClaimNew });
 ok('沒綁過進填表（發 onboardToken）', r.data.ok && r.data.state === 'unbound' && !!r.data.onboardToken,

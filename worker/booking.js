@@ -139,6 +139,13 @@ async function teacherInfo(env, codeRaw) {
   return null;
 }
 
+// LINE 回覆認人標籤：分店+編號（官方帳號 app 直接認出是誰；查不到分店只給編號）
+async function teacherLabel(env, code) {
+  const info = code ? await teacherInfo(env, code) : null;
+  const store = info ? S(info.store).trim() : '';
+  return (store ? store + ' ' : '') + normCode(code) + ' 號老師';
+}
+
 // ---------- 上下工（在店資訊） ----------
 // 來源：index 每日上傳 D1 的 personal_backups.profile_json（settings.workStart/workEnd，
 // 在店資訊填寫）；取最新年度一筆。無資料 fallback 名片預設 09:00~21:00 並標 source。
@@ -957,13 +964,17 @@ export async function handleBooking(req, env, ctx, url) {
     if (rl.error) return err(req, rl.error, rl.message, rl.status);
     const claimToken = randAlnum(32);
     const claimHash = 'claim:' + await sha256Hex(claimToken);
+    // 本機已知編號（搬家彈窗/設定頁）帶 hint，貼碼回覆可寫分店+編號認人；
+    // hint 只供回覆顯示，不作綁定依據（綁定仍以貼碼 userId 查到的已綁編號為準）。
+    const hintInfo = body.code ? await teacherInfo(env, body.code) : null;
+    const hintMarker = hintInfo ? 'hint:' + hintInfo.code : '';
     const expiresAt = now() + BIND_TTL_MS;
     let value = '';
     for (let i = 0; i < 30 && !value; i++) {
       const cand = randDigits(6);
       try {
         await env.DB.prepare('INSERT INTO bind_codes (value,alt_value,teacher_code,purpose,expires_at,used_at,created_at,claim_alt) VALUES (?,?,?,?,?,NULL,?,?)')
-          .bind(cand, claimHash, '', 'line-onboard', expiresAt, now(), claimHash).run();
+          .bind(cand, claimHash, hintMarker, 'line-onboard', expiresAt, now(), claimHash).run();
         value = cand;
       } catch (_e) { /* 撞碼重試 */ }
     }
@@ -991,7 +1002,7 @@ export async function handleBooking(req, env, ctx, url) {
     const marker = S(row.teacher_code);
     // webhook 已 consume（used_at 有值）但 teacher_code 尚未寫入的競態窗：
     // 回 pending 讓前端續查，不可回 bound+空編號（13 切回碼變新碼真因之一）
-    if (!marker) return json(req, { ok: true, state: 'pending' });
+    if (!marker || marker.startsWith('hint:')) return json(req, { ok: true, state: 'pending' });
     if (marker.startsWith('uid:')) {
       const uid = marker.slice(4);
       const onboardToken = randAlnum(32);
@@ -1516,14 +1527,20 @@ export async function handleBookingLineEvent(env, ev) {
     }
     if (r.row.purpose === 'line-onboard') {
       const boundCode = await boundCodeByUid(env, uid);
+      const hintCode = S(r.row.teacher_code).startsWith('hint:')
+        ? normCode(S(r.row.teacher_code).slice(5)) : '';
+      const labelCode = boundCode || hintCode;
+      const label = labelCode ? await teacherLabel(env, labelCode) : '';
       await env.DB.prepare('UPDATE bind_codes SET teacher_code=? WHERE value=?')
         .bind(boundCode || ('uid:' + uid), r.row.value).run();
       // 先回 LINE 再發 TG：backfill 會算搬家進度+發 TG，拖慢會讓 replyToken
       // 失效/老師以為沒回應（13 第一次貼碼 LINE 無回應、TG 卻已發），
       // 且 teacher_code 未寫入前切回網頁 claim 會拿到空編號。
       await replyText(env, ev.replyToken, boundCode
-        ? `✅ 驗證完成，你的 LINE 已綁定 ${boundCode} 號老師，請回網頁繼續。`
-        : '✅ 驗證完成，請回網頁填寫老師編號與分店完成綁定。');
+        ? `✅ 驗證完成，你的 LINE 已綁定 ${label}，請回網頁繼續。`
+        : label
+          ? `✅ 驗證完成（${label}），請回網頁填寫老師編號與分店完成綁定。`
+          : '✅ 驗證完成，請回網頁填寫老師編號與分店完成綁定。');
       if (boundCode) await backfillTeacherLine(env, boundCode, uid);
       return true;
     }
@@ -1549,9 +1566,10 @@ export async function handleBookingLineEvent(env, ev) {
         ? `\n✈️ 預約通知走 Telegram，如尚未綁定請加入完成綁定（10 分鐘內有效）：\n${inv.url}\n或加入 bot 後輸入個人唯一碼：${inv.alt}`
         : `\n✈️ 加入 Telegram 預約通知 bot 後，輸入個人唯一碼完成綁定（10 分鐘內有效）：${inv.alt}`;
     } catch (_e) {}
+    const label2 = await teacherLabel(env, code);
     await replyText(env, ev.replyToken, reclaim
-      ? `✅ ${code} 號老師，${rowSpec.label}正確！這個設備已認領綁定，請回預約設定頁查看。`
-      : `✅ ${code} 號老師，${rowSpec.label}正確！LINE 主動式認證完成（備份認證），客人配對碼已可使用。${tgLine}`);
+      ? `✅ ${label2}，${rowSpec.label}正確！這個設備已認領綁定，請回預約設定頁查看。`
+      : `✅ ${label2}，${rowSpec.label}正確！LINE 主動式認證完成（備份認證），客人配對碼已可使用。${tgLine}`);
     if (!reclaim) await notifyAdminEvent(env, code, 'bind-line', 'LINE 綁定完成', envExtra(await latestBindEnv(env, code)));
     return true;
   }

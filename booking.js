@@ -1554,7 +1554,7 @@
       setTimeout(function () { wrap.remove(); if (onProceed) onProceed(codeOut); }, 600);
     }
     function generate() {
-      obApi('/api/booking/onboard/line-code', {}).then(function (j) {
+      obApi('/api/booking/onboard/line-code', { code: code() || '' }).then(function (j) {
         if (!j.ok) throw new Error(j.message || T.fail);
         obClaim = j.claimToken || '';
         pending = { value: String(j.bindCode || ''), pasteText: j.pasteText || ('綁定碼 ' + String(j.bindCode || '')) };
