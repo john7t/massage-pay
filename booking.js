@@ -1,4 +1,4 @@
-/* booking.js v1.0-053 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
+/* booking.js v1.0-054 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
    功能：頂部工作狀態滑動開關（沒做事藍 #0077D6 圓鈕左／做事中紅 #E53935 圓鈕右）、自約按鈕小紅點、
          右側自約改老點預約頁（未綁設備前進頁面都是綁自己設備頁；綁自己完成後
          頁面改預約頁，原設定頁收到預約頁最下面，老師端 TG-only：1綁TG 2認領此設備；
@@ -36,6 +36,29 @@
 
   function settings() { try { return JSON.parse(localStorage.getItem('app-settings') || 'null') || {}; } catch (e) { return {}; } }
   function code() { return String(settings().code || ''); }
+  function isVi() { return settings().lang === 'vi'; }
+  function tx(zh, vi) { return isVi() ? vi : zh; }
+  function storeTx(store) {
+    if (!isVi()) return store || '';
+    return { '龍山寺店': 'Chi nhánh Longshan', '東門店': 'Chi nhánh Đông Môn',
+      '古亭店': 'Chi nhánh Guting', '公館店': 'Chi nhánh Gongguan' }[store] || store || '';
+  }
+  function itemTx(item) {
+    var t = String(item || '');
+    if (!isVi()) return t;
+    return t.replace(/腳底\+身體按摩/g, 'Massage chân + cơ thể')
+      .replace(/腳底按摩/g, 'Massage chân').replace(/身體按摩/g, 'Massage cơ thể')
+      .replace(/刮痧/g, 'Cạo gió').replace(/拔罐/g, 'Giác hơi').replace(/修腳皮/g, 'Chăm sóc da chân')
+      .replace(/分鐘/g, 'phút').replace(/(\d+)\s*分/g, '$1 phút');
+  }
+  function errTx(e, zh, vi) {
+    var m = String(e && e.message || '');
+    if (isVi() && /[\u3400-\u9fff]/.test(m)) return vi;
+    return m || tx(zh, vi);
+  }
+  function codeLabelTx(label) {
+    return tx(label, label === '確認碼' ? 'Mã xác nhận' : label === '綁定碼' ? 'Mã liên kết' : label);
+  }
   /* 綁定暫存註記（Chuan 2026-12-25）：綁定完成寫 localStorage，下次先讀暫存，
      有註記且編號相符就不跳搬家彈窗，不依賴後端判定（後端判定不一致曾造成循環）。
      後端判定已綁時補寫；登出（my-line-logout）或換編號清註記。 */
@@ -340,9 +363,9 @@
     if (!pill) return;
     var busy = !!state.busy;
     pill.className = busy ? 'busy' : 'idle'; pill.id = 'bkPill';
-    pill.innerHTML = '<span class="knob"></span><span class="lab">' + (busy ? '做事中' : '沒做事') + '</span>';
-    pill.setAttribute('aria-label', busy ? '做事中，點一下切換為沒做事' : '沒做事，點一下切換為做事中');
-    pill.title = busy && state.since ? '自 ' + state.since + ' 開始，點一下切換' : '點一下切換做事中／沒做事';
+    pill.innerHTML = '<span class="knob"></span><span class="lab">' + (busy ? tx('做事中', 'Đang làm') : tx('沒做事', 'Không làm')) + '</span>';
+    pill.setAttribute('aria-label', busy ? tx('做事中，點一下切換為沒做事', 'Đang làm, bấm để chuyển sang không làm') : tx('沒做事，點一下切換為做事中', 'Không làm, bấm để chuyển sang đang làm'));
+    pill.title = busy && state.since ? tx('自 ', 'Từ ') + state.since + tx(' 開始，點一下切換', ', bấm để chuyển') : tx('點一下切換做事中／沒做事', 'Bấm để chuyển đang làm / không làm');
   }
   function renderBadge() {
     var btns = document.querySelectorAll('.ch-fb');
@@ -371,7 +394,7 @@
     }).catch(function () { /* 後端未上線時不打擾首頁，維持上次顯示 */ });
   }
   function toggle() {
-    if (!code()) { alert('請先設定老師編號'); return; }
+    if (!code()) { alert(tx('請先設定老師編號', 'Vui lòng cài mã giáo viên trước')); return; }
     doToggle(); /* 未綁定也能直接切，狀態以編號存 D1，綁定後延續 */
   }
   function doToggle() {
@@ -380,7 +403,7 @@
     state.busy = next; state.since = next ? state.since : ''; renderPill();
     api('/api/booking/teacher/status/set', { busy: next }).then(function (j) {
       state.busy = !!(j.status && j.status.busy); state.since = (j.status && j.status.sinceText) || ''; renderPill();
-    }).catch(function () { state.busy = prev; state.since = prevSince; renderPill(); alert('狀態切換失敗，請檢查網路後再試'); });
+    }).catch(function () { state.busy = prev; state.since = prevSince; renderPill(); alert(tx('狀態切換失敗，請檢查網路後再試', 'Chuyển trạng thái thất bại, vui lòng kiểm tra mạng rồi thử lại')); });
   }
   function inject() {
     var cd = document.querySelector('.ch-hd button.cd');
@@ -389,14 +412,14 @@
       pill.addEventListener('click', function (e) { e.stopPropagation(); toggle(); });
       cd.parentNode.insertBefore(pill, cd.nextSibling);
       gear = document.createElement('button'); gear.type = 'button'; gear.id = 'bkGear'; gear.textContent = '⚙';
-      gear.title = '預約設定'; gear.setAttribute('aria-label', '預約設定');
+      gear.title = tx('預約設定', 'Cài đặt đặt lịch'); gear.setAttribute('aria-label', gear.title);
       gear.addEventListener('click', function (e) { e.stopPropagation(); openSettings(true); });
       pill.parentNode.insertBefore(gear, pill); /* ⚙ 在狀態左邊，狀態置右 */
       renderPill(); refreshStatus();
     }
     renderBadge();
   }
-  new MutationObserver(function () { inject(); }).observe(document.documentElement, { childList: true, subtree: true });
+  new MutationObserver(function () { inject(); renderPill(); }).observe(document.documentElement, { childList: true, subtree: true });
   if (document.readyState !== 'loading') inject(); else document.addEventListener('DOMContentLoaded', inject);
   setInterval(refreshStatus, 60000);
 
@@ -407,7 +430,7 @@
   var tgJoinClicked = false, tgCheckUntil = 0, tgCheckMsg = '', tgCheckTimer = null;
   function fmtPair(c) { c = String(c || '').replace(/\s/g, ''); return c.length === 8 ? c.slice(0, 4) + ' ' + c.slice(4) : c; }
   function copyText(t, btn) {
-    function done() { if (btn) { var o = btn.textContent; btn.textContent = '已複製 ✓'; setTimeout(function () { btn.textContent = o; }, 1500); } }
+    function done() { if (btn) { var o = btn.textContent; btn.textContent = tx('已複製 ✓', 'Đã sao chép ✓'); setTimeout(function () { btn.textContent = o; }, 1500); } }
     if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(done).catch(function () { fallback(); });
     else fallback();
     function fallback() { var ta = document.createElement('textarea'); ta.value = t; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); } catch (e) {} ta.remove(); done(); }
@@ -418,7 +441,7 @@
   }
 
   function noticeHtml() {
-    var vi = settings().lang === 'vi';
+    var vi = isVi();
     var paras = vi ? [
       'Gần đây có thêm trang đặt lịch cho khách quen. Trang đặt lịch không mở cho tất cả khách, vì quầy lễ tân sẽ không chủ động xác nhận giúp. Sau khi khách quen để lại tin nhắn muốn đặt lịch, giáo viên vẫn cần tự xác nhận với quầy lễ tân xem thời gian khách muốn đặt có được không.',
       'Chủ yếu là trang đặt lịch khách quen này dùng để giáo viên mỗi ngày trước khi vào ca hỏi quầy lễ tân hôm nay có khách quen nào không, nếu có thì ghi lại thời gian và liệu trình của khách quen, nhập vào trang đặt lịch này. Ngoài ra giáo viên nhập thêm thông tin ngày nghỉ của mình, như vậy khách quen có thể xem trên trang: 1. Hôm nay bạn có đi làm không 2. Lát nữa bạn có nhận khách được không',
@@ -467,19 +490,19 @@
     /* 自約＝老點預約頁：未綁設備前只顯示綁自己設備頁；綁自己完成後上方是預約頁，
        原設定頁（綁自己收合／給客人綁定／LINE 備份／說明）收到預約頁最下面。 */
     overlay.innerHTML =
-      '<div class="top"><div class="brand">雲心閣 <span>養生會館</span></div>' +
+      '<div class="top"><div class="brand">' + tx('雲心閣', 'Yun Xin Ge') + ' <span>' + tx('養生會館', 'Trung tâm dưỡng sinh') + '</span></div>' +
       '<div style="display:flex;align-items:center;gap:10px"><b style="color:' + TH.accent + '">#' + esc(code() || '—') + '</b>' +
-      '<button class="x" id="bkClose" aria-label="關閉">✕</button></div></div>' +
-      '<div id="bkBooking"><div class="card"><div class="sub">載入中…</div></div></div>' +
+      '<button class="x" id="bkClose" aria-label="' + tx('關閉', 'Đóng') + '">✕</button></div></div>' +
+      '<div id="bkBooking"><div class="card"><div class="sub">' + tx('載入中…', 'Đang tải…') + '</div></div></div>' +
       '<div id="bkSettingsWrap" style="display:none">' +
-      '<div class="card" id="bkSettingsHead"><h1>老點預約設定（測試版）</h1><div class="sub">客人透過 LINE 官方帳號預約，<b>不用加老師私人 LINE</b>。</div></div>' +
+      '<div class="card" id="bkSettingsHead"><h1>' + tx('老點預約設定（測試版）', 'Cài đặt đặt lịch khách quen (bản thử)') + '</h1><div class="sub">' + tx('客人透過 LINE 官方帳號預約，<b>不用加老師私人 LINE</b>。', 'Khách đặt lịch qua tài khoản LINE chính thức, <b>không cần thêm LINE riêng của giáo viên</b>.') + '</div></div>' +
       '<div class="card white" id="bkSelfCard"><div id="bkSelf"></div></div>' +
-      '<div class="card" id="bkPairCard" style="display:none"><span class="tag">給客人綁定</span><div id="bkPair"></div></div>' +
+      '<div class="card" id="bkPairCard" style="display:none"><span class="tag">' + tx('給客人綁定', 'Liên kết cho khách') + '</span><div id="bkPair"></div></div>' +
       '<div class="card" id="bkLineCard"><div id="bkLine"></div></div>' +
       '<div id="bkNoticeWrap">' + noticeHtml() + '</div>' +
-      '<div class="card" id="bkBpCard"><span class="tag">綁定進度（主管）</span>' +
-      '<div class="sub" style="margin:8px 0">查看每位老師綁定卡在哪一步、哪一步一直循環（近 7 天）。僅主管可看。</div>' +
-      '<button class="btn" id="bkBpLoad">載入綁定進度</button><div id="bkBpList"></div></div>' +
+      '<div class="card" id="bkBpCard"><span class="tag">' + tx('綁定進度（主管）', 'Tiến độ liên kết (quản lý)') + '</span>' +
+      '<div class="sub" style="margin:8px 0">' + tx('查看每位老師綁定卡在哪一步、哪一步一直循環（近 7 天）。僅主管可看。', 'Xem mỗi giáo viên đang kẹt ở bước liên kết nào, bước nào lặp lại (7 ngày gần nhất). Chỉ quản lý xem được.') + '</div>' +
+      '<button class="btn" id="bkBpLoad">' + tx('載入綁定進度', 'Tải tiến độ liên kết') + '</button><div id="bkBpList"></div></div>' +
       '</div>' +
       '<div class="err" id="bkErr"></div>';
     document.body.appendChild(overlay);
@@ -522,46 +545,46 @@
   }
 
   function bpStuckText(ms) {
-    if (!ms) return '已完成';
+    if (!ms) return tx('已完成', 'Đã hoàn tất');
     var m = Math.floor(ms / 60000);
-    if (m < 60) return '停留 ' + m + ' 分鐘';
+    if (m < 60) return tx('停留 ', 'Dừng ') + m + tx(' 分鐘', ' phút');
     var h = Math.floor(m / 60);
-    if (h < 24) return '停留 ' + h + ' 小時';
-    return '停留 ' + Math.floor(h / 24) + ' 天';
+    if (h < 24) return tx('停留 ', 'Dừng ') + h + tx(' 小時', ' giờ');
+    return tx('停留 ', 'Dừng ') + Math.floor(h / 24) + tx(' 天', ' ngày');
   }
   function loadBindProgress() {
     var box = document.getElementById('bkBpList');
     if (!box) return;
-    box.innerHTML = '<div class="sub" style="margin-top:10px">載入中…</div>';
+    box.innerHTML = '<div class="sub" style="margin-top:10px">' + tx('載入中…', 'Đang tải…') + '</div>';
     api('/api/booking/bind-progress/summary', { days: 7 }).then(function (j) {
       if (!j.teachers || !j.teachers.length) {
-        box.innerHTML = '<div class="sub" style="margin-top:10px">近 7 天尚無綁定進度記錄。</div>'; return;
+        box.innerHTML = '<div class="sub" style="margin-top:10px">' + tx('近 7 天尚無綁定進度記錄。', '7 ngày gần nhất chưa có bản ghi tiến độ liên kết.') + '</div>'; return;
       }
-      box.innerHTML = '<div class="sub" style="margin:10px 0">綁定目前步：' +
-        j.currentSteps.map(function (x) { return (x.stepNo ? '第' + x.stepNo + '步 ' : '') + esc(x.step) + '：' + x.teachers + ' 人'; }).join('、') +
-        '<br>備份上傳是日常自動上傳，未綁定也會上傳，不代表綁定第4步完成。</div>' +
+      box.innerHTML = '<div class="sub" style="margin:10px 0">' + tx('綁定目前步：', 'Bước liên kết hiện tại: ') +
+        j.currentSteps.map(function (x) { return (x.stepNo ? tx('第', 'Bước ') + x.stepNo + tx('步 ', ' ') : '') + esc(x.step) + '：' + x.teachers + tx(' 人', ' người'); }).join('、') +
+        '<br>' + tx('備份上傳是日常自動上傳，未綁定也會上傳，不代表綁定第4步完成。', 'Tải sao lưu lên là tự động hằng ngày, chưa liên kết cũng tải lên, không có nghĩa bước 4 liên kết đã hoàn tất.') + '</div>' +
         j.teachers.map(function (x) {
           var loop = x.loops && x.loops.length
-            ? '<div style="color:#c0392b;font-weight:700">循環：' +
-              x.loops.map(function (l) { return (l.stepNo ? '第' + l.stepNo + '步 ' : '') + esc(l.step) + ' ×' + l.count; }).join('、') + '</div>' : '';
+            ? '<div style="color:#c0392b;font-weight:700">' + tx('循環：', 'Lặp lại: ') +
+              x.loops.map(function (l) { return (l.stepNo ? tx('第', 'Bước ') + l.stepNo + tx('步 ', ' ') : '') + esc(l.step) + ' ×' + l.count; }).join('、') + '</div>' : '';
           var recent = (x.recent || []).map(function (e) {
-            return (e.stepNo ? '第' + e.stepNo + '步 ' : '') + esc(e.flow + '/' + e.step);
+            return (e.stepNo ? tx('第', 'Bước ') + e.stepNo + tx('步 ', ' ') : '') + esc(e.flow + '/' + e.step);
           }).join(' → ');
           var bk = x.backup || {};
           var bkText = bk.exists
-            ? '備份上傳：已上傳' + (bk.updatedAt ? '（' + new Date(bk.updatedAt).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }) + '）' : '') +
-              (bk.bound ? '・備份已綁 LINE' : '・備份未綁 LINE（日常自動上傳）')
-            : '備份上傳：尚無備份';
+            ? tx('備份上傳：已上傳', 'Sao lưu: đã tải lên') + (bk.updatedAt ? '（' + new Date(bk.updatedAt).toLocaleString(isVi() ? 'vi-VN' : 'zh-TW', { timeZone: 'Asia/Taipei', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }) + '）' : '') +
+              (bk.bound ? tx('・備份已綁 LINE', '・sao lưu đã liên kết LINE') : tx('・備份未綁 LINE（日常自動上傳）', '・sao lưu chưa liên kết LINE (tự động hằng ngày)'))
+            : tx('備份上傳：尚無備份', 'Sao lưu: chưa có');
           return '<div style="border-top:1px solid ' + TH.line + ';padding:10px 0">' +
-            '<b>#' + esc(x.code) + '</b> ' + esc(x.store || '') +
-            '<div>綁定：目前 <b>' + (x.stepNo ? '第' + x.stepNo + '步 ' : '') + esc(x.flow + '/' + x.step) + '</b>（' + bpStuckText(x.stuckMs) + '）</div>' +
+            '<b>#' + esc(x.code) + '</b> ' + esc(storeTx(x.store)) +
+            '<div>' + tx('綁定：目前 ', 'Liên kết: hiện tại ') + '<b>' + (x.stepNo ? tx('第', 'Bước ') + x.stepNo + tx('步 ', ' ') : '') + esc(x.flow + '/' + x.step) + '</b>（' + bpStuckText(x.stuckMs) + '）</div>' +
             '<div class="sub">' + esc(bkText) + '</div>' +
-            '<div class="sub">' + esc(x.env || '') + '・共 ' + x.total + ' 步</div>' + loop +
-            '<div class="sub">軌跡（舊→新）：' + recent + '</div></div>';
+            '<div class="sub">' + esc(x.env || '') + tx('・共 ', '・tổng ') + x.total + tx(' 步', ' bước') + '</div>' + loop +
+            '<div class="sub">' + tx('軌跡（舊→新）：', 'Lịch sử (cũ → mới): ') + recent + '</div></div>';
         }).join('');
     }).catch(function (e) {
       box.innerHTML = '<div class="sub" style="margin-top:10px">' +
-        esc(e.message || '無法載入（僅主管可查看）') + '</div>';
+        esc(errTx(e, '無法載入（僅主管可查看）', 'Không tải được (chỉ quản lý xem được)')) + '</div>';
     });
   }
   function closeSettings() {
@@ -583,7 +606,7 @@
       if (j.deviceBound) bpStep('device', { done: true, codeSent: false });
       renderSelf(); renderGuestCount(); renderLineBackup(); applyPageMode();
       if (tgJoinClicked && !bind.tgBound && Date.now() >= tgCheckUntil) checkTgBind(true);
-    }).catch(function (e) { setErr('綁定狀態暫時無法顯示：' + (e && e.message || '連不上預約後端')); renderSelf(); });
+    }).catch(function (e) { setErr(tx('綁定狀態暫時無法顯示：', 'Tạm thời không hiển thị được trạng thái liên kết: ') + errTx(e, '連不上預約後端', 'Không kết nối được hệ thống đặt lịch')); renderSelf(); });
   }
   var tgInviteFetching = false;
   function ensureTgInvite() {
@@ -605,7 +628,7 @@
   function navHtml() {
     // 步驟導航（TG-only）：1 綁定 TG 2 認領此設備；完成打勾、目前高亮
     var cur = selfDone() ? 3 : bind.tgBound ? 2 : 1;
-    var labs = ['綁定 通知APP', '認領此設備'];
+    var labs = [tx('綁定 通知APP', 'Liên kết APP thông báo'), tx('認領此設備', 'Nhận thiết bị này')];
     var h = '<div class="nav">';
     for (var i = 1; i <= 2; i++) {
       var cls = i < cur ? 'done' : i === cur ? 'cur' : '';
@@ -615,38 +638,38 @@
     return h + '</div>';
   }
   function tgDownloadHtml() {
-    return '<div class="sub" style="margin-top:14px">還沒有通知APP？先下載：</div>' +
-      '<div class="dlrow"><a class="btn ghost" target="_blank" rel="noopener" href="' + TG_IOS + '">iOS 下載通知APP</a>' +
-      '<a class="btn ghost" target="_blank" rel="noopener" href="' + TG_ANDROID + '">Android 下載通知APP</a></div>';
+    return '<div class="sub" style="margin-top:14px">' + tx('還沒有通知APP？先下載：', 'Chưa có APP thông báo? Tải trước:') + '</div>' +
+      '<div class="dlrow"><a class="btn ghost" target="_blank" rel="noopener" href="' + TG_IOS + '">' + tx('iOS 下載通知APP', 'Tải APP thông báo iOS') + '</a>' +
+      '<a class="btn ghost" target="_blank" rel="noopener" href="' + TG_ANDROID + '">' + tx('Android 下載通知APP', 'Tải APP thông báo Android') + '</a></div>';
   }
   function tgStepHtml() {
-    if (bind.tgBound) return '<div class="step"><div class="num done">✓</div><div><b>綁定 通知APP</b><span>已綁定，客人送預約會通知你的通知APP</span></div></div>';
+    if (bind.tgBound) return '<div class="step"><div class="num done">✓</div><div><b>' + tx('綁定 通知APP', 'Liên kết APP thông báo') + '</b><span>' + tx('已綁定，客人送預約會通知你的通知APP', 'Đã liên kết, khách gửi đặt lịch sẽ thông báo qua APP của bạn') + '</span></div></div>';
     ensureTgInvite();
-    return '<div class="step"><div class="num">1</div><div><b>綁定APP 收客人預約的通知</b><span>安裝完APP後 再點 綁定設備 按鈕，會自動帶入你的個人參數。客人仍是以透過LINE官方帳號進行預約配對。</span></div></div>' +
+    return '<div class="step"><div class="num">1</div><div><b>' + tx('綁定APP 收客人預約的通知', 'Liên kết APP để nhận thông báo đặt lịch của khách') + '</b><span>' + tx('安裝完APP後 再點 綁定設備 按鈕，會自動帶入你的個人參數。客人仍是以透過LINE官方帳號進行預約配對。', 'Sau khi cài APP, bấm nút liên kết thiết bị, hệ thống sẽ tự điền thông tin cá nhân của bạn. Khách vẫn đặt lịch và ghép cặp qua tài khoản LINE chính thức.') + '</span></div></div>' +
       (bind.tgInviteUrl ? '<div class="linkbox">' + esc(bind.tgInviteUrl) + '</div>' +
-        '<a class="btn" id="bkOpenTg" target="_blank" rel="noopener" href="' + esc(bind.tgInviteUrl) + '">開啟通知APP加入</a>' +
-        '<button class="btn ghost" id="bkCopyTg">複製邀請連結</button>' +
-        (tgJoinClicked ? '<button class="btn ghost" id="bkCheckTg">檢查綁定情形</button>' +
+        '<a class="btn" id="bkOpenTg" target="_blank" rel="noopener" href="' + esc(bind.tgInviteUrl) + '">' + tx('開啟通知APP加入', 'Mở APP thông báo để tham gia') + '</a>' +
+        '<button class="btn ghost" id="bkCopyTg">' + tx('複製邀請連結', 'Sao chép liên kết mời') + '</button>' +
+        (tgJoinClicked ? '<button class="btn ghost" id="bkCheckTg">' + tx('檢查綁定情形', 'Kiểm tra trạng thái liên kết') + '</button>' +
           (tgCheckMsg ? '<div class="sub" style="text-align:center;margin-top:8px">' + esc(tgCheckMsg) + '</div>' : '') : '') +
-        (bind.tgManualCode ? '<div class="sub" style="text-align:center;margin-top:8px">或加入 bot 後輸入個人唯一碼：<b>' + esc(bind.tgManualCode) + '</b></div>' : '')
-        : bind.tgManualCode ? '<div class="sub" style="text-align:center;margin-top:10px">加入通知APP後輸入個人唯一碼：</div><div class="code" style="font-size:34px">' + esc(bind.tgManualCode) + '</div><div class="sub" style="text-align:center">（邀請連結待後端設定後提供）</div>'
-        : '<div class="sub">通知APP邀請連結產生中…</div>') +
-      '<div class="note">連結含你的個人參數，一次性、10 分鐘有效。加入後會回「綁定完成」，之後客人送預約就通知你的通知APP，並可從通知APP看預約頁。</div>' +
+        (bind.tgManualCode ? '<div class="sub" style="text-align:center;margin-top:8px">' + tx('或加入 bot 後輸入個人唯一碼：', 'Hoặc sau khi tham gia bot, nhập mã cá nhân duy nhất: ') + '<b>' + esc(bind.tgManualCode) + '</b></div>' : '')
+        : bind.tgManualCode ? '<div class="sub" style="text-align:center;margin-top:10px">' + tx('加入通知APP後輸入個人唯一碼：', 'Sau khi tham gia APP thông báo, nhập mã cá nhân duy nhất:') + '</div><div class="code" style="font-size:34px">' + esc(bind.tgManualCode) + '</div><div class="sub" style="text-align:center">' + tx('（邀請連結待後端設定後提供）', '(Liên kết mời sẽ có sau khi hệ thống cài đặt xong)') + '</div>'
+        : '<div class="sub">' + tx('通知APP邀請連結產生中…', 'Đang tạo liên kết mời APP thông báo…') + '</div>') +
+      '<div class="note">' + tx('連結含你的個人參數，一次性、10 分鐘有效。加入後會回「綁定完成」，之後客人送預約就通知你的通知APP，並可從通知APP看預約頁。', 'Liên kết chứa thông tin cá nhân của bạn, dùng một lần, hiệu lực 10 phút. Sau khi tham gia sẽ nhận “liên kết hoàn tất”, sau đó khách gửi đặt lịch sẽ thông báo qua APP và bạn có thể xem trang đặt lịch trong APP.') + '</div>' +
       tgDownloadHtml();
   }
   function deviceStepHtml() {
-    if (bind.deviceBound) return '<div class="step"><div class="num done">✓</div><div><b>認領此設備</b><span>已綁定設備，客人配對碼已可使用</span></div></div>';
-    if (!bind.tgBound) return '<div class="step"><div class="num wait">2</div><div><b>認領此設備</b><span>完成步驟 1 綁定 通知APP 後開啟</span></div></div>';
-    return '<div class="step"><div class="num">2</div><div><b>認領此設備</b><span>' +
-      '這編號已綁定設備，請輸入通知APP上面的確認碼完成本人確認。' +
-      (bind.everDeviceBound ? '<br>之所以這台未綁定，可能是：<br>1. 你用不同的手機<br>2. 你用不同的瀏覽器<br>3. 你重置過<br>4. 你清除過瀏覽器暫存／快取<br>5. 你用無痕模式開啟' : '') +
+    if (bind.deviceBound) return '<div class="step"><div class="num done">✓</div><div><b>' + tx('認領此設備', 'Nhận thiết bị này') + '</b><span>' + tx('已綁定設備，客人配對碼已可使用', 'Đã liên kết thiết bị, mã ghép cặp cho khách đã dùng được') + '</span></div></div>';
+    if (!bind.tgBound) return '<div class="step"><div class="num wait">2</div><div><b>' + tx('認領此設備', 'Nhận thiết bị này') + '</b><span>' + tx('完成步驟 1 綁定 通知APP 後開啟', 'Hoàn tất bước 1 liên kết APP thông báo rồi mở') + '</span></div></div>';
+    return '<div class="step"><div class="num">2</div><div><b>' + tx('認領此設備', 'Nhận thiết bị này') + '</b><span>' +
+      tx('這編號已綁定設備，請輸入通知APP上面的確認碼完成本人確認。', 'Mã này đã liên kết thiết bị, vui lòng nhập mã xác nhận trong APP thông báo để xác nhận chính chủ.') +
+      (bind.everDeviceBound ? tx('<br>之所以這台未綁定，可能是：<br>1. 你用不同的手機<br>2. 你用不同的瀏覽器<br>3. 你重置過<br>4. 你清除過瀏覽器暫存／快取<br>5. 你用無痕模式開啟', '<br>Thiết bị này chưa liên kết có thể vì:<br>1. Bạn dùng điện thoại khác<br>2. Bạn dùng trình duyệt khác<br>3. Bạn đã đặt lại máy<br>4. Bạn đã xóa bộ nhớ đệm / cache trình duyệt<br>5. Bạn mở bằng chế độ ẩn danh') : '') +
       '</span></div></div>' +
       '<button class="btn" id="bkSendTgCode"' + (tgCodeBusy ? ' disabled' : '') + '>' +
-      (tgCodeBusy ? '傳送中…' : tgCodeSent ? '重新傳送確認碼到我的通知APP' : '傳送確認碼到我的通知APP') + '</button>' +
+      (tgCodeBusy ? tx('傳送中…', 'Đang gửi…') : tgCodeSent ? tx('重新傳送確認碼到我的通知APP', 'Gửi lại mã xác nhận đến APP thông báo của tôi') : tx('傳送確認碼到我的通知APP', 'Gửi mã xác nhận đến APP thông báo của tôi')) + '</button>' +
       (tgCodeSent
-        ? '<input class="inp" id="bkTgCodeInput" inputmode="numeric" autocomplete="one-time-code" maxlength="5" placeholder="確認碼">' +
-          '<button class="btn" id="bkVerifyTgCode">輸入確認碼認領</button>' +
-          '<div class="sub" style="text-align:center;margin-top:8px">確認碼已傳到你的通知APP，10 分鐘內有效、一次性</div>'
+        ? '<input class="inp" id="bkTgCodeInput" inputmode="numeric" autocomplete="one-time-code" maxlength="5" placeholder="' + tx('確認碼', 'Mã xác nhận') + '">' +
+          '<button class="btn" id="bkVerifyTgCode">' + tx('輸入確認碼認領', 'Nhập mã xác nhận để nhận thiết bị') + '</button>' +
+          '<div class="sub" style="text-align:center;margin-top:8px">' + tx('確認碼已傳到你的通知APP，10 分鐘內有效、一次性', 'Mã xác nhận đã gửi đến APP thông báo của bạn, hiệu lực 10 phút, dùng một lần') + '</div>'
         : '');
   }
   function renderSelf(force) {
@@ -657,28 +680,28 @@
     var started = selfStarted || selfHasProgress() || done;
     var sig = [bind.tgBound ? 1 : 0, bind.deviceBound ? 1 : 0, bind.everDeviceBound ? 1 : 0,
       started ? 1 : 0, selfExpanded ? 1 : 0, tgCodeSent ? 1 : 0, tgCodeBusy ? 1 : 0,
-      bind.tgInviteUrl || '', bind.tgManualCode || '', tgJoinClicked ? 1 : 0, tgCheckMsg].join('|');
+      bind.tgInviteUrl || '', bind.tgManualCode || '', tgJoinClicked ? 1 : 0, tgCheckMsg, isVi() ? 'vi' : 'zh'].join('|');
     if (!force && el.dataset.sig === sig) return;
     el.dataset.sig = sig;
     if (!started) {
-      el.innerHTML = '<span class="tag">綁定自己</span>' +
-        '<button class="btn" id="bkStartBind">開始綁定</button>';
+      el.innerHTML = '<span class="tag">' + tx('綁定自己', 'Liên kết của tôi') + '</span>' +
+        '<button class="btn" id="bkStartBind">' + tx('開始綁定', 'Bắt đầu liên kết') + '</button>';
       document.getElementById('bkStartBind').addEventListener('click', function () {
         selfStarted = true; bpStep('self', { started: true, expanded: selfExpanded, step: bind.tgBound ? 'device' : 'tg' }); renderSelf(true);
       });
       return;
     }
     if (done && !selfExpanded) {
-      el.innerHTML = '<button class="collapse" id="bkSelfToggle"><span class="tag">綁定自己</span>' +
-        '<span><span class="ok">✓ 已完成</span><span class="chev">▾</span></span></button>';
+      el.innerHTML = '<button class="collapse" id="bkSelfToggle"><span class="tag">' + tx('綁定自己', 'Liên kết của tôi') + '</span>' +
+        '<span><span class="ok">✓ ' + tx('已完成', 'Đã hoàn tất') + '</span><span class="chev">▾</span></span></button>';
       document.getElementById('bkSelfToggle').addEventListener('click', function () {
         selfExpanded = true; bpStep('self', { started: true, expanded: true, done: true }); renderSelf(true);
       });
       return;
     }
-    var head = '<span class="tag">綁定自己</span>' + navHtml();
+    var head = '<span class="tag">' + tx('綁定自己', 'Liên kết của tôi') + '</span>' + navHtml();
     el.innerHTML = head + tgStepHtml() + deviceStepHtml() +
-      (done ? '<button class="btn ghost" id="bkSelfCollapse">收合</button>' : '');
+      (done ? '<button class="btn ghost" id="bkSelfCollapse">' + tx('收合', 'Thu gọn') + '</button>' : '');
     var ot = document.getElementById('bkOpenTg');
     if (ot) ot.addEventListener('click', function () {
       tgJoinClicked = true;
@@ -702,8 +725,8 @@
   function updateCheckBtn() {
     var ck = document.getElementById('bkCheckTg'); if (!ck) return;
     var left = Math.ceil((tgCheckUntil - Date.now()) / 1000);
-    if (left > 0) { ck.disabled = true; ck.textContent = '檢查綁定情形（' + left + ' 秒後可再查）'; }
-    else { ck.disabled = false; ck.textContent = '檢查綁定情形'; }
+    if (left > 0) { ck.disabled = true; ck.textContent = tx('檢查綁定情形（', 'Kiểm tra trạng thái liên kết (') + left + tx(' 秒後可再查）', ' giây nữa kiểm tra lại)'); }
+    else { ck.disabled = false; ck.textContent = tx('檢查綁定情形', 'Kiểm tra trạng thái liên kết'); }
   }
   function checkTgBind(auto) {
     if (!overlay || bind.tgBound) return;
@@ -716,14 +739,14 @@
     updateCheckBtn();
     api('/api/booking/bind/status', {}).then(function (j) {
       bind = Object.assign({}, bind, j);
-      tgCheckMsg = j.tgBound ? '已綁定通知APP，進入步驟 2 認領此設備'
-        : '尚未偵測到綁定：請確認已在通知APP按開始／送出個人唯一碼，回「綁定完成」後再檢查';
+      tgCheckMsg = j.tgBound ? tx('已綁定通知APP，進入步驟 2 認領此設備', 'Đã liên kết APP thông báo, sang bước 2 nhận thiết bị này')
+        : tx('尚未偵測到綁定：請確認已在通知APP按開始／送出個人唯一碼，回「綁定完成」後再檢查', 'Chưa phát hiện liên kết: vui lòng xác nhận đã bấm bắt đầu / gửi mã cá nhân duy nhất trong APP thông báo, sau khi nhận “liên kết hoàn tất” rồi kiểm tra lại');
       bpStep('tg', { step: j.tgBound ? 'done' : 'joined', done: !!j.tgBound, joinClicked: true,
         checkMsg: tgCheckMsg, checkUntil: tgCheckUntil });
       if (j.tgBound) bpStep('self', { started: true, expanded: selfExpanded, step: 'device' });
       renderSelf(true); updateCheckBtn();
     }).catch(function () {
-      tgCheckMsg = '檢查失敗，請稍後再試'; renderSelf(true); updateCheckBtn();
+      tgCheckMsg = tx('檢查失敗，請稍後再試', 'Kiểm tra thất bại, vui lòng thử lại sau'); renderSelf(true); updateCheckBtn();
     });
   }
   document.addEventListener('visibilitychange', function () {
@@ -739,13 +762,13 @@
       bpStep('device', { step: 'code-sent', codeSent: true,
         expiresAt: Number(j && j.expiresAt) || (Date.now() + 600000) });
     }).catch(function (e) {
-      setErr('確認碼傳送失敗：' + (e && e.message || '請稍後再試'));
+      setErr(tx('確認碼傳送失敗：', 'Gửi mã xác nhận thất bại: ') + errTx(e, '請稍後再試', 'Vui lòng thử lại sau'));
     }).then(function () { tgCodeBusy = false; renderSelf(true); });
   }
   function verifyTgDeviceCode() {
     var inp = document.getElementById('bkTgCodeInput');
     var v = inp ? String(inp.value || '').replace(/\D/g, '') : '';
-    if (!/^\d{5}$/.test(v)) { setErr('確認碼是 5 位數字，請看通知APP訊息輸入'); return; }
+    if (!/^\d{5}$/.test(v)) { setErr(tx('確認碼是 5 位數字，請看通知APP訊息輸入', 'Mã xác nhận gồm 5 chữ số, vui lòng xem tin nhắn trong APP thông báo rồi nhập')); return; }
     api('/api/booking/bind/tg-device-verify', { confirmCode: v }).then(function (j) {
       if (j.syncToken) { try { localStorage.setItem('d1-sync-token', j.syncToken); } catch (e) {} }
       bind.deviceBound = true; tgCodeSent = false; setErr('');
@@ -753,7 +776,7 @@
       bpStep('self', { started: true, expanded: selfExpanded, done: selfDone(), step: 'done' });
       renderSelf(true); loadBindStatus();
     }).catch(function (e) {
-      setErr(e && e.message || '確認碼不正確，請確認通知APP訊息後再輸入');
+      setErrerrTx(e, '確認碼不正確，請確認通知APP訊息後再輸入', 'Mã xác nhận không đúng, vui lòng kiểm tra tin nhắn trong APP thông báo rồi nhập lại');
     });
   }
   /* ── 老師預約頁（自約替代頁面，綁自己完成後顯示；設定在最下面）── */
@@ -809,9 +832,9 @@
       renderTeacherPage();
     }).catch(function (e) {
       var el = document.getElementById('bkBooking');
-      if (el) el.innerHTML = '<div class="card"><h1>老點預約</h1><div class="sub">' +
-        esc(e && e.message || '目前連不上預約系統，請稍後再試') + '</div>' +
-        '<button class="btn ghost" id="bkRetry">重新載入</button></div>';
+      if (el) el.innerHTML = '<div class="card"><h1>' + tx('老點預約', 'Đặt lịch khách quen') + '</h1><div class="sub">' +
+        escerrTx(e, '目前連不上預約系統，請稍後再試', 'Hiện không kết nối được hệ thống đặt lịch, vui lòng thử lại sau') + '</div>' +
+        '<button class="btn ghost" id="bkRetry">' + tx('重新載入', 'Tải lại') + '</button></div>';
       var r = document.getElementById('bkRetry');
       if (r) r.addEventListener('click', function () { bkData = null; loadTeacherPage(); });
     }).then(function () { bkLoading = false; });
@@ -822,7 +845,7 @@
     for (var i = 0; i < bs.length; i++) for (var k = i + 1; k < bs.length; k++) {
       if (bs[i].date !== bs[k].date) continue;
       var endI = bkToMin(bs[i].time) + (bs[i].durationMin || bkMinutesOf(bs[i].item));
-      if (bkToMin(bs[k].time) <= endI) out.push('⚠ ' + bkFmtDate(bs[i].date) + ' ' + bs[i].time + ' ' + bs[i].item + ' 與 ' + bs[k].time + ' 預約接近，請確認是否撞期');
+      if (bkToMin(bs[k].time) <= endI) out.push('⚠ ' + bkFmtDate(bs[i].date) + ' ' + bs[i].time + ' ' + itemTx(bs[i].item) + tx(' 與 ', ' gần với lịch ') + bs[k].time + tx(' 預約接近，請確認是否撞期', ', vui lòng kiểm tra có trùng lịch không'));
     }
     return out;
   }
@@ -833,7 +856,7 @@
     return d.length === 10 ? d.slice(0, 4) + '-' + d.slice(4, 7) + '-' + d.slice(7) : String(ph || '');
   }
   function bkCustTitle(t) {
-    return { sir: '先生', ms: '小姐', couple: '情侶', group: '團客' }[t] || String(t || '');
+    return (isVi() ? { sir: 'anh', ms: 'chị', couple: 'cặp đôi', group: 'khách đoàn' } : { sir: '先生', ms: '小姐', couple: '情侶', group: '團客' })[t] || String(t || '');
   }
   function bkSearchCustomers(q) {
     var digits = String(q || '').replace(/\D/g, '');
@@ -887,51 +910,51 @@
     var el = document.getElementById('bkBooking'); if (!el || !bkData) return;
     var st = bkData.status || {}, pending = Number(bkData.unhandledCount) || 0;
     var day = (bkData.days || []).filter(function (d) { return d.date === bkLockDate; })[0] || {};
-    var wd = ['日', '一', '二', '三', '四', '五', '六'];
+    var wd = isVi() ? ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'] : ['日', '一', '二', '三', '四', '五', '六'];
     el.innerHTML =
-      '<div class="card"><h1>老點預約（測試版）</h1><div class="sub">' + esc(code()) + ' 老師・' + esc(bkData.store || '') + '</div>' +
-      '<div class="wkrow"><b>目前工作狀態</b><button type="button" id="bkSwitch" class="wkSwitch ' + (st.busy ? 'busy' : 'idle') + '" aria-label="' + (st.busy ? '做事中，點一下切換為沒做事' : '沒做事，點一下切換為做事中') + '"><span class="knob"></span><span class="lab">' + (st.busy ? '做事中' : '沒做事') + '</span></button></div>' +
-      '<div class="sub" style="margin-top:8px">客人端同步顯示：' + (st.busy ? '忙碌中' + (st.sinceText ? '（自 ' + esc(st.sinceText) + ' 開始）' : '') : '空閒中（可預約）') + '</div></div>' +
-      '<div class="sec"><b>近期預約 (' + (bkData.bookings || []).length + ')</b>' + (pending ? '<span class="badge">未處理 ' + pending + '</span>' : '') + '</div>' +
+      '<div class="card"><h1>' + tx('老點預約（測試版）', 'Đặt lịch khách quen (bản thử)') + '</h1><div class="sub">' + tx('老師 ', 'Giáo viên ') + esc(code()) + '・' + esc(storeTx(bkData.store)) + '</div>' +
+      '<div class="wkrow"><b>' + tx('目前工作狀態', 'Trạng thái làm việc hiện tại') + '</b><button type="button" id="bkSwitch" class="wkSwitch ' + (st.busy ? 'busy' : 'idle') + '" aria-label="' + (st.busy ? tx('做事中，點一下切換為沒做事', 'Đang làm, bấm để chuyển sang không làm') : tx('沒做事，點一下切換為做事中', 'Không làm, bấm để chuyển sang đang làm')) + '"><span class="knob"></span><span class="lab">' + (st.busy ? tx('做事中', 'Đang làm') : tx('沒做事', 'Không làm')) + '</span></button></div>' +
+      '<div class="sub" style="margin-top:8px">' + tx('客人端同步顯示：', 'Phía khách hiển thị đồng bộ: ') + (st.busy ? tx('忙碌中', 'Đang bận') + (st.sinceText ? tx('（自 ', ' (từ ') + esc(st.sinceText) + tx(' 開始）', ')') : '') : tx('空閒中（可預約）', 'Đang rảnh (có thể đặt lịch)')) + '</div></div>' +
+      '<div class="sec"><b>' + tx('近期預約', 'Lịch hẹn sắp tới') + ' (' + (bkData.bookings || []).length + ')</b>' + (pending ? '<span class="badge">' + tx('未處理 ', 'Chưa xử lý ') + pending + '</span>' : '') + '</div>' +
       ((bkData.bookings || []).length ? bkData.bookings.map(function (b) {
         var pend = b.status === 'pending';
         var dp = String(b.date || '').split('-');
         var endMin = bkToMin(b.time) + (b.durationMin || bkMinutesOf(b.item));
         var endT = String(Math.floor(endMin / 60) % 24).padStart(2, '0') + ':' + String(endMin % 60).padStart(2, '0');
-        return '<div class="bk"><div class="dbadge"><span class="mo">' + esc(Number(dp[1]) || '') + '月</span><span class="dy">' + esc(Number(dp[2]) || '') + '</span></div>' +
+        return '<div class="bk"><div class="dbadge"><span class="mo">' + (isVi() ? 'Thg ' : '') + esc(Number(dp[1]) || '') + tx('月', '') + '</span><span class="dy">' + esc(Number(dp[2]) || '') + '</span></div>' +
           '<div class="tm">' + esc(b.time) + '<span class="sep">|</span>' + esc(endT) + '</div>' +
           '<div class="who"><div class="r1"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5"/></svg>' + esc(b.name) + (b.phone ? '<span class="ph">' + esc(bkFmtPhone(b.phone)) + '</span>' : '') + '</div>' +
-          '<div class="r2"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.8 2.8 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>' + esc(b.item) + '</div>' +
-          (pend ? '<div class="pend" style="margin-top:6px">待你確認後通知客人</div>' : '') +
-          '<div class="r3"><span class="tag">' + (b.source === 'guest' ? '客人送出' : '自行輸入') + '</span>' +
-          '<span class="acts2">' + (pend ? '<button type="button" class="tag" data-bkhandle="' + esc(b.id) + '" style="background:#06c755;color:#fff">已確認</button>' : '') +
-          '<button type="button" class="tag" data-bkcancel="' + esc(b.id) + '" style="background:#e8edf1;color:#7d8b96">取消</button></span></div></div></div>';
-      }).join('') : '<div class="card"><div class="sub">目前沒有預約</div></div>') +
+          '<div class="r2"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.8 2.8 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>' + esc(itemTx(b.item)) + '</div>' +
+          (pend ? '<div class="pend" style="margin-top:6px">' + tx('待你確認後通知客人', 'Chờ bạn xác nhận rồi thông báo cho khách') + '</div>' : '') +
+          '<div class="r3"><span class="tag">' + (b.source === 'guest' ? tx('客人送出', 'Khách gửi') : tx('自行輸入', 'Tự nhập')) + '</span>' +
+          '<span class="acts2">' + (pend ? '<button type="button" class="tag" data-bkhandle="' + esc(b.id) + '" style="background:#06c755;color:#fff">' + tx('已確認', 'Đã xác nhận') + '</button>' : '') +
+          '<button type="button" class="tag" data-bkcancel="' + esc(b.id) + '" style="background:#e8edf1;color:#7d8b96">' + tx('取消', 'Hủy') + '</button></span></div></div></div>';
+      }).join('') : '<div class="card"><div class="sub">' + tx('目前沒有預約', 'Hiện chưa có lịch hẹn') + '</div></div>') +
       bkConflicts().map(function (c) { return '<div class="warn">' + esc(c) + '</div>'; }).join('') +
-      '<div class="card"><label>' + esc(bkFmtDate(bkLockDate)) + ' 時段鎖定（點一下切換鎖定）</label>' +
+      '<div class="card"><label>' + esc(bkFmtDate(bkLockDate)) + tx(' 時段鎖定（點一下切換鎖定）', ' Khóa khung giờ (bấm để bật/tắt khóa)') + '</label>' +
       '<div class="dates" style="margin-bottom:10px">' + (bkData.days || []).map(function (d, i) {
-        return '<button type="button" class="date' + (d.rest ? ' off' : '') + (d.date === bkLockDate ? ' on' : '') + '" data-bklockdate="' + esc(d.date) + '"><b>' + esc(bkFmtDate(d.date)) + '</b>週' + wd[d.weekday] + (d.rest ? '<small>排休</small>' : '') + '</button>';
+        return '<button type="button" class="date' + (d.rest ? ' off' : '') + (d.date === bkLockDate ? ' on' : '') + '" data-bklockdate="' + esc(d.date) + '"><b>' + esc(bkFmtDate(d.date)) + '</b>' + tx('週', '') + wd[d.weekday] + (d.rest ? '<small>' + tx('排休', 'Ngày nghỉ') + '</small>' : '') + '</button>';
       }).join('') + '</div><div class="times">' +
       (day.slots || []).map(function (s) {
         var cls = s.past ? ' off' : (s.locked ? ' lock' : (s.booked ? ' off' : ''));
-        var cap = s.past ? '<small>已過</small>' : (s.locked ? '<small>已鎖定</small>' : (s.booked ? '<small>已預約</small>' : ''));
+        var cap = s.past ? '<small>' + tx('已過', 'Đã qua') + '</small>' : (s.locked ? '<small>' + tx('已鎖定', 'Đã khóa') + '</small>' : (s.booked ? '<small>' + tx('已預約', 'Đã đặt') + '</small>' : ''));
         return '<button type="button" class="t' + cls + '" data-bklock="' + esc(s.time) + '"' + (s.past ? ' disabled' : '') + '>' + esc(s.label || s.time) + cap + '</button>';
       }).join('') + '</div><div class="sub" style="margin-top:8px">' +
-      ((bkData.workHours && bkData.workHours.source === 'fallback') ? '上下工未設定，暫用 09:00~21:00；' : '依在店資訊上下工') +
-      '每 1 小時列出，24:00 後為隔日凌晨歸屬當日班別；已過時間變灰，鎖定後客人端變灰不可點；排休日自動全灰</div></div>' +
+      ((bkData.workHours && bkData.workHours.source === 'fallback') ? tx('上下工未設定，暫用 09:00~21:00；', 'Chưa cài giờ vào/ra ca, tạm dùng 09:00~21:00; ') : tx('依在店資訊上下工', 'Theo giờ vào/ra ca tại tiệm, ')) +
+      tx('每 1 小時列出，24:00 後為隔日凌晨歸屬當日班別；已過時間變灰，鎖定後客人端變灰不可點；排休日自動全灰', 'liệt kê mỗi 1 giờ, sau 24:00 là rạng sáng hôm sau thuộc ca của ngày đó; giờ đã qua chuyển xám, sau khi khóa phía khách chuyển xám không bấm được; ngày nghỉ tự động xám toàn bộ') + '</div></div>' +
       (bkShowAdd
-        ? '<div class="card"><label>輸入櫃台拿到的預約</label>' +
-          '<div class="row" style="margin-bottom:8px"><input id="bkAName" placeholder="客人稱呼"><input id="bkAPhone" placeholder="電話（可空，輸入搜尋老點）" inputmode="tel" autocomplete="off"></div>' +
+        ? '<div class="card"><label>' + tx('輸入櫃台拿到的預約', 'Nhập lịch hẹn nhận từ quầy lễ tân') + '</label>' +
+          '<div class="row" style="margin-bottom:8px"><input id="bkAName" placeholder="' + tx('客人稱呼', 'Tên gọi của khách') + '"><input id="bkAPhone" placeholder="' + tx('電話（可空，輸入搜尋老點）', 'Số điện thoại (có thể để trống, nhập để tìm khách quen)') + '" inputmode="tel" autocomplete="off"></div>' +
           '<div class="custhits" id="bkCustHits"></div>' +
           '<div class="row" style="margin-bottom:8px"><input id="bkADate" type="date" value="' + esc(bkNowParts().date) + '"><input id="bkATime" type="time" value="' + esc(bkNowParts().time) + '"></div>' +
-          '<div class="row"><select id="bkAItem">' + (bkData.items || []).map(function (it, i) { return '<option' + (i === 2 ? ' selected' : '') + '>' + esc(it.name) + '</option>'; }).join('') + '</select></div>' +
-          '<button class="btn" id="bkASubmit" style="margin-top:12px">新增預約</button><div class="err" id="bkAErr"></div></div>'
-        : '<div style="max-width:460px;margin:0 auto"><button class="btn ghost" id="bkAOpen">＋ 輸入櫃台拿到的預約</button></div>');
+          '<div class="row"><select id="bkAItem">' + (bkData.items || []).map(function (it, i) { return '<option value="' + esc(it.name) + '"' + (i === 2 ? ' selected' : '') + '>' + esc(itemTx(it.name)) + '</option>'; }).join('') + '</select></div>' +
+          '<button class="btn" id="bkASubmit" style="margin-top:12px">' + tx('新增預約', 'Thêm lịch hẹn') + '</button><div class="err" id="bkAErr"></div></div>'
+        : '<div style="max-width:460px;margin:0 auto"><button class="btn ghost" id="bkAOpen">＋ ' + tx('輸入櫃台拿到的預約', 'Nhập lịch hẹn nhận từ quầy lễ tân') + '</button></div>');
     document.getElementById('bkSwitch').addEventListener('click', function () { bkSetBusy(!st.busy); });
     el.querySelectorAll('[data-bklockdate]').forEach(function (b) { b.addEventListener('click', function () { bkLockDate = b.dataset.bklockdate; renderTeacherPage(); }); });
     el.querySelectorAll('[data-bklock]').forEach(function (b) { b.addEventListener('click', function () { bkToggleLock(b.dataset.bklock); }); });
     el.querySelectorAll('[data-bkhandle]').forEach(function (b) { b.addEventListener('click', function () { bkAct('/api/booking/teacher/handle', b.dataset.bkhandle); }); });
-    el.querySelectorAll('[data-bkcancel]').forEach(function (b) { b.addEventListener('click', function () { if (confirm('確定取消這筆預約？')) bkAct('/api/booking/teacher/cancel', b.dataset.bkcancel); }); });
+    el.querySelectorAll('[data-bkcancel]').forEach(function (b) { b.addEventListener('click', function () { if (confirm(tx('確定取消這筆預約？', 'Xác nhận hủy lịch hẹn này?'))) bkAct('/api/booking/teacher/cancel', b.dataset.bkcancel); }); });
     var open = document.getElementById('bkAOpen');
     if (open) open.addEventListener('click', function () { bkShowAdd = true; renderTeacherPage(); });
     var sub = document.getElementById('bkASubmit');
@@ -940,14 +963,14 @@
   }
   function bkAct(path, id) {
     api(path, { id: id }).then(function () { bkData = null; loadTeacherPage(); refreshStatus(); })
-      .catch(function (e) { alert('操作失敗：' + (e && e.message || '請檢查網路後再試')); });
+      .catch(function (e) { alert(tx('操作失敗：', 'Thao tác thất bại: ') + errTx(e, '請檢查網路後再試', 'Vui lòng kiểm tra mạng rồi thử lại')); });
   }
   function bkSetBusy(busy) {
     api('/api/booking/teacher/status/set', { busy: busy }).then(function (j) {
       bkData.status = j.status || { busy: busy, sinceText: null };
       state.busy = busy; state.since = (j.status && j.status.sinceText) || ''; renderPill();
       renderTeacherPage();
-    }).catch(function (e) { alert('狀態切換失敗：' + (e && e.message || '請檢查網路後再試')); });
+    }).catch(function (e) { alert(tx('狀態切換失敗：', 'Chuyển trạng thái thất bại: ') + errTx(e, '請檢查網路後再試', 'Vui lòng kiểm tra mạng rồi thử lại')); });
   }
   function bkToggleLock(time) {
     var day = (bkData.days || []).filter(function (d) { return d.date === bkLockDate; })[0];
@@ -955,45 +978,45 @@
     if (!slot) return;
     var next = !slot.locked; slot.locked = next; renderTeacherPage();
     api('/api/booking/teacher/lock', { date: bkLockDate, time: time, locked: next })
-      .catch(function (e) { slot.locked = !next; renderTeacherPage(); alert('鎖定失敗：' + (e && e.message || '請檢查網路後再試')); });
+      .catch(function (e) { slot.locked = !next; renderTeacherPage(); alert(tx('鎖定失敗：', 'Khóa thất bại: ') + errTx(e, '請檢查網路後再試', 'Vui lòng kiểm tra mạng rồi thử lại')); });
   }
   function bkAddBooking() {
     var name = document.getElementById('bkAName').value.trim();
     var err = document.getElementById('bkAErr');
-    if (!name) { err.textContent = '請填客人稱呼'; return; }
+    if (!name) { err.textContent = tx('請填客人稱呼', 'Vui lòng điền tên gọi của khách'); return; }
     var body = { date: document.getElementById('bkADate').value, time: document.getElementById('bkATime').value,
       item: document.getElementById('bkAItem').value, name: name, phone: document.getElementById('bkAPhone').value.trim() };
     api('/api/booking/teacher/add', body).then(function (j) {
       bkShowAdd = false;
-      if (j.warning || (j.conflicts && j.conflicts.length)) alert('已新增，但' + (j.warning || '與既有預約接近，請確認是否撞期'));
+      if (j.warning || (j.conflicts && j.conflicts.length)) alert(tx('已新增，但', 'Đã thêm, nhưng ') + (j.warning || tx('與既有預約接近，請確認是否撞期', 'gần với lịch hẹn hiện có, vui lòng kiểm tra có trùng lịch không')));
       bkData = null; loadTeacherPage();
-    }).catch(function (e) { err.textContent = '新增失敗：' + (e && e.message || '請檢查網路後再試'); });
+    }).catch(function (e) { err.textContent = tx('新增失敗：', 'Thêm thất bại: ') + errTx(e, '請檢查網路後再試', 'Vui lòng kiểm tra mạng rồi thử lại'); });
   }
   /* ── LINE 備份認證（次要入口）：方式一 LINE 登入按鈕 / 方式二主動式認證 ──
      主動式認證＝老師主動把綁定碼/確認碼貼到 LINE 官方帳號完成認證，
      是 LINE 備份與 2 系列登入方式之一，不是二階段認證。 */
   function lineCodeBoxHtml() {
-    if (codeGenerating) return '<div class="sub" style="text-align:center;margin-top:12px">產生中…</div>';
+    if (codeGenerating) return '<div class="sub" style="text-align:center;margin-top:12px">' + tx('產生中…', 'Đang tạo…') + '</div>';
     if (!pendingCode) return '';
     var p = pendingCode;
-    return '<div class="lbl" style="margin-top:14px">' + esc(p.label) + '</div>' +
+    return '<div class="lbl" style="margin-top:14px">' + esc(codeLabelTx(p.label)) + '</div>' +
       '<div class="code">' + esc(p.value) + '</div>' +
-      '<div class="sub" style="text-align:center">貼上文字：<b>' + esc(p.pasteText) + '</b></div>' +
+      '<div class="sub" style="text-align:center">' + tx('貼上文字：', 'Nội dung dán: ') + '<b>' + esc(p.pasteText) + '</b></div>' +
       '<div class="count" id="bkCount"></div>' +
-      '<button class="btn ghost" id="bkCopyBind">複製' + esc(p.label) + '</button>' +
-      '<a class="btn green" target="_blank" rel="noopener" href="' + esc(OA_FALLBACK) + '">開啟 LINE 官方帳號</a>' +
-      '<div class="sub" style="margin-top:8px">到官方帳號貼上送出，驗證正確即完成主動式認證。</div>';
+      '<button class="btn ghost" id="bkCopyBind">' + tx('複製', 'Sao chép ') + esc(codeLabelTx(p.label)) + '</button>' +
+      '<a class="btn green" target="_blank" rel="noopener" href="' + esc(OA_FALLBACK) + '">' + tx('開啟 LINE 官方帳號', 'Mở tài khoản LINE chính thức') + '</a>' +
+      '<div class="sub" style="margin-top:8px">' + tx('到官方帳號貼上送出，驗證正確即完成主動式認證。', 'Dán vào tài khoản chính thức rồi gửi, xác thực đúng là hoàn tất xác thực chủ động.') + '</div>';
   }
   function renderLineBackup(force) {
     var el = document.getElementById('bkLine'); if (!el) return;
     var sig = [lineBackupOpen ? 1 : 0, bind.lineBound ? 1 : 0,
-      pendingCode ? pendingCode.pasteText : '', codeGenerating ? 1 : 0].join('|');
+      pendingCode ? pendingCode.pasteText : '', codeGenerating ? 1 : 0, isVi() ? 'vi' : 'zh'].join('|');
     if (!force && el.dataset.sig === sig) return;
     el.dataset.sig = sig;
     if (!lineBackupOpen) {
-      el.innerHTML = '<button class="collapse" id="bkLineToggle"><span class="tag">LINE 備份認證</span>' +
+      el.innerHTML = '<button class="collapse" id="bkLineToggle"><span class="tag">' + tx('LINE 備份認證', 'Xác thực sao lưu LINE') + '</span>' +
         '<span class="chev">▾</span></button>' +
-        '<div class="sub" style="margin-top:8px">備份與 2 系列登入方式之一，老師端預約綁定以通知APP為主，不用先做這裡。</div>';
+        '<div class="sub" style="margin-top:8px">' + tx('備份與 2 系列登入方式之一，老師端預約綁定以通知APP為主，不用先做這裡。', 'Một trong các cách đăng nhập sao lưu và hệ 2, liên kết đặt lịch phía giáo viên chủ yếu dùng APP thông báo, không cần làm mục này trước.') + '</div>';
       document.getElementById('bkLineToggle').addEventListener('click', function () {
         lineBackupOpen = true;
         bpStep('lineBackup', { open: true, pendingCode: pendingCode, claimToken: claimToken });
@@ -1002,14 +1025,14 @@
       return;
     }
     var confirm = !!bind.everDeviceBound && !bind.deviceBound;
-    el.innerHTML = '<button class="collapse" id="bkLineToggle"><span class="tag">LINE 備份認證</span>' +
+    el.innerHTML = '<button class="collapse" id="bkLineToggle"><span class="tag">' + tx('LINE 備份認證', 'Xác thực sao lưu LINE') + '</span>' +
       '<span class="chev">▴</span></button>' +
-      '<div class="step"><div class="num">1</div><div><b>LINE 登入按鈕</b><span>到設定頁按「使用LINE登入」，用 LINE 身分登入（雲端備份與 2 系列登入方式一）。' +
-      (bind.lineBound ? '目前記錄：已綁定 LINE。' : '') + '</span></div></div>' +
-      '<div class="step"><div class="num">2</div><div><b>主動式認證</b><span>產生' + (confirm ? '確認碼' : '綁定碼') +
-      '，主動貼到 LINE 官方帳號完成認證（方式二，不用跳瀏覽器登入）。</span></div></div>' +
+      '<div class="step"><div class="num">1</div><div><b>' + tx('LINE 登入按鈕', 'Nút đăng nhập LINE') + '</b><span>' + tx('到設定頁按「使用LINE登入」，用 LINE 身分登入（雲端備份與 2 系列登入方式一）。', 'Vào trang cài đặt bấm “Đăng nhập bằng LINE”, dùng danh tính LINE để đăng nhập (cách 1 cho sao lưu đám mây và hệ 2).') +
+      (bind.lineBound ? tx('目前記錄：已綁定 LINE。', 'Bản ghi hiện tại: đã liên kết LINE.') : '') + '</span></div></div>' +
+      '<div class="step"><div class="num">2</div><div><b>' + tx('主動式認證', 'Xác thực chủ động') + '</b><span>' + tx('產生', 'Tạo ') + codeLabelTx(confirm ? '確認碼' : '綁定碼') +
+      tx('，主動貼到 LINE 官方帳號完成認證（方式二，不用跳瀏覽器登入）。', ', chủ động dán vào tài khoản LINE chính thức để hoàn tất xác thực (cách 2, không cần chuyển trình duyệt đăng nhập).') + '</span></div></div>' +
       (pendingCode || codeGenerating ? '' :
-        '<button class="btn ghost" id="bkLineCodeBtn">產生' + (confirm ? '確認碼' : '綁定碼') + '（主動式認證）</button>') +
+        '<button class="btn ghost" id="bkLineCodeBtn">' + tx('產生', 'Tạo ') + codeLabelTx(confirm ? '確認碼' : '綁定碼') + tx('（主動式認證）', ' (xác thực chủ động)') + '</button>') +
       lineCodeBoxHtml();
     document.getElementById('bkLineToggle').addEventListener('click', function () {
       lineBackupOpen = false;
@@ -1029,7 +1052,7 @@
     function tick() {
       var el = document.getElementById('bkCount'); if (!el) { clearInterval(countTimer); return; }
       var s = Math.max(0, Math.round((exp - Date.now()) / 1000));
-      el.textContent = s > 0 ? '有效時間 ' + String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0') + ' · 一次性' : label + '已過期，請重新產生';
+      el.textContent = s > 0 ? tx('有效時間 ', 'Thời gian hiệu lực ') + String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0') + tx(' · 一次性', ' · dùng một lần') : codeLabelTx(label) + tx('已過期，請重新產生', ' đã hết hạn, vui lòng tạo lại');
       if (s <= 0) clearInterval(countTimer);
     }
     tick(); countTimer = setInterval(tick, 1000);
@@ -1050,45 +1073,45 @@
       bpStep('lineBackup', { open: true, step: 'code-shown', pendingCode: pendingCode, claimToken: claimToken });
     }).catch(function (e) {
       bpStep('lineBackup', { open: true, step: 'failed', pendingCode: pendingCode, claimToken: claimToken });
-      setErr((bind.everDeviceBound ? '確認碼' : '綁定碼') + '產生失敗：' + (e && e.message || '請稍後再試'));
+      setErr(codeLabelTx(bind.everDeviceBound ? '確認碼' : '綁定碼') + tx('產生失敗：', ' tạo thất bại: ') + errTx(e, '請稍後再試', 'Vui lòng thử lại sau'));
     }).then(function () { codeGenerating = false; renderLineBackup(true); });
   }
   function renderGuestCount() {
     var el = document.getElementById('bkGuestCount'); if (!el) return;
     el.innerHTML = bind.guestCount != null
-      ? '<div class="sub" style="text-align:center;margin-top:12px">已配對客人 <b style="font-size:20px;color:' + TH.accent + '">' + esc(bind.guestCount) + ' 人</b></div>' : '';
+      ? '<div class="sub" style="text-align:center;margin-top:12px">' + tx('已配對客人 ', 'Khách đã ghép cặp ') + '<b style="font-size:20px;color:' + TH.accent + '">' + esc(bind.guestCount) + tx(' 人', ' người') + '</b></div>' : '';
   }
   function loadPair() {
     var el = document.getElementById('bkPair'); if (!el) return;
-    el.innerHTML = '<div class="step"><div class="num">✓</div><div><b>客人配對碼／QRcode</b><span>客人掃 QR 加官方帳號，再輸入配對碼配對 ' + esc(code()) + ' 老師</span></div></div>' +
-      qrHtml(OA_QR, '雲心閣 LINE 官方帳號 QRcode<br>客人掃描加入官方帳號<br>（QR 由加好友連結產生，待確認官方 QR 真圖）') +
-      '<button class="btn ghost" id="bkGenPair">顯示客人配對碼</button><div id="bkPairBox"></div><div id="bkGuestCount"></div>';
+    el.innerHTML = '<div class="step"><div class="num">✓</div><div><b>' + tx('客人配對碼／QRcode', 'Mã ghép cặp khách / QRcode') + '</b><span>' + tx('客人掃 QR 加官方帳號，再輸入配對碼配對 ', 'Khách quét QR thêm tài khoản chính thức, rồi nhập mã ghép cặp với giáo viên ') + esc(code()) + tx(' 老師', '') + '</span></div></div>' +
+      qrHtml(OA_QR, tx('雲心閣 LINE 官方帳號 QRcode<br>客人掃描加入官方帳號<br>（QR 由加好友連結產生，待確認官方 QR 真圖）', 'QRcode tài khoản LINE chính thức Yun Xin Ge<br>Khách quét để thêm tài khoản chính thức<br>(QR tạo từ liên kết thêm bạn, chờ xác nhận ảnh QR chính thức)')) +
+      '<button class="btn ghost" id="bkGenPair">' + tx('顯示客人配對碼', 'Hiển thị mã ghép cặp khách') + '</button><div id="bkPairBox"></div><div id="bkGuestCount"></div>';
     renderGuestCount();
     var savedPair = bpGet('pair');
     if (savedPair && savedPair.pairCode) {
       var sbox = document.getElementById('bkPairBox');
       sbox.innerHTML =
-        '<div class="lbl" style="margin-top:12px">配 對 碼</div><div class="code" style="font-size:40px">' + esc(savedPair.formatted || fmtPair(savedPair.pairCode)) + '</div>' +
-        '<div class="sub" style="text-align:center">客人加官方帳號後輸入這組 8 位配對碼</div>' +
-        '<button class="btn ghost" id="bkCopyPair">複製配對碼</button>';
+        '<div class="lbl" style="margin-top:12px">' + tx('配 對 碼', 'MÃ GHÉP CẶP') + '</div><div class="code" style="font-size:40px">' + esc(savedPair.formatted || fmtPair(savedPair.pairCode)) + '</div>' +
+        '<div class="sub" style="text-align:center">' + tx('客人加官方帳號後輸入這組 8 位配對碼', 'Khách thêm tài khoản chính thức rồi nhập mã ghép cặp 8 số này') + '</div>' +
+        '<button class="btn ghost" id="bkCopyPair">' + tx('複製配對碼', 'Sao chép mã ghép cặp') + '</button>';
       var sb = document.getElementById('bkCopyPair');
       if (sb) sb.addEventListener('click', function () { copyText(String(savedPair.pairCode || ''), sb); });
     }
     document.getElementById('bkGenPair').addEventListener('click', function () {
       var box = document.getElementById('bkPairBox');
-      box.innerHTML = '<div class="sub" style="text-align:center;margin-top:12px">產生中…</div>';
+      box.innerHTML = '<div class="sub" style="text-align:center;margin-top:12px">' + tx('產生中…', 'Đang tạo…') + '</div>';
       bpStep('pair', { step: 'generating' });
       api('/api/booking/pair-code', {}).then(function (j) {
         pair = j;
         bpStep('pair', { step: 'shown', pairCode: j.pairCode || '', formatted: j.formatted || fmtPair(j.pairCode) });
         box.innerHTML =
-          '<div class="lbl" style="margin-top:12px">配 對 碼</div><div class="code" style="font-size:40px">' + esc(j.formatted || fmtPair(j.pairCode)) + '</div>' +
-          '<div class="sub" style="text-align:center">客人加官方帳號後輸入這組 8 位配對碼</div>' +
-          '<button class="btn ghost" id="bkCopyPair">複製配對碼</button>';
+          '<div class="lbl" style="margin-top:12px">' + tx('配 對 碼', 'MÃ GHÉP CẶP') + '</div><div class="code" style="font-size:40px">' + esc(j.formatted || fmtPair(j.pairCode)) + '</div>' +
+          '<div class="sub" style="text-align:center">' + tx('客人加官方帳號後輸入這組 8 位配對碼', 'Khách thêm tài khoản chính thức rồi nhập mã ghép cặp 8 số này') + '</div>' +
+          '<button class="btn ghost" id="bkCopyPair">' + tx('複製配對碼', 'Sao chép mã ghép cặp') + '</button>';
         renderGuestCount();
         var b = document.getElementById('bkCopyPair');
         if (b) b.addEventListener('click', function () { copyText(String(j.pairCode || ''), b); });
-      }).catch(function (e) { box.innerHTML = '<div class="err">配對碼取得失敗：' + esc(e && e.message || '請稍後再試') + '</div>'; });
+      }).catch(function (e) { box.innerHTML = '<div class="err">' + tx('配對碼取得失敗：', 'Lấy mã ghép cặp thất bại: ') + escerrTx(e, '請稍後再試', 'Vui lòng thử lại sau') + '</div>'; });
     });
   }
 
@@ -1870,7 +1893,7 @@
   }
   function glovesSheet() {
     var old = document.getElementById('glovesSheet'); if (old) old.remove();
-    var vi = settings().lang === 'vi';
+    var vi = isVi();
     var wrap = document.createElement('div'); wrap.id = 'glovesSheet';
     wrap.style.cssText = 'position:fixed;inset:0;z-index:99980;background:rgba(15,35,55,.45);display:flex;align-items:flex-end';
     var sheet = document.createElement('div');
@@ -1969,7 +1992,7 @@
       '<div style="display:flex;gap:2px;margin-top:3px">' + axis + '</div>';
   }
   function usageDetailHtml(d) {
-    var vi = settings().lang === 'vi';
+    var vi = isVi();
     var seg = function (cur, opts, attr) {
       return '<div style="display:inline-flex;background:' + TH.soft + ';border-radius:10px;padding:3px;font-size:13px;margin-bottom:8px">' +
         opts.map(function (o) {
@@ -1977,15 +2000,15 @@
             (cur === o[0] ? 'background:#0284c7;color:#fff;font-weight:700' : 'background:transparent;color:' + TH.sub) + '">' + o[1] + '</button>';
         }).join('') + '</div>';
     };
-    var shL = { early: '早班', late: '晚班', counter: '櫃台', other: '未分' };
+    var shL = vi ? { early: 'Ca sáng', late: 'Ca tối', counter: 'Quầy lễ tân', other: 'Chưa phân' } : { early: '早班', late: '晚班', counter: '櫃台', other: '未分' };
     var shMax = Math.max(1, d.shift.early.pv, d.shift.late.pv, d.shift.counter.pv, d.shift.other.pv);
     var shiftHtml = ['early', 'late', 'counter', 'other'].filter(function (k) { return k !== 'other' || d.shift.other.pv; })
       .map(function (k) {
         return '<div style="display:flex;align-items:center;gap:8px;font-size:13px;margin:7px 0">' +
-          '<span style="width:42px">' + shL[k] + '</span>' +
+          '<span style="width:64px">' + shL[k] + '</span>' +
           '<div style="flex:1;height:12px;background:' + TH.soft + ';border-radius:99px;overflow:hidden">' +
           '<div style="height:100%;border-radius:99px;background:#0284c7;width:' + Math.round(d.shift[k].pv / shMax * 100) + '%"></div></div>' +
-          '<span style="width:96px;text-align:right;color:' + TH.sub + '">' + d.shift[k].pv + ' 人次・' + d.shift[k].uv + ' 人</span></div>';
+          '<span style="width:112px;text-align:right;color:' + TH.sub + '">' + d.shift[k].pv + tx(' 人次・', ' lượt・') + d.shift[k].uv + tx(' 人', ' người') + '</span></div>';
       }).join('');
     var hours = usageState.hMode === 'day' ? d.hoursDay : d.hours30;
     var peakH = hours.indexOf(Math.max.apply(null, hours));
@@ -1994,7 +2017,7 @@
     var inW = dayVals.filter(function (v, i) { return i + 1 >= 10 && i + 1 <= 12; });
     var outW = dayVals.filter(function (v, i) { return !(i + 1 >= 10 && i + 1 <= 12) && v > 0; });
     var storesHtml = d.stores.map(function (st) {
-      return '<div style="font-size:14px;margin:10px 0 6px"><b>' + esc(st.store) + '</b> ' + st.uv + ' 人・' + st.pv + ' 人次：</div>' +
+        return '<div style="font-size:14px;margin:10px 0 6px"><b>' + esc(storeTx(st.store)) + '</b> ' + st.uv + tx(' 人・', ' người・') + st.pv + tx(' 人次：', ' lượt:') + '</div>' +
         '<div style="display:flex;flex-wrap:wrap;gap:6px">' + st.people.map(function (pp) {
           var on = usageState.pick && usageState.pick.store === st.store && usageState.pick.code === pp.code;
           return '<button data-usage-pick="' + esc(st.store) + '|' + esc(pp.code) + '" style="cursor:pointer;border:1px solid ' +
@@ -2008,34 +2031,34 @@
       var st2 = d.stores.filter(function (x) { return x.store === usageState.pick.store; })[0];
       var pp2 = st2 && st2.people.filter(function (x) { return x.code === usageState.pick.code; })[0];
       if (pp2) devHtml = '<div style="background:' + TH.soft + ';border-radius:14px;padding:12px 14px;margin-top:12px;font-size:13.5px;line-height:1.75">' +
-        '<b>編號 ' + esc(pp2.code) + '・' + pp2.count + ' 人次</b><br>' +
-        '開啟時間：' + esc(pp2.times.join('、')) + '<br>' +
-        '手機：' + esc(pp2.ua || '未知') + '<br>' +
-        '瀏覽器：' + esc(pp2.browser || '未知') + (pp2.env ? '（' + esc(pp2.env) + '）' : '') + '<br>' +
-        '螢幕長寬：' + (pp2.screenW || '?') + ' × ' + (pp2.screenH || '?') +
-        (pp2.dpr ? '（裝置像素比 ' + pp2.dpr + '）' : '') + '</div>';
+        '<b>' + tx('編號 ', 'Mã ') + esc(pp2.code) + '・' + pp2.count + tx(' 人次', ' lượt') + '</b><br>' +
+        tx('開啟時間：', 'Thời gian mở: ') + esc(pp2.times.join('、')) + '<br>' +
+        tx('手機：', 'Điện thoại: ') + esc(pp2.ua || tx('未知', 'Không rõ')) + '<br>' +
+        tx('瀏覽器：', 'Trình duyệt: ') + esc(String(pp2.browser || tx('未知', 'Không rõ')).replace('其他', tx('其他', 'Khác'))) + (pp2.env ? '（' + esc(pp2.env) + '）' : '') + '<br>' +
+        tx('螢幕長寬：', 'Kích thước màn hình: ') + (pp2.screenW || '?') + ' × ' + (pp2.screenH || '?') +
+        (pp2.dpr ? tx('（裝置像素比 ', ' (tỷ lệ pixel thiết bị ') + pp2.dpr + '）' : '') + '</div>';
     }
     var todayStr = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
     return '<div style="margin-top:12px;border-top:1px solid ' + TH.line + ';padding-top:12px">' +
       '<div style="display:flex;align-items:center;justify-content:space-between;text-align:center">' +
       '<button data-usage-shift="-1" style="width:40px;height:40px;border:0;border-radius:12px;background:' + TH.soft + ';color:' + TH.text + ';font-size:20px;cursor:pointer">‹</button>' +
-      '<div><b style="font-size:17px">' + esc(d.date) + '</b><div style="color:' + TH.sub + ';font-size:13px">' + esc(d.scopeLabel) + '</div></div>' +
+      '<div><b style="font-size:17px">' + esc(d.date) + '</b><div style="color:' + TH.sub + ';font-size:13px">' + esc(tx(d.scopeLabel, d.scopeLabel === '全店' ? 'Toàn bộ chi nhánh' : d.scopeLabel === '本店' ? 'Chi nhánh này' : storeTx(d.scopeLabel))) + '</div></div>' +
       '<button data-usage-shift="1" ' + (d.date >= todayStr ? 'disabled' : '') + ' style="width:40px;height:40px;border:0;border-radius:12px;background:' + TH.soft + ';color:' + TH.text + ';font-size:20px;cursor:pointer;opacity:' + (d.date >= todayStr ? '.35' : '1') + '">›</button></div>' +
       '<div style="display:flex;gap:10px;margin:12px 0">' +
-      '<div style="flex:1;background:' + TH.soft + ';border-radius:14px;padding:10px 12px"><div style="font-size:12px;color:' + TH.sub + '">人次（累計）</div><div style="font-size:24px;font-weight:800">' + d.day.pv + ' <small style="font-size:13px">人次</small></div></div>' +
-      '<div style="flex:1;background:' + TH.soft + ';border-radius:14px;padding:10px 12px"><div style="font-size:12px;color:' + TH.sub + '">人數（不重複）</div><div style="font-size:24px;font-weight:800">' + d.day.uv + ' <small style="font-size:13px">人</small></div></div></div>' +
-      '<h3 style="font-size:15px;margin:16px 0 8px">🕘 早晚班使用情形</h3>' + shiftHtml +
-      '<h3 style="font-size:15px;margin:16px 0 8px">⏰ 24 小時尖峰時段</h3>' +
-      seg(usageState.hMode, [['day', '當日'], ['d30', '近30日累計']], 'hmode') +
+      '<div style="flex:1;background:' + TH.soft + ';border-radius:14px;padding:10px 12px"><div style="font-size:12px;color:' + TH.sub + '">' + tx('人次（累計）', 'Lượt mở (tổng)') + '</div><div style="font-size:24px;font-weight:800">' + d.day.pv + ' <small style="font-size:13px">' + tx('人次', 'lượt') + '</small></div></div>' +
+      '<div style="flex:1;background:' + TH.soft + ';border-radius:14px;padding:10px 12px"><div style="font-size:12px;color:' + TH.sub + '">' + tx('人數（不重複）', 'Số người (không trùng)') + '</div><div style="font-size:24px;font-weight:800">' + d.day.uv + ' <small style="font-size:13px">' + tx('人', 'người') + '</small></div></div></div>' +
+      '<h3 style="font-size:15px;margin:16px 0 8px">🕘 ' + tx('早晚班使用情形', 'Mức sử dụng ca sáng / ca tối') + '</h3>' + shiftHtml +
+      '<h3 style="font-size:15px;margin:16px 0 8px">⏰ ' + tx('24 小時尖峰時段', 'Khung giờ cao điểm 24 giờ') + '</h3>' +
+      seg(usageState.hMode, [['day', tx('當日', 'Ngày này')], ['d30', tx('近30日累計', 'Tổng 30 ngày gần nhất')]], 'hmode') +
       usageBars(hours, peakH, 3) +
-      '<div style="color:' + TH.sub + ';font-size:12.5px;margin-top:6px">尖峰：' + String(peakH).padStart(2, '0') + ':00～' + String((peakH + 1) % 24).padStart(2, '0') + ':00（' + hours[peakH] + ' 人次）</div>' +
-      '<h3 style="font-size:15px;margin:16px 0 8px">📅 ' + esc(d.month) + ' 每日使用（10~12 號＝開放排休）</h3>' +
-      seg(usageState.dMode, [['pv', '人次'], ['uv', '人']], 'dmode') +
+      '<div style="color:' + TH.sub + ';font-size:12.5px;margin-top:6px">' + tx('尖峰：', 'Cao điểm: ') + String(peakH).padStart(2, '0') + ':00～' + String((peakH + 1) % 24).padStart(2, '0') + ':00（' + hours[peakH] + tx(' 人次', ' lượt') + '）</div>' +
+      '<h3 style="font-size:15px;margin:16px 0 8px">📅 ' + esc(d.month) + tx(' 每日使用（10~12 號＝開放排休）', ' Sử dụng mỗi ngày (ngày 10~12 = mở đăng ký nghỉ)') + '</h3>' +
+      seg(usageState.dMode, [['pv', tx('人次', 'Lượt')], ['uv', tx('人', 'Người')]], 'dmode') +
       usageBars(dayVals, 10, 5) +
-      '<div style="color:' + TH.sub + ';font-size:12.5px;margin-top:6px">10~12 號平均 <b>' + avg(inW) + '</b>・其他日平均 <b>' + avg(outW) + '</b> ' + (usageState.dMode === 'pv' ? '人次' : '人') + '</div>' +
-      '<h3 style="font-size:15px;margin:16px 0 8px">🏬 店別名單</h3>' + (storesHtml || '<div style="color:' + TH.sub + ';font-size:13px">這天尚無開啟記錄</div>') +
+      '<div style="color:' + TH.sub + ';font-size:12.5px;margin-top:6px">' + tx('10~12 號平均 ', 'Trung bình ngày 10~12 ') + '<b>' + avg(inW) + '</b>' + tx('・其他日平均 ', '・trung bình ngày khác ') + '<b>' + avg(outW) + '</b> ' + (usageState.dMode === 'pv' ? tx('人次', 'lượt') : tx('人', 'người')) + '</div>' +
+      '<h3 style="font-size:15px;margin:16px 0 8px">🏬 ' + tx('店別名單', 'Danh sách theo chi nhánh') + '</h3>' + (storesHtml || '<div style="color:' + TH.sub + ';font-size:13px">' + tx('這天尚無開啟記錄', 'Ngày này chưa có bản ghi mở') + '</div>') +
       devHtml +
-      '<button data-usage-reload="1" style="width:100%;border:0;background:' + TH.soft + ';color:' + TH.accent + ';border-radius:12px;padding:11px;font-size:14px;font-weight:700;margin-top:12px;cursor:pointer">重新整理</button></div>';
+      '<button data-usage-reload="1" style="width:100%;border:0;background:' + TH.soft + ';color:' + TH.accent + ';border-radius:12px;padding:11px;font-size:14px;font-weight:700;margin-top:12px;cursor:pointer">' + tx('重新整理', 'Làm mới') + '</button></div>';
   }
   function renderUsageCard() {
     var card = document.getElementById('bkUsageCard');
@@ -2046,7 +2069,7 @@
     if (!d) {
       card.innerHTML = head + '<div style="background:' + TH.card + ';border:1px solid ' + TH.line +
         ';border-radius:20px;padding:14px 16px;color:' + TH.sub + ';font-size:14px">📊 ' +
-        (usageState.loading ? '載入中…' : '暫時無法載入') + '</div>';
+        (usageState.loading ? tx('載入中…', 'Đang tải…') : tx('暫時無法載入', 'Tạm thời không tải được')) + '</div>';
       return;
     }
     card.innerHTML = head +
@@ -2060,7 +2083,7 @@
       (d.mgr ? '<span style="color:' + TH.sub + ';font-size:20px">' + (usageState.open ? '⌄' : '›') + '</span>' : '') +
       '</button>' +
       (d.mgr && usageState.open ? usageDetailHtml(d)
-        : '<div style="color:' + TH.sub + ';font-size:12.5px;margin-top:10px">今天有 ' + d.today.uv + ' 位老師打開支數記錄，共 ' + d.today.pv + ' 人次。</div>') +
+        : '<div style="color:' + TH.sub + ';font-size:12.5px;margin-top:10px">' + (vi ? 'Hôm nay có ' + d.today.uv + ' giáo viên mở ghi số ca, tổng ' + d.today.pv + ' lượt.' : '今天有 ' + d.today.uv + ' 位老師打開支數記錄，共 ' + d.today.pv + ' 人次。') + '</div>') +
       '</div>';
   }
   function loadUsageStats() {
@@ -2072,13 +2095,18 @@
       .then(function () { usageState.loading = false; renderUsageCard(); });
   }
   function injectUsageCard() {
-    if (document.getElementById('bkUsageCard')) return;
+    var existing = document.getElementById('bkUsageCard');
+    if (existing) {
+      var langNow = isVi() ? 'vi' : 'zh';
+      if (existing.dataset.lang !== langNow) { existing.dataset.lang = langNow; renderUsageCard(); }
+      return;
+    }
     var heads = document.querySelectorAll('div');
     for (var i = 0; i < heads.length; i++) {
       var t = (heads[i].textContent || '').trim();
       if ((t === '外觀' || t === 'Giao diện') && heads[i].parentNode) {
         var card = document.createElement('div');
-        card.id = 'bkUsageCard';
+        card.id = 'bkUsageCard'; card.dataset.lang = isVi() ? 'vi' : 'zh';
         heads[i].parentNode.appendChild(card);
         card.addEventListener('click', function (e) {
           var el = e.target.closest ? e.target.closest('[data-usage-toggle],[data-usage-shift],[data-usage-hmode],[data-usage-dmode],[data-usage-pick],[data-usage-reload]') : null;
