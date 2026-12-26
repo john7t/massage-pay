@@ -585,9 +585,11 @@ async function bookingReady(env, code) {
 }
 
 // 發 syncToken 綁定設備（與 worker/index.js issueSyncToken 同表同格式）
+// token 輪換：每次綁定發新 token 並廢掉該編號舊 token，暫存沒清的舊 token 視為無效
 async function issueDeviceToken(env, code, uid) {
   const raw = [...crypto.getRandomValues(new Uint8Array(32))]
     .map(b => b.toString(16).padStart(2, '0')).join('');
+  try { await env.DB.prepare('DELETE FROM sync_tokens WHERE code=?').bind(code).run(); } catch (_e) {}
   await env.DB.prepare(
     'INSERT INTO sync_tokens (token_hash,code,line_user_id,bind_id,created_at,last_used_at) VALUES (?,?,?,?,?,?)')
     .bind(await sha256Hex(raw), code, uid || null, 'booking-claim', now(), now()).run();
@@ -982,7 +984,8 @@ export async function handleBooking(req, env, ctx, url) {
         return err(req, 'claim_expired', '綁定碼已過期（10 分鐘），請重新產生', 409);
       return json(req, { ok: true, state: 'pending' });
     }
-    // 已貼碼：24 小時內可重複續領（自動檢查/切 App/重開都同碼續走，不重產）
+    // 已貼碼：claim token 一次性，領取即失效（Chuan 2026-12-26）；
+    // 暫存沒清的舊 token 再查直接 claim_not_found，不自動續綁。每次綁定 token 都不同。
     if (now() > Number(row.created_at) + 24 * 3600_000)
       return err(req, 'claim_expired', '驗證已過期，請重新產生綁定碼', 409);
     const marker = S(row.teacher_code);
@@ -992,13 +995,13 @@ export async function handleBooking(req, env, ctx, url) {
     if (marker.startsWith('uid:')) {
       const uid = marker.slice(4);
       const onboardToken = randAlnum(32);
-      await env.DB.prepare('UPDATE bind_codes SET alt_value=?, expires_at=?, claim_alt=? WHERE value=?')
-        .bind('onboard:' + await sha256Hex(onboardToken), now() + 30 * 60_000, claimHash, row.value).run();
+      await env.DB.prepare('UPDATE bind_codes SET alt_value=?, expires_at=?, claim_alt=NULL WHERE value=?')
+        .bind('onboard:' + await sha256Hex(onboardToken), now() + 30 * 60_000, row.value).run();
       return json(req, { ok: true, state: 'unbound', uid, onboardToken });
     }
     const code = normCode(marker);
-    await env.DB.prepare('UPDATE bind_codes SET alt_value=NULL, claim_alt=? WHERE value=?')
-      .bind(claimHash, row.value).run();
+    await env.DB.prepare('UPDATE bind_codes SET alt_value=NULL, claim_alt=NULL WHERE value=?')
+      .bind(row.value).run();
     const info = await teacherInfo(env, code);
     const uid = await boundUidByCode(env, code);
     await backfillTeacherLine(env, code, uid, bindEnvLabel(req, body));
@@ -1055,7 +1058,7 @@ export async function handleBooking(req, env, ctx, url) {
     try { await env.DB.prepare(
       'UPDATE personal_backups SET bound_line_user_id=?, claimed_at=COALESCE(claimed_at,?) WHERE code=?')
       .bind(uid, now(), code).run(); } catch (_e) {}
-    const upd = await env.DB.prepare('UPDATE bind_codes SET alt_value=NULL WHERE value=? AND alt_value=?')
+    const upd = await env.DB.prepare('UPDATE bind_codes SET alt_value=NULL, claim_alt=NULL WHERE value=? AND alt_value=?')
       .bind(row.value, row.alt_value).run();
     if (!upd.meta || upd.meta.changes !== 1)
       return err(req, 'onboard_used', '驗證已使用，請重新完成主動式認證', 409);

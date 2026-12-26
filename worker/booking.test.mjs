@@ -417,8 +417,7 @@ r = await call('/api/booking/onboard/claim', { claimToken: obClaimBound });
 ok('綁過照 LINE 登入流程帶編號+syncToken', r.data.ok && r.data.state === 'bound'
   && r.data.code === '122' && !!r.data.syncToken, JSON.stringify(r.data));
 r = await call('/api/booking/onboard/claim', { claimToken: obClaimBound });
-ok('claim 已領可重複續領同編號（切App/重開不重產碼）', r.data.ok && r.data.state === 'bound'
-  && r.data.code === '122' && !!r.data.syncToken, JSON.stringify(r.data));
+ok('claim 一次性：領取後暫存舊 token 失效', !r.data.ok && r.data.error === 'claim_not_found', JSON.stringify(r.data));
 // 13 競態：webhook 已 consume 但 teacher_code 未寫入時 claim 回 pending，不回 bound 空編號
 db.prepare("INSERT INTO s2_users VALUES ('Uteacher13','teacher','龍山寺店','13','')").run();
 r = await call('/api/booking/onboard/line-code', {});
@@ -441,10 +440,10 @@ ok('未綁 userId 貼碼', await handleBookingLineEvent(env, lineEv('UnewTeacher
 r = await call('/api/booking/onboard/claim', { claimToken: obClaimNew });
 ok('沒綁過進填表（發 onboardToken）', r.data.ok && r.data.state === 'unbound' && !!r.data.onboardToken,
   JSON.stringify(r.data));
-r = await call('/api/booking/onboard/claim', { claimToken: obClaimNew });
-ok('未綁 claim 重複續領輪換 onboardToken', r.data.ok && r.data.state === 'unbound' && !!r.data.onboardToken,
-  JSON.stringify(r.data));
 const obTok = r.data.onboardToken;
+r = await call('/api/booking/onboard/claim', { claimToken: obClaimNew });
+ok('未綁 claim 一次性：領取後舊 token 失效', !r.data.ok && r.data.error === 'claim_not_found',
+  JSON.stringify(r.data));
 r = await call('/api/booking/onboard/bind', { onboardToken: obTok, code: '999', store: '龍山寺店' });
 ok('無效編號擋下', r.status === 404 && r.data.error === 'code_not_found', JSON.stringify(r.data));
 r = await call('/api/booking/onboard/bind', { onboardToken: obTok, code: '125', store: '龍山寺店' });

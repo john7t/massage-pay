@@ -68,6 +68,8 @@ async function verifyLine(accessToken) {
 }
 async function issueSyncToken(env, code, lineUserId, bindId) {
   const raw = [...crypto.getRandomValues(new Uint8Array(32))].map(b => b.toString(16).padStart(2, '0')).join('');
+  // token 輪換：每次綁定發新 token 並廢舊 token，暫存舊 token 無效
+  try { await env.DB.prepare('DELETE FROM sync_tokens WHERE code=?').bind(code).run(); } catch (_e) {}
   await env.DB.prepare(
     'INSERT INTO sync_tokens (token_hash,code,line_user_id,bind_id,created_at,last_used_at) VALUES (?,?,?,?,?,?)'
   ).bind(await sha256Hex(raw), code, lineUserId || null, bindId || null, now(), now()).run();

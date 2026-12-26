@@ -1,4 +1,4 @@
-/* booking.js v1.0-055 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
+/* booking.js v1.0-057 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
    功能：頂部工作狀態滑動開關（沒做事藍 #0077D6 圓鈕左／做事中紅 #E53935 圓鈕右）、自約按鈕小紅點、
          右側自約改老點預約頁（未綁設備前進頁面都是綁自己設備頁；綁自己完成後
          頁面改預約頁，原設定頁收到預約頁最下面，老師端 TG-only：1綁TG 2認領此設備；
@@ -145,6 +145,12 @@
   function accessToken() { try { return (window.liff && liff.getAccessToken && liff.getAccessToken()) || ''; } catch (e) { return ''; } }
   /* 設備註記換綁（GAS bindClaim）：只有使用者主動登入/綁定完成才呼叫，
      單純開首頁查 bind/status 不搶綁（v1.14-083，Chuan 2026-12-26）。 */
+  /* 已被其他環境換綁或主動登出：單純開頁/開設定不可自動把 uid 寫回變已綁定，
+     只有使用者主動按登入/認證才換綁（Chuan 2026-12-26 開設定自動綁定）。 */
+  function deviceSuperseded() {
+    try { return !!localStorage.getItem('my-bind-superseded') || localStorage.getItem('my-line-logout') === '1'; }
+    catch (e) { return false; }
+  }
   function claimDevice(uid) {
     try {
       var u = uid || localStorage.getItem('my-line-userid') || '';
@@ -1202,7 +1208,7 @@
     if (!auth) return Promise.resolve({ ok: true, skipped: true });
     return obApi('/api/booking/onboard/bind', { onboardToken: auth.token, code: code, store: store }).then(function (j) {
       if (j.ok) {
-        obClearAuth();
+        obClearAuth(); obClearPending();
         if (j.syncToken) { try { localStorage.setItem('d1-sync-token', j.syncToken); } catch (e) {} }
         try { var M = window.MP || {}; if (j.uid && M.setMyLineUserId) M.setMyLineUserId(j.uid); } catch (e) {}
         claimDevice(j.uid);
@@ -1280,6 +1286,12 @@
   }
   function obClearPending() {
     try { localStorage.removeItem(OB_PENDING_KEY); } catch (e) {}
+    /* 舊 key 遷移讀取後也要清，否則每次開頁 obLoadPending 又撈到同一組 claim 自動續綁；
+       只清含 claimToken 的舊暫存，不動 app-core 填表 pending。 */
+    try {
+      var old = JSON.parse(localStorage.getItem('onboard-pending-v1') || 'null');
+      if (old && old.claimToken) localStorage.removeItem('onboard-pending-v1');
+    } catch (e) {}
     bpStep('activeAuth', { step: 'done', done: true });
   }
   function obFallback(lang, onProceed, mode) {
@@ -1287,7 +1299,7 @@
     /* 已貼碼驗證、claim 已領取但綁定未完成（切 App/PWA 回收中斷）：暫存已有 onboardToken，
        直接續下一步，不再產生新碼、不跳回第2步（306 碼重生真因之一）。 */
     if (obLoadAuth()) {
-      bpStep('activeAuth', { step: 'done', done: true, mode: mode || '' });
+      obClearPending(); /* 驗證已完成：清 claim 暫存，避免下次開頁又自動續綁 */
       if (onProceed) onProceed('');
       return;
     }
@@ -1812,7 +1824,7 @@
     ensureTk.then(function () { return api('/api/booking/bind/status', {}); }).then(function (j) {
       lbChecking = false; lbCheckedCode = c;
       var bound = j && (j.backupBound != null ? j.backupBound : j.lineBound);
-      if (bound) { lbNoteWrite(c); if (j.uid) lbSyncLocalUid(j.uid); bpStep('popup', { step: 'done', done: true, navStep: 4 }); } /* 備份已綁才補寫暫存 */
+      if (bound) { lbNoteWrite(c); if (j.uid && !deviceSuperseded()) lbSyncLocalUid(j.uid); bpStep('popup', { step: 'done', done: true, navStep: 4 }); } /* 備份已綁才補寫暫存；已被換綁不自動寫回 uid */
       else if (j && !bound) lbShow(); /* 僅 s2 有 userId 仍跳彈窗引導備份綁定 */
     }).catch(function () { lbChecking = false; /* 查不到不跳，60 秒後再查 */ });
   }
@@ -1870,6 +1882,8 @@
   function obResume() {
     if (obResumed) return;
     var p = obLoadPending(); if (!p) return;
+    /* 已被換綁/登出：舊 pending 視為無效清掉，不自動續綁搶回 */
+    if (deviceSuperseded()) { obClearPending(); return; }
     obResumed = true;
     obFallback(p.lang || lbLang(), function (boundCode) {
       if (p.mode === 'index') {
@@ -1911,9 +1925,11 @@
     }, 'index');
   };
   window.__syncLineBoundFromD1 = function () {
+    /* 開設定頁校正：已被其他環境換綁/主動登出時不自動綁回，等使用者主動登入 */
+    if (deviceSuperseded()) return Promise.resolve({ bound: false, uid: '' });
     return api('/api/booking/bind/status', {}).then(function (j) {
       var bound = j && (j.backupBound != null ? j.backupBound : j.lineBound);
-      if (bound && j.uid) lbSyncLocalUid(j.uid);
+      if (bound && j.uid && !deviceSuperseded()) lbSyncLocalUid(j.uid);
       return { bound: !!bound, uid: (j && j.uid) || '' };
     }).catch(function () { return { bound: false, uid: '' }; });
   };
