@@ -1,4 +1,4 @@
-/* booking.js v1.0-059 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
+/* booking.js v1.0-061 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
    功能：頂部工作狀態滑動開關（沒做事藍 #0077D6 圓鈕左／做事中紅 #E53935 圓鈕右）、自約按鈕小紅點、
          右側自約改老點預約頁（未綁設備前進頁面都是綁自己設備頁；綁自己完成後
          頁面改預約頁，原設定頁收到預約頁最下面，老師端 TG-only：1綁TG 2認領此設備；
@@ -652,11 +652,17 @@
         '<h1 style="font-size:21px;margin-top:10px">' + tx('介接我的官方帳號', 'Kết nối tài khoản của tôi') + '</h1>' +
         '<div class="sub">#' + esc(c) + tx(' 老師・照順序做，做完一步下一步', ' giáo viên・làm theo thứ tự') + '</div>' + oaNav(2) +
         '<div class="oaBox"><div class="oaT">2-1 ' + tx('開官方帳號後台，啟用 Messaging API', 'Mở trang quản lý, bật Messaging API') + '</div>' +
+        '<div class="step"><div class="num">1</div><div><span>' + tx('用瀏覽器開啟官方帳號後台網頁：<b>https://manager.line.biz/</b>', 'Mở trang quản lý tài khoản chính thức bằng trình duyệt: <b>https://manager.line.biz/</b>') + '</span></div></div>' +
+        '<div class="oaInputWrap"><input type="text" readonly value="https://manager.line.biz/" aria-label="LINE Official Account Manager URL">' +
+        '<button type="button" class="oaPaste" id="bkOaCopyMgr">' + tx('複製連結', 'Sao chép liên kết') + '</button></div>' +
+        '<div class="warn" style="margin:10px 0;max-width:none">' + tx('注意：點連結有時會自動開啟 LINE 官方帳號 App。請先按「複製連結」，再手動開啟 Safari（Android 用 Chrome），把連結貼到網址列開啟，才不會用 App 開。', 'Lưu ý: Bấm liên kết đôi khi tự mở App LINE Official Account. Hãy bấm “Sao chép liên kết”, mở Safari (Android dùng Chrome), dán vào thanh địa chỉ để mở bằng trình duyệt.') + '</div>' +
         '<a class="btn ghost" target="_blank" rel="noopener" href="https://manager.line.biz/">' + tx('開啟 LINE 官方帳號後台 ↗', 'Mở trang quản lý LINE ↗') + '</a>' +
-        '<div class="step"><div class="num">1</div><div><span>' + tx('登入後選你的官方帳號 → 右上「設定」', 'Đăng nhập, chọn tài khoản → “Cài đặt” ở góc phải') + '</span></div></div>' +
-        '<div class="step"><div class="num">2</div><div><span>' + tx('左側「Messaging API」→ 按「啟用 Messaging API」', 'Bên trái “Messaging API” → bấm bật Messaging API') + '</span></div></div>' +
-        '<div class="step"><div class="num">3</div><div><span>' + tx('選擇服務提供者（Provider）：沒有就新建一個，名稱填你的名字即可', 'Chọn Provider: chưa có thì tạo mới, tên điền tên của bạn') + '</span></div></div>' +
-        '<div class="step"><div class="num">4</div><div><span>' + tx('同意條款後確認，啟用完成會出現 Channel ID', 'Đồng ý điều khoản và xác nhận, bật xong sẽ hiện Channel ID') + '</span></div></div>' +
+        '<div class="step"><div class="num">2</div><div><span>' + tx('登入後，選剛剛新增的 LINE 官方帳號', 'Đăng nhập, chọn tài khoản LINE chính thức vừa tạo') + '</span></div></div>' +
+        '<div class="step"><div class="num">3</div><div><span>' + tx('畫面移到最右邊，按「設定」', 'Kéo màn hình sang phải hết mức, bấm “Cài đặt”') + '</span></div></div>' +
+        '<div class="step"><div class="num">4</div><div><span>' + tx('從側邊選單點「Messaging API」', 'Trong menu bên cạnh, bấm “Messaging API”') + '</span></div></div>' +
+        '<div class="step"><div class="num">5</div><div><span>' + tx('按「啟用 Messaging API」', 'Bấm “Bật Messaging API”') + '</span></div></div>' +
+        '<div class="step"><div class="num">6</div><div><span>' + tx('選擇服務提供者（Provider）：沒有就新建一個，名稱填你的名字即可', 'Chọn Provider: chưa có thì tạo mới, tên điền tên của bạn') + '</span></div></div>' +
+        '<div class="step"><div class="num">7</div><div><span>' + tx('同意條款後確認，啟用完成會出現 Channel ID', 'Đồng ý điều khoản và xác nhận, bật xong sẽ hiện Channel ID') + '</span></div></div>' +
         '<div class="warn" style="margin:12px 0 0;max-width:none">' + tx('啟用後不能停用 Messaging API，但不影響官方帳號一般使用；之後不想介接，在本頁停用即可。', 'Bật rồi không tắt Messaging API được, nhưng không ảnh hưởng sử dụng thường; sau này không muốn kết nối thì tắt tại trang này.') + '</div></div>' +
         '<div class="oaBox"><div class="oaT">2-2 ' + tx('再開 LINE Developers', 'Mở LINE Developers') + '</div>' +
         '<a class="btn" target="_blank" rel="noopener" href="https://developers.line.biz/console/">' + tx('開啟 LINE Developers ↗', 'Mở LINE Developers ↗') + '</a>' +
@@ -763,6 +769,8 @@
     if (reset) reset.addEventListener('click', function () { oaStep = 0; renderOwnOa(); el.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
     var copyHook = document.getElementById('bkOaCopyHook');
     if (copyHook) copyHook.addEventListener('click', function () { copyText(webhook, copyHook); });
+    var copyMgr = document.getElementById('bkOaCopyMgr');
+    if (copyMgr) copyMgr.addEventListener('click', function () { copyText('https://manager.line.biz/', copyMgr); });
   }
 
   function bpStuckText(ms) {
