@@ -570,23 +570,35 @@ async function gasBackupSubmit(lineUserId,code,year,jsonData,profileJson){
 // 之後檢測到雲端註記不是自己=已有新的綁定設備→本機自動解綁(清userId、設登出旗標)並留下 my-unbound-notice 讓畫面跳訊息
 function getBindId(){try{return localStorage.getItem('my-bind-id')||''}catch(_e){return ''}}
 function bindEnvLabel(){const ua=navigator.userAgent||'';const os=/iPhone|iPad|iOS/i.test(ua)?'iOS':/Android/i.test(ua)?'Android':'其他';const app=/Line\//i.test(ua)?'LINE內建':(/CriOS|Chrome/i.test(ua)?'Chrome':(/Safari/i.test(ua)?'Safari':'瀏覽器'));return os+' '+app}
+// 主動登入/綁定完成才呼叫:把雲端設備註記換成這個環境(會取代其他環境)
 async function bindClaimNow(uid){
   let id='';try{id=genUUID();localStorage.setItem('my-bind-id',id)}catch(_e){}
   const r=await gasCall('bindClaim',{lineUserId:uid,bindId:id,env:bindEnvLabel()},10000);
+  if(r&&r.ok){try{localStorage.removeItem('my-bind-superseded');localStorage.removeItem('my-unbound-notice')}catch(_e){}}
   return r||{ok:false}
 }
-// 回傳 'same' | 'claimed'(舊裝置第一次補註記) | 'superseded'(已被新裝置取代,已自動解綁) | 'error'
+// v1.14-083:開首頁/設定頁的檢查改唯讀,單純開啟不搶綁(Chuan 2026-12-26)。
+// 舊版無 my-bind-id 或雲端無註記就自動 bindClaimNow:被換綁的環境 id 被清掉、
+// uid 又被 D1 同步寫回,下次開啟就自動搶回,兩個環境(PWA/LINE)互搶互跳通知。
+// 現在只有使用者主動登入/綁定(bindClaimNow 呼叫點)才換綁;檢查只回狀態。
+// 回傳 'same' | 'unclaimed'(雲端無註記或本機未綁,不自動補) |
+//      'superseded'(已被其他環境取代,已自動解綁+通知,只通知一次) |
+//      'superseded-known'(已知被取代,不重複通知) | 'error'
 async function bindVerify(uid){
   if(!uid)return 'error';
   const id=getBindId();
-  if(!id){const r=await bindClaimNow(uid);return r&&r.ok?'claimed':'error'}
   const r=await gasCall('bindCheck',{lineUserId:uid,bindId:id},10000);
   if(!r||!r.ok)return 'error';
-  if(r.state==='same')return 'same';
-  if(r.state==='none'){const c=await bindClaimNow(uid);return c&&c.ok?'claimed':'error'}
+  if(r.state==='same'){try{localStorage.removeItem('my-bind-superseded')}catch(_e){}return 'same'}
+  if(r.state==='none')return 'unclaimed';
+  // 雲端註記是別的環境:已通知過同一筆(bindAt+env 相同)就靜默,不重複跳訊息
+  let known=null;try{known=JSON.parse(localStorage.getItem('my-bind-superseded')||'null')}catch(_e){}
+  if(known&&(known.at||'')===(r.bindAt||'')&&(known.env||'')===(r.env||''))return 'superseded-known';
   try{if(typeof liff!=='undefined'&&liff.isLoggedIn())liff.logout()}catch(_e){}
   clearMyLineUserId();setLineLogoutFlag();
-  try{localStorage.removeItem('my-bind-id');localStorage.removeItem('my-bind-pending');localStorage.setItem('my-unbound-notice',JSON.stringify({at:r.bindAt||'',env:r.env||''}))}catch(_e){}
+  try{localStorage.removeItem('my-bind-id');localStorage.removeItem('my-bind-pending');
+    localStorage.setItem('my-bind-superseded',JSON.stringify({at:r.bindAt||'',env:r.env||''}));
+    localStorage.setItem('my-unbound-notice',JSON.stringify({at:r.bindAt||'',env:r.env||''}))}catch(_e){}
   return 'superseded'
 }
 function readUnboundNotice(){try{return JSON.parse(localStorage.getItem('my-unbound-notice')||'null')}catch(_e){return null}}
@@ -1029,7 +1041,7 @@ function exportPersonalData(code,year){
 // v1.13-043:備份安全網——本機沒有任何記錄(月份流水/客戶資料)就不准上傳,避免在「新環境(例如LINE app內、本機還是空的)」綁LINE或每日自動備份時,
 // 把雲端原本(例如Safari上傳的)有資料的備份覆蓋成空的。另外「綁定LINE後待處理」旗標 my-bind-pending 存在時也暫停所有自動上傳
 function localHasPersonalData(code,year){try{const d=exportPersonalData(code,year);if(d.months&&Object.keys(d.months).length)return true;if(d.custdb&&Object.keys(d.custdb).length)return true;return false}catch(_e){return false}}
-function backupUploadAllowed(code,year){try{if(localStorage.getItem('my-bind-pending'))return false}catch(_e){}return localHasPersonalData(code,year)}
+function backupUploadAllowed(code,year){try{if(localStorage.getItem('my-bind-pending'))return false;if(localStorage.getItem('my-bind-superseded'))return false}catch(_e){}return localHasPersonalData(code,year)}
 function makePersonalBackup(code,year){
   const data=exportPersonalData(code,year);
   const json=JSON.stringify(data);

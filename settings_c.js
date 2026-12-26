@@ -3564,6 +3564,12 @@ function SettingsPage({
   useEffect(() => {
     if (lineUserId) return;
     if (getLineLogoutFlag()) return;
+    var manual = false;
+    try {
+      manual = sessionStorage.getItem('my-line-login-manual') === '1' || /[?&]lineBind=1/.test(location.search);
+      if (manual) sessionStorage.removeItem('my-line-login-manual');
+      if (!manual && localStorage.getItem('my-bind-superseded')) return;
+    } catch (_e) {}
     if (typeof liff === 'undefined') return;
     (async () => {
       try {
@@ -3573,17 +3579,25 @@ function SettingsPage({
         if (liff.isLoggedIn()) {
           var profile = await liff.getProfile();
           if (profile && profile.userId) {
-            saveLineProfile(profile);
+            saveLineProfile(profile, manual);
           }
         }
       } catch (_e) {}
     })();
   }, []);
-  var saveLineProfile = profile => {
+  var saveLineProfile = (profile, manual) => {
     var isNew = getMyLineUserId() !== profile.userId;
     setMyLineUserId(profile.userId);
     setLineUserIdState(profile.userId);
-    if (!isNew) return;
+    if (!manual) return;
+    if (!isNew) {
+      (async () => {
+        try { await bindClaimNow(profile.userId); } catch (_e) {}
+        setUnbound(null);
+        clearUnboundNotice();
+      })();
+      return;
+    }
     (async () => {
       try {
         await bindClaimNow(profile.userId);
@@ -3652,6 +3666,7 @@ function SettingsPage({
     setLiffBusy(true);
     setLiffErr('');
     clearLineLogoutFlag();
+    try { sessionStorage.setItem('my-line-login-manual', '1'); } catch (_e) {}
     try {
       await liff.init({
         liffId: INDEX_LIFF_ID
@@ -3662,7 +3677,7 @@ function SettingsPage({
         try {
           var profile = await liff.getProfile();
           if (profile && profile.userId) {
-            saveLineProfile(profile);
+            saveLineProfile(profile, true);
             setLiffBusy(false);
             return;
           }
@@ -3690,7 +3705,7 @@ function SettingsPage({
     setActiveBusy(true); setLiffErr(''); clearLineLogoutFlag();
     window.__settingsActiveAuth(lang, r => {
       setActiveBusy(false);
-      if (r && r.ok) { var uid = r.uid || getMyLineUserId(); if (uid) saveLineProfile({ userId: uid }); else setBindMsg(lang === 'zh' ? '✓ 主動式認證完成，已上傳備份' : '✓ Xác thực hoàn tất, đã sao lưu'); }
+      if (r && r.ok) { var uid = r.uid || getMyLineUserId(); if (uid) saveLineProfile({ userId: uid }, true); else setBindMsg(lang === 'zh' ? '✓ 主動式認證完成，已上傳備份' : '✓ Xác thực hoàn tất, đã sao lưu'); }
       else setLiffErr(r && r.message || (lang === 'zh' ? '主動式認證失敗，請再試一次' : 'Xác thực thất bại'));
     });
   };

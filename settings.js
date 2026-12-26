@@ -974,6 +974,13 @@ function SettingsPage({settings,onUpdate,t,theme,setTheme,onClose,onLogout}){
   useEffect(()=>{
     if(lineUserId)return;
     if(getLineLogoutFlag())return;
+    // v1.14-083:已被其他環境換綁時,靜默偵測不可復原 uid 更不可搶綁;
+    // 只有使用者自己按登入(doLineLogin 設 my-line-login-manual)才算主動
+    let manual=false;
+    try{manual=sessionStorage.getItem('my-line-login-manual')==='1'||/[?&]lineBind=1/.test(location.search);
+      if(manual)sessionStorage.removeItem('my-line-login-manual');
+      if(!manual&&localStorage.getItem('my-bind-superseded'))return;
+    }catch(_e){}
     if(typeof liff==='undefined')return;
     (async()=>{
       try{
@@ -981,7 +988,7 @@ function SettingsPage({settings,onUpdate,t,theme,setTheme,onClose,onLogout}){
         if(liff.isLoggedIn()){
           const profile=await liff.getProfile();
           if(profile&&profile.userId){
-            saveLineProfile(profile); // 含登入當下立刻備份一次(v1.13-015)
+            saveLineProfile(profile,manual);
           }
         }
       }catch(_e){}
@@ -992,10 +999,12 @@ function SettingsPage({settings,onUpdate,t,theme,setTheme,onClose,onLogout}){
   //  (2) 在 LINE 內建瀏覽器、但不是用 LIFF 網址開的(例如貼連結點開):這種情況 LINE 不會帶身分,硬走 liff.login 會跳到 access.line.me 並出現「400 Bad Request」;
   //      改導去 LIFF 正式網址(liff.line.me/…?lineBind=1),LINE 會自動帶入身分,回來後自動開設定頁並存下 userId
   //  (3) 外部瀏覽器(Safari/Chrome):維持原本 liff.login 導去 LINE 登入頁
-  const saveLineProfile=(profile)=>{
+  const saveLineProfile=(profile,manual)=>{
     const isNew=getMyLineUserId()!==profile.userId; // 同一個 userId 重複靜默偵測:不用再同步(每日備份會處理)
     setMyLineUserId(profile.userId);setLineUserIdState(profile.userId);
-    if(!isNew)return;
+    // v1.14-083:靜默偵測(單純開頁)不搶綁設備註記;主動登入/認證才 claim,同 uid 也要換綁
+    if(!manual)return;
+    if(!isNew){(async()=>{try{await bindClaimNow(profile.userId)}catch(_e){}setUnbound(null);clearUnboundNotice()})();return}
     (async()=>{
       try{await bindClaimNow(profile.userId)}catch(_e){} // 註記「最後綁定的設備」=這個環境;其他環境之後檢測到會自動解綁
       setUnbound(null);clearUnboundNotice();
@@ -1019,12 +1028,13 @@ function SettingsPage({settings,onUpdate,t,theme,setTheme,onClose,onLogout}){
     if(typeof liff==='undefined'){setLiffErr(t.liffSdkFail||'LINE SDK載入失敗，請檢查網路');return}
     setLiffBusy(true);setLiffErr('');
     clearLineLogoutFlag(); // 使用者主動要登入,解除登出旗標,允許導轉回來後的靜默偵測正常運作
+    try{sessionStorage.setItem('my-line-login-manual','1')}catch(_e){} // 導轉回來算主動登入,可換綁設備
     try{
       await liff.init({liffId:INDEX_LIFF_ID});
       const inLineApp=/Line\//i.test(navigator.userAgent||'');
       const inLiff=!!(liff.isInClient&&liff.isInClient());
       if(liff.isLoggedIn()){
-        try{const profile=await liff.getProfile();if(profile&&profile.userId){saveLineProfile(profile);setLiffBusy(false);return}}
+        try{const profile=await liff.getProfile();if(profile&&profile.userId){saveLineProfile(profile,true);setLiffBusy(false);return}}
         catch(_e){liff.logout()} // 有登入狀態卻拿不到 profile(舊 token 缺權限):清掉再重登(§26)
       }
       if(inLineApp&&!inLiff){location.href='https://liff.line.me/'+INDEX_LIFF_ID+'?lineBind=1';return}
@@ -1042,7 +1052,7 @@ function SettingsPage({settings,onUpdate,t,theme,setTheme,onClose,onLogout}){
     setActiveBusy(true);setLiffErr('');clearLineLogoutFlag();
     window.__settingsActiveAuth(lang,(r)=>{
       setActiveBusy(false);
-      if(r&&r.ok){const uid=r.uid||getMyLineUserId();if(uid)saveLineProfile({userId:uid});else setBindMsg(lang==='zh'?'✓ 主動式認證完成，已上傳備份':'✓ Xác thực hoàn tất, đã sao lưu')}
+      if(r&&r.ok){const uid=r.uid||getMyLineUserId();if(uid)saveLineProfile({userId:uid},true);else setBindMsg(lang==='zh'?'✓ 主動式認證完成，已上傳備份':'✓ Xác thực hoàn tất, đã sao lưu')}
       else setLiffErr((r&&r.message)||(lang==='zh'?'主動式認證失敗，請再試一次':'Xác thực thất bại'));
     });
   };

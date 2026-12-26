@@ -1,4 +1,4 @@
-/* booking.js v1.0-050 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
+/* booking.js v1.0-051 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
    功能：頂部工作狀態滑動開關（沒做事藍 #0077D6 圓鈕左／做事中紅 #E53935 圓鈕右）、自約按鈕小紅點、
          右側自約改老點預約頁（未綁設備前進頁面都是綁自己設備頁；綁自己完成後
          頁面改預約頁，原設定頁收到預約頁最下面，老師端 TG-only：1綁TG 2認領此設備；
@@ -120,6 +120,15 @@
   window.__bindProgress = { read: bpRead, write: bpWrite, step: bpStep, get: bpGet, clearStep: bpClearStep };
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function accessToken() { try { return (window.liff && liff.getAccessToken && liff.getAccessToken()) || ''; } catch (e) { return ''; } }
+  /* 設備註記換綁（GAS bindClaim）：只有使用者主動登入/綁定完成才呼叫，
+     單純開首頁查 bind/status 不搶綁（v1.14-083，Chuan 2026-12-26）。 */
+  function claimDevice(uid) {
+    try {
+      var u = uid || localStorage.getItem('my-line-userid') || '';
+      var M = window.MP || {};
+      if (u && M.bindClaimNow) M.bindClaimNow(u).catch(function () {});
+    } catch (e) {}
+  }
   /* LINE 內建瀏覽器/LIFF：LINE 登入即可，不顯示主動式認證（Chuan 2026-12-26） */
   function inLineApp() {
     try { if (/Line\//i.test(navigator.userAgent || '')) return true; } catch (e) {}
@@ -1156,6 +1165,7 @@
         obClearAuth();
         if (j.syncToken) { try { localStorage.setItem('d1-sync-token', j.syncToken); } catch (e) {} }
         try { var M = window.MP || {}; if (j.uid && M.setMyLineUserId) M.setMyLineUserId(j.uid); } catch (e) {}
+        claimDevice(j.uid);
         return j;
       }
       if (j.conflict || j.error === 'code_conflict') {
@@ -1277,6 +1287,7 @@
     }
     function finish(codeOut, text) {
       finished = true; cleanup();
+      if (codeOut) claimDevice(''); /* 貼碼驗證完成＝主動綁定，這個環境成為綁定設備 */
       msg.style.color = '#06a847'; msg.textContent = text;
       try { localStorage.removeItem('onboard-flow-marker'); } catch (e) {}
       setTimeout(function () { wrap.remove(); if (onProceed) onProceed(codeOut); }, 600);
@@ -1402,6 +1413,7 @@
           if ((j.uid || uid) && M.setMyLineUserId) M.setMyLineUserId(j.uid || uid); } catch (e) {}
         if (j.syncToken) { try { localStorage.setItem('d1-sync-token', j.syncToken); } catch (e) {} }
         if (j.onboardToken) obSaveAuth(j, lang);
+        if (j.state === 'bound') claimDevice(j.uid || uid); /* 主動按 LINE 登入且已綁編號才換綁設備 */
         try { localStorage.removeItem('onboard-flow-marker'); } catch (e) {}
         if (onProceed) onProceed(j.state === 'bound' ? (j.code || '') : '');
       }).catch(function () { if (!done) { lookingUp = false; fail(); } });
@@ -1541,6 +1553,7 @@
      彈窗不自動消失、按確定才關；失敗顯示原因可重試上傳。 */
   function lbFinish(wrap, T) {
     lbDone = true; lbNoteWrite(code());
+    claimDevice(''); /* 搬家彈窗主動完成綁定，這個環境成為綁定設備 */
     lbSyncLocalUid(localStorage.getItem('my-line-userid') || '');
     lbSetNav(wrap, T, 3);
     bpStep('popup', { step: 'binding', navStep: 3 });
