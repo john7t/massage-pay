@@ -75,7 +75,7 @@ input,select{flex:1;border:1.5px solid var(--line);border-radius:12px;padding:11
 <div class="wrap" id="app"><div class="card"><h1>老點預約</h1><div class="sub">載入中…</div></div></div>
 <div class="snowman" id="snowman">⛄</div>
 <script>
-/* booking2.html v1.0-010 — 老點預約（客人頁 + 老師頁 + TG Mini App 同檔）
+/* booking2.html v1.0-011 — 老點預約（客人頁 + 老師頁 + TG Mini App 同檔）
    舊 booking.html 為老師自約舊頁（已整合進 index、隱藏保留不刪），故新頁用 2 系列命名。
    用法：客人 booking2.html?code=122 或 LIFF ?bk=122 ／ 老師 booking2.html?teacher=1&code=122 ／ TG Mini App 直接開啟（自動偵測）。
    後端介面（worker/booking.js 實際路徑；身分帶 code + LINE accessToken（若有）/
@@ -148,8 +148,10 @@ input,select{flex:1;border:1.5px solid var(--line);border-radius:12px;padding:11
     var days = mockDays();
     var st = { busy: mock.busy, since: mock.busy ? Date.now() - 3600000 : null, sinceText: mock.busy ? mock.since : null };
     var items = MOCK_ITEMS; var work = { workStart: '17:00', workEnd: '05:00', source: 'profile' };
-    if (path.indexOf('/api/booking/guest?') === 0) return { ok: true, teacher: { code: code, store: '龍山寺店' }, status: st, days: days, items: items, workHours: work };
-    if (path === '/api/booking/guest/pair-check') return { ok: true, paired: qs.get('pair') !== '0', teacher: { code: code, store: '龍山寺店' } };
+    if (path.indexOf('/api/booking/guest?') === 0) return qs.get('closed') === '1'
+      ? { ok: true, bookingEnabled: false, message: '未開放預約', teacher: { code: code, store: '龍山寺店' }, status: st, days: [], items: [], workHours: null }
+      : { ok: true, bookingEnabled: true, teacher: { code: code, store: '龍山寺店' }, status: st, days: days, items: items, workHours: work };
+    if (path === '/api/booking/guest/pair-check') return { ok: true, paired: qs.get('pair') !== '0', bookingEnabled: qs.get('closed') !== '1', teacher: { code: code, store: '龍山寺店' } };
     if (path === '/api/booking/guest/pair') return { ok: true, guestToken: 'mock-guest-token', teacher: { code: code, store: '龍山寺店' } };
     if (path === '/api/booking/guest/submit') return { ok: true, id: 'bk-mock', message: '已送出，老師會與您確認，不代表已訂位成功' };
     if (path === '/api/booking/teacher/status/set') { mock.busy = !!body.busy; st.busy = mock.busy; st.sinceText = mock.busy ? '14:20' : null; return { ok: true, code: code, status: st }; }
@@ -197,6 +199,7 @@ input,select{flex:1;border:1.5px solid var(--line);border-radius:12px;padding:11
   function guestPage() {
     var sel = { date: '', time: '', item: '' }, data = null;
     apiGet('/api/booking/guest?code=' + encodeURIComponent(code) + '&days=14').then(function (j) {
+      if (j.bookingEnabled === false) { guestClosedPage(j.teacher && j.teacher.store); return; }
       data = j;
       var first = (j.days || []).filter(function (d) { return !d.rest; })[0];
       sel.date = first ? first.date : '';
@@ -249,6 +252,11 @@ input,select{flex:1;border:1.5px solid var(--line);border-radius:12px;padding:11
     }
   }
 
+  function guestClosedPage(store) {
+    app.innerHTML = '<div class="card" style="text-align:center;padding:36px 20px">' +
+      '<h1>未開放預約</h1><div class="sub" style="margin-top:10px">' + esc(code) + ' 號老師目前未開放預約' +
+      (store ? '（雲心閣・' + esc(store) + '）' : '') + '。<br>如需預約，請直接與老師或櫃台聯繫。</div></div>';
+  }
   /* ══ 客人綁定畫面（未配對先綁定，跟老師拿配對碼）══ */
   function guestBindPage() {
     app.innerHTML =
@@ -282,7 +290,8 @@ input,select{flex:1;border:1.5px solid var(--line);border-radius:12px;padding:11
   }
   function guestGate() {
     api('/api/booking/guest/pair-check', {}).then(function (j) {
-      if (j && j.paired) guestPage(); else guestBindPage();
+      if (j && j.bookingEnabled === false) guestClosedPage(j.teacher && j.teacher.store);
+      else if (j && j.paired) guestPage(); else guestBindPage();
     }).catch(function (e) {
       // 查無老師顯示錯誤；查不到身分/連不上預設綁定畫面（不直接放行預約）
       if (e && /查無此老師/.test(e.message || '')) {

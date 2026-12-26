@@ -1,4 +1,4 @@
-/* booking.js v1.0-061 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
+/* booking.js v1.0-062 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
    功能：頂部工作狀態滑動開關（沒做事藍 #0077D6 圓鈕左／做事中紅 #E53935 圓鈕右）、自約按鈕小紅點、
          右側自約改老點預約頁（未綁設備前進頁面都是綁自己設備頁；綁自己完成後
          頁面改預約頁，原設定頁收到預約頁最下面，老師端 TG-only：1綁TG 2認領此設備；
@@ -191,7 +191,8 @@
         pasteText: (confirm ? '確認碼 ' : '綁定碼 ') + bc,
         reclaim: confirm, expiresAt: Date.now() + 582000, ttlSec: 600 };
     }
-    if (path === '/api/booking/bind/status') return { ok: true, code: code() || '122', lineBound: mockState.lineBound, tgBound: mockState.tgBound, deviceBound: mockState.deviceBound, everDeviceBound: mockState.everDeviceBound, deviceLabel: mockState.deviceBound ? '已綁定設備' : '未綁定設備', guestCount: mockState.pairedGuests, pairCode: '01224839', status: st, unhandledCount: mockState.pending };
+    if (path === '/api/booking/teacher/booking-enabled') { mockState.bookingEnabled = body.enabled !== false; return { ok: true, code: code() || '122', bookingEnabled: mockState.bookingEnabled }; }
+    if (path === '/api/booking/bind/status') return { ok: true, code: code() || '122', lineBound: mockState.lineBound, tgBound: mockState.tgBound, deviceBound: mockState.deviceBound, everDeviceBound: mockState.everDeviceBound, deviceLabel: mockState.deviceBound ? '已綁定設備' : '未綁定設備', guestCount: mockState.pairedGuests, pairCode: '01224839', status: st, unhandledCount: mockState.pending, bookingEnabled: mockState.bookingEnabled !== false };
     if (path === '/api/booking/bind/tg-invite') return { ok: true, code: code() || '122', param: 'bind_122_7K2P9xQwEr', manualCode: 'TG-7K2P9X', url: 'https://t.me/messaget_tw_bot?start=bind_122_7K2P9xQwEr', expiresAt: Date.now() + 582000, ttlSec: 600 };
     if (path === '/api/booking/bind/tg-device-code') return { ok: true, code: code() || '122', sent: true, expiresAt: Date.now() + 582000, ttlSec: 600 };
     if (path === '/api/booking/bind/tg-device-verify') {
@@ -534,6 +535,7 @@
       '<div id="bkBooking"><div class="card"><div class="sub">' + tx('載入中…', 'Đang tải…') + '</div></div></div>' +
       '<div id="bkSettingsWrap" style="display:none">' +
       '<div class="card" id="bkSettingsHead"><h1>' + tx('老點預約設定（測試版）', 'Cài đặt đặt lịch khách quen (bản thử)') + '</h1><div class="sub">' + tx('客人透過 LINE 官方帳號預約，<b>不用加老師私人 LINE</b>。', 'Khách đặt lịch qua tài khoản LINE chính thức, <b>không cần thêm LINE riêng của giáo viên</b>.') + '</div></div>' +
+      '<div class="card" id="bkToggleCard" style="display:none"><div id="bkToggle"></div></div>' +
       '<div class="card white" id="bkSelfCard"><div id="bkSelf"></div></div>' +
       '<div class="card" id="bkPairCard" style="display:none"><span class="tag">' + tx('給客人綁定', 'Liên kết cho khách') + '</span><div id="bkPair"></div></div>' +
       '<div class="card" id="bkOaCard"><div id="bkOa"></div></div>' +
@@ -564,6 +566,7 @@
     var notice = document.getElementById('bkNoticeWrap');
     var bpCard = document.getElementById('bkBpCard');
     var oaCard = document.getElementById('bkOaCard');
+    var toggleCard = document.getElementById('bkToggleCard');
     if (done) {
       booking.style.display = '';
       if (head) head.style.display = '';
@@ -571,6 +574,8 @@
       if (notice) notice.style.display = '';
       if (bpCard) bpCard.style.display = '';
       if (oaCard) oaCard.style.display = '';
+      if (toggleCard) toggleCard.style.display = '';
+      renderBookingToggle();
       if (!bkData && !bkLoading) loadTeacherPage();
       if (scrollToSettings) {
         scrollToSettings = false;
@@ -583,7 +588,40 @@
       if (notice) notice.style.display = 'none';
       if (bpCard) bpCard.style.display = 'none';
       if (oaCard) oaCard.style.display = 'none';
+      if (toggleCard) toggleCard.style.display = 'none';
     }
+  }
+  /* 老點預約開關（Chuan 2026-12-26）：完成綁定後才顯示；關閉後客人點名片
+     預約顯示未開放預約（後端 booking_closed 擋送出/配對）。 */
+  var bkToggleBusy = false;
+  function renderBookingToggle() {
+    var el = document.getElementById('bkToggle'); if (!el || !selfDone()) return;
+    var on = bind.bookingEnabled !== false;
+    if (el.dataset.state === String(on) && !bkToggleBusy) return;
+    el.dataset.state = String(on);
+    el.innerHTML = '<span class="tag">' + tx('老點預約開關', 'Công tắc đặt lịch khách quen') + '</span>' +
+      '<div style="display:flex;align-items:center;gap:12px;margin-top:10px">' +
+      '<div style="flex:1"><div style="font-weight:800;font-size:17px">' +
+      (on ? tx('開放預約中', 'Đang mở đặt lịch') : tx('已關閉預約', 'Đã tắt đặt lịch')) + '</div>' +
+      '<div class="sub">' + (on
+        ? tx('客人點名片上的預約可以送出預約需求。', 'Khách bấm đặt lịch trên danh thiếp có thể gửi yêu cầu.')
+        : tx('客人點名片上的預約會顯示「未開放預約」，無法送出。', 'Khách bấm đặt lịch trên danh thiếp sẽ thấy “Chưa mở đặt lịch”, không gửi được.')) +
+      '</div></div>' +
+      '<button type="button" id="bkToggleBtn" aria-pressed="' + on + '" style="flex:none;width:104px;height:44px;border:0;border-radius:999px;cursor:pointer;color:#fff;font-weight:800;font-size:15px;background:' + (on ? '#15803d' : '#94a3b8') + '">' +
+      (bkToggleBusy ? tx('處理中…', 'Đang xử lý…') : on ? tx('開啟中', 'Đang bật') : tx('已關閉', 'Đã tắt')) + '</button></div>';
+    var btn = document.getElementById('bkToggleBtn');
+    if (btn) btn.addEventListener('click', function () {
+      if (bkToggleBusy) return;
+      var next = !(bind.bookingEnabled !== false);
+      if (!next && !confirm(tx('關閉後，客人點名片上的預約會顯示「未開放預約」。確定關閉？',
+        'Tắt rồi khách bấm đặt lịch sẽ thấy “Chưa mở đặt lịch”. Xác nhận tắt?'))) return;
+      bkToggleBusy = true; el.dataset.state = ''; renderBookingToggle();
+      api('/api/booking/teacher/booking-enabled', { enabled: next }).then(function (j) {
+        bind.bookingEnabled = j.bookingEnabled !== false;
+      }).catch(function (e) {
+        setErr(tx('開關設定失敗：', 'Cài đặt công tắc thất bại: ') + errTx(e, '連不上預約後端', 'Không kết nối được hệ thống đặt lịch'));
+      }).then(function () { bkToggleBusy = false; var t = document.getElementById('bkToggle'); if (t) t.dataset.state = ''; renderBookingToggle(); });
+    });
   }
 
 
@@ -833,7 +871,7 @@
       if (j.lineBound) lbNoteWrite(code());
       if (j.tgBound) bpStep('tg', { done: true, joinClicked: tgJoinClicked });
       if (j.deviceBound) bpStep('device', { done: true, codeSent: false });
-      renderSelf(); renderGuestCount(); renderLineBackup(); applyPageMode();
+      renderSelf(); renderGuestCount(); renderLineBackup(); applyPageMode(); renderBookingToggle();
       if (tgJoinClicked && !bind.tgBound && Date.now() >= tgCheckUntil) checkTgBind(true);
     }).catch(function (e) { setErr(tx('綁定狀態暫時無法顯示：', 'Tạm thời không hiển thị được trạng thái liên kết: ') + errTx(e, '連不上預約後端', 'Không kết nối được hệ thống đặt lịch')); renderSelf(); });
   }

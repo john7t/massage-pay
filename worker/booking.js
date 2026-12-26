@@ -171,6 +171,20 @@ export function effectiveStatus(row, atMs = now()) {
   if (!started || atMs - started >= BUSY_TIMEOUT_MS) return { busy: false, since: null, expiresAt: null, expired: true };
   return { busy: true, since: started, expiresAt: started + BUSY_TIMEOUT_MS };
 }
+// 老點預約開關（Chuan 2026-12-26）：完成綁定後老師可關閉，關閉後客人點名片
+// 預約顯示未開放預約。表 lazy 建；無紀錄預設開放（既有老師不受影響）。
+let bkSetReady=false;
+async function ensureBookingSettings(env){
+  if(bkSetReady) return true;
+  try{ await env.DB.prepare(`CREATE TABLE IF NOT EXISTS teacher_booking_settings (
+    code TEXT PRIMARY KEY, enabled INTEGER NOT NULL DEFAULT 1, updated_at INTEGER)`).run();
+    bkSetReady=true; return true; }catch(_e){ return false; }
+}
+async function bookingEnabled(env, code){
+  const row=await q1(env,'SELECT enabled FROM teacher_booking_settings WHERE code=?',normCode(code));
+  return !row || Number(row.enabled)!==0;
+}
+const BOOKING_CLOSED_MSG='未開放預約';
 async function readStatus(env, code) {
   const row = await q1(env, 'SELECT * FROM teacher_status WHERE code=?', code);
   const st = effectiveStatus(row);
@@ -520,6 +534,10 @@ async function guestPaired(env, code, body) {
 async function guestPage(env, codeRaw, daysRaw) {
   const info = await teacherInfo(env, codeRaw);
   if (!info) return { status: 404, data: { ok: false, error: 'unknown_teacher', message: '查無此老師' } };
+  if (!(await bookingEnabled(env, info.code)))
+    return { status: 200, data: { ok: true, bookingEnabled: false, message: BOOKING_CLOSED_MSG,
+      teacher: { code: info.code, store: info.store }, status: await readStatus(env, info.code),
+      items: [], workHours: null, days: [] } };
   const days = Math.min(30, Math.max(1, parseInt(daysRaw, 10) || 14));
   const from = todayTp(), to = addDays(from, days - 1);
   const [st, rest, bks, locks, work] = await Promise.all([
@@ -547,7 +565,7 @@ async function guestPage(env, codeRaw, daysRaw) {
               return start < ls + SLOT_MIN && ls < start + SLOT_MIN; }) };
       }) });
   }
-  return { status: 200, data: { ok: true, teacher: { code: info.code, store: info.store },
+  return { status: 200, data: { ok: true, bookingEnabled: true, teacher: { code: info.code, store: info.store },
     status: st, items: ITEMS, workHours: work, days: dayList } };
 }
 
@@ -1082,6 +1100,8 @@ export async function handleBooking(req, env, ctx, url) {
   if (path === '/api/booking/guest/submit') {
     const info = await teacherInfo(env, body.code || body.teacherCode);
     if (!info) return err(req, 'unknown_teacher', '查無此老師', 404);
+    if (!(await bookingEnabled(env, info.code)))
+      return err(req, 'booking_closed', BOOKING_CLOSED_MSG, 403);
     const gp = await guestPaired(env, info.code, body);
     if (!gp.paired)
       return err(req, 'need_pair', '尚未綁定，請先跟老師拿配對碼完成綁定後再預約', 403);
@@ -1121,10 +1141,15 @@ export async function handleBooking(req, env, ctx, url) {
     const info = await teacherInfo(env, body.code || body.teacherCode);
     if (!info) return err(req, 'unknown_teacher', '查無此老師', 404);
     const gp = await guestPaired(env, info.code, body);
-    return json(req, { ok: true, paired: gp.paired, via: gp.via || null,
+    const enabled = await bookingEnabled(env, info.code);
+    return json(req, { ok: true, paired: gp.paired, via: gp.via || null, bookingEnabled: enabled,
+      message: enabled ? undefined : BOOKING_CLOSED_MSG,
       teacher: { code: info.code, store: info.store } });
   }
   if (path === '/api/booking/guest/pair') {
+    const pairInfo = await teacherInfo(env, body.code || body.teacherCode);
+    if (pairInfo && !(await bookingEnabled(env, pairInfo.code)))
+      return err(req, 'booking_closed', BOOKING_CLOSED_MSG, 403);
     const rl = await bindGenRateLimit(req, env, normCode(body.code || body.teacherCode) || 'guest', 'bk-guest-pair');
     if (rl.error) return err(req, rl.error, rl.message, rl.status);
     await logBindGen(env, normCode(body.code || body.teacherCode) || 'guest', 'bk-guest-pair', rl.ipHash);
@@ -1286,7 +1311,7 @@ export async function handleBooking(req, env, ctx, url) {
         ? ((lineRow && S(lineRow.line_uid)) || (bkRow && S(bkRow.bound_line_user_id)) || '') : '';
       return json(req, { ok: true, code, store, lineBound, backupBound, s2LineKnown, uid: boundUid, tgBound: !!tgRow,
         deviceBound: devBound, everDeviceBound: !!everRow,
-        bookingReady: !!tgRow && !!everRow,
+        bookingReady: !!tgRow && !!everRow, bookingEnabled: await bookingEnabled(env, code),
         deviceLabel: devBound ? '已綁定設備' : '未綁定設備',
         lineName, syncToken,
         guestCount: guests ? Number(guests.n) || 0 : 0,
@@ -1379,6 +1404,19 @@ export async function handleBooking(req, env, ctx, url) {
       ON CONFLICT(code) DO UPDATE SET busy=excluded.busy, started_at=excluded.started_at, updated_at=excluded.updated_at`)
       .bind(code, busy ? 1 : 0, startedAt, now()).run();
     return json(req, { ok: true, code, status: await readStatus(env, code) });
+  }
+  if (path === '/api/booking/teacher/booking-enabled') {
+    // 完成綁定後才提供開關：設備+通知APP都綁才可切（與名片預約鈕門檻一致）
+    const ready = await teacherBookingReady(env, code);
+    if (!ready.bookingReady)
+      return err(req, 'not_bound', '請先完成綁定（通知APP＋認領設備）後再設定老點預約開關', 403);
+    if (!(await ensureBookingSettings(env))) return err(req, 'internal', '系統忙碌', 500);
+    const enabled = !(body.enabled === false || body.enabled === 0 || body.enabled === '0');
+    await env.DB.prepare(`INSERT INTO teacher_booking_settings (code,enabled,updated_at) VALUES (?,?,?)
+      ON CONFLICT(code) DO UPDATE SET enabled=excluded.enabled, updated_at=excluded.updated_at`)
+      .bind(code, enabled ? 1 : 0, now()).run();
+    return json(req, { ok: true, code, bookingEnabled: enabled,
+      message: enabled ? '老點預約已開放' : '老點預約已關閉，客人將看到未開放預約' });
   }
   if (path === '/api/booking/teacher/list') {
     const from = isDate(body.from) ? S(body.from) : todayTp();

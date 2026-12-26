@@ -644,5 +644,24 @@ ok('主管展開本店明細含裝置', r.data.mgr === true && r.data.scopeStore
   && Array.isArray(r.data.days), JSON.stringify(r.data).slice(0, 400));
 
 
+console.log('== 老點預約開關 ==');
+r = await call('/api/booking/bind/status', { code: '122' });
+ok('預設開放 bookingEnabled=true', r.data.bookingEnabled === true, JSON.stringify(r.data));
+r = await call('/api/booking/teacher/booking-enabled', { code: '124', enabled: false });
+ok('未完成綁定不能切開關', r.data.ok === false, JSON.stringify(r.data));
+r = await call('/api/booking/teacher/booking-enabled', { accessToken: 'tok-teacher', enabled: false });
+ok('完成綁定可關閉', r.data.ok && r.data.bookingEnabled === false, JSON.stringify(r.data));
+r = await call('/api/booking/guest/pair-check', { code: '122', accessToken: 'tok-guest' });
+ok('關閉後 pair-check 帶 bookingEnabled=false', r.data.bookingEnabled === false && r.data.message === '未開放預約', JSON.stringify(r.data));
+r = await call('/api/booking/guest?code=122&days=4', null, 'GET');
+ok('關閉後客人頁未開放且不露時段', r.data.bookingEnabled === false && r.data.days.length === 0 && r.data.message === '未開放預約', JSON.stringify(r.data));
+r = await call('/api/booking/guest/submit', { code: '122', date: addDays(today, 9), time: '18:00',
+  item: '腳底按摩 40分鐘', name: '已配對客人', phone: '0966000333', accessToken: 'tok-guest' });
+ok('關閉後已配對也擋 booking_closed', r.status === 403 && r.data.error === 'booking_closed', JSON.stringify(r.data));
+r = await call('/api/booking/teacher/booking-enabled', { accessToken: 'tok-teacher', enabled: true });
+ok('可重新開放', r.data.ok && r.data.bookingEnabled === true, JSON.stringify(r.data));
+r = await call('/api/booking/guest?code=122&days=2', null, 'GET');
+ok('重新開放客人頁正常', r.data.bookingEnabled === true && r.data.days.length === 2, JSON.stringify(r.data).slice(0,200));
+
 console.log(`\n結果：${pass} 通過 / ${fail} 失敗`);
 process.exit(fail ? 1 : 0);
