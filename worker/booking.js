@@ -18,7 +18,8 @@ import { notifyAdminEvent, bindEnvLabel, envExtra } from './tgnotify.js';
 
 const BUSY_TIMEOUT_MS = 3 * 3600_000;      // 做事中 3 小時自動逾時回灰
 const BIND_TTL_MS = 10 * 60_000;           // 綁定碼/邀請參數一次性 10 分鐘
-const SLOT_MIN = 60;                        // 時段格長度（每 1 小時，鎖定以此計）
+const SLOT_MIN = 60;                        // 老師鎖定格長度（鎖一格擋 1 小時；客人登記每 30 分一格）
+const GUEST_SLOT_MIN = 30;                  // 客人登記時段間隔（p68-v5）
 // 項目以名片 Flex 價目頁為準（safety-report/index.html cardShare page3/page4，
 // 對應 index SERVICES F1/B1/F2/B2/FB2/F3/B3/FB3）；加節為加購不列預約項目
 const ITEMS = [
@@ -71,19 +72,21 @@ const isDate = v => /^\d{4}-\d{2}-\d{2}$/.test(S(v)) && !isNaN(Date.parse(S(v) +
 const isTime = v => /^([01]\d|2[0-3]):[0-5]\d$/.test(S(v));
 const toMin = t => { const [h, m] = S(t).split(':').map(Number); return h * 60 + m; };
 export const overlaps = (t1, d1, t2, d2) => toMin(t1) < toMin(t2) + d2 && toMin(t2) < toMin(t1) + d1;
-// 上下工 → 每 1 小時時段（含上工與下工整點）。晚班跨午夜 17~05：
-// 17..23,24,01..05；time 存實際鐘點（24 顯示、值 00:00），dayOffset=1 表隔日，
+// 上下工 → 每 30 分登記時段（p68-v5：12 小時＝24 格，不含下工時刻本身，
+// 如 10:00–22:00 為 10:00..21:30）。晚班跨午夜 17~05：17:00..23:30,24:00,00:30..04:30；
+// time 存實際鐘點（24:00 顯示、值 00:00），dayOffset=1 表隔日，
 // date 一律歸屬班別日（上工日），鎖定/預約/撞期都以此一致計算。
 export function slotTimesFor(workStart, workEnd) {
-  const sh = Math.floor(toMin(workStart) / 60), eh = Math.floor(toMin(workEnd) / 60);
+  const start = toMin(workStart);
+  let end = toMin(workEnd);
+  if (end <= start) end += 1440;
   const out = [];
-  for (let h = sh, guard = 0; guard < 25; h++, guard++) {
-    const clock = ((h % 24) + 24) % 24;
-    out.push({ time: String(clock).padStart(2, '0') + ':00',
-      label: (h === 24 ? '24' : String(clock).padStart(2, '0')) + ':00',
-      dayOffset: h >= 24 ? 1 : 0 });
-    if (clock === eh && guard > 0) break;
-    if (sh === eh) break;
+  for (let m = start; m < end && out.length < 48; m += GUEST_SLOT_MIN) {
+    const clock = ((m % 1440) + 1440) % 1440;
+    const hh = Math.floor(clock / 60), mm = clock % 60;
+    out.push({ time: String(hh).padStart(2, '0') + ':' + String(mm).padStart(2, '0'),
+      label: (m === 1440 ? '24' : String(hh).padStart(2, '0')) + ':' + String(mm).padStart(2, '0'),
+      dayOffset: m >= 1440 ? 1 : 0 });
   }
   return out;
 }
@@ -157,14 +160,17 @@ async function workHours(env, code) {
   const rows = await qAll(env,
     `SELECT profile_json FROM personal_backups WHERE code IN (${inPh(vs)})
        AND profile_json IS NOT NULL ORDER BY year DESC, updated_at DESC LIMIT 5`, ...vs);
+  let gender = '';
   for (const row of rows) {
     try {
       const pr = row && row.profile_json ? JSON.parse(row.profile_json) : null;
-      if (pr && isTime(pr.workStart) && isTime(pr.workEnd))
-        return { workStart: pr.workStart, workEnd: pr.workEnd, source: 'profile' };
+      if (!pr) continue;
+      if (!gender && (pr.gender === 'M' || pr.gender === 'F')) gender = pr.gender;
+      if (isTime(pr.workStart) && isTime(pr.workEnd))
+        return { workStart: pr.workStart, workEnd: pr.workEnd, source: 'profile', gender };
     } catch (_e) {}
   }
-  return { ...FALLBACK_WORK, source: 'fallback' };
+  return { ...FALLBACK_WORK, source: 'fallback', gender };
 }
 
 // ---------- 狀態（3 小時逾時，讀取時判斷並懶更新回灰） ----------
@@ -571,12 +577,12 @@ async function guestPage(env, codeRaw, daysRaw) {
         return { time: sd.time, label: sd.label, dayOffset: sd.dayOffset, past,
           available: !isRest && !past
             && !bks.some(b => { const bs = absMin(S(b.date), S(b.time), work);
-              return start < bs + (Number(b.duration_min) || 60) && bs < start + SLOT_MIN; })
+              return start < bs + (Number(b.duration_min) || 60) && bs < start + GUEST_SLOT_MIN; })
             && !locks.some(l => { const ls = absMin(S(l.date), S(l.time), work);
-              return start < ls + SLOT_MIN && ls < start + SLOT_MIN; }) };
+              return start < ls + SLOT_MIN && ls < start + GUEST_SLOT_MIN; }) };
       }) });
   }
-  return { status: 200, data: { ok: true, bookingEnabled: true, teacher: { code: info.code, store: info.store },
+  return { status: 200, data: { ok: true, bookingEnabled: true, teacher: { code: info.code, store: info.store, gender: work.gender || '' },
     status: st, items: ITEMS, workHours: work, days: dayList } };
 }
 
@@ -2016,10 +2022,11 @@ export async function handleBooking(req, env, ctx, url) {
     const conflicts = await findConflicts(env, info.code, v.date, v.time, v.durationMin, work);
     if (conflicts.length)
       return err(req, 'conflict', '該時段已被預約，請選其他時間', 409, { conflicts });
-    const uid = gp.via === 'line' ? gp.uid : '';
+    const uid = gp.uid || ''; // line/oa 存客人 LINE uid（我的登記查得到）；device 存 dev:雜湊
     const id = await insertBooking(env, info.code, v,
       { source: 'guest', status: 'pending', guestUid: uid, ipHash });
-    const notifyText = `🔴 新預約需求\n${v.name} 想約 ${info.code} 號老師\n📅 ${v.date} ${v.time}\n💆 ${v.item}\n📱 ${v.phone}`;
+    const notifyText = `🔴 新預約需求\n${v.name} 想約 ${info.code} 號老師\n📅 ${v.date} ${v.time}\n💆 ${v.item}\n📱 ${v.phone}`
+      + (v.note ? `\n📝 ${v.note}` : '');
     const notify = Promise.all([notifyTeacherTg(env, info.code, notifyText),
       notifyTeacherDiscord(env, info.code, notifyText)]);
     if (ctx && ctx.waitUntil) ctx.waitUntil(notify); else await notify;
@@ -2079,11 +2086,21 @@ export async function handleBooking(req, env, ctx, url) {
     return json(req, { ok: true, teachers });
   }
   if (path === '/api/booking/guest/my') {
-    const uid = await guestUid(env, body);
+    // 自建帳號 oaGuest／配對裝置 token 也能查自己的登記（p68-v5 我的登記）
+    let uid = await guestUid(env, body);
+    const myInfo = (body.code || body.teacherCode) ? await teacherInfo(env, body.code || body.teacherCode) : null;
+    if (myInfo) {
+      const gp = await guestPaired(env, myInfo.code, body);
+      if (gp.paired && gp.uid) uid = gp.uid;
+    }
     if (!uid) return err(req, 'login_required', '請先用 LINE 登入', 401);
-    const rows = await qAll(env,
-      `SELECT * FROM bookings WHERE guest_line_uid=? AND status<>'cancelled' AND date>=?
-       ORDER BY date, time LIMIT 50`, uid, addDays(todayTp(), -7));
+    const rows = myInfo
+      ? await qAll(env,
+        `SELECT * FROM bookings WHERE teacher_code=? AND guest_line_uid=? AND status<>'cancelled' AND date>=?
+         ORDER BY date, time LIMIT 50`, myInfo.code, uid, addDays(todayTp(), -7))
+      : await qAll(env,
+        `SELECT * FROM bookings WHERE guest_line_uid=? AND status<>'cancelled' AND date>=?
+         ORDER BY date, time LIMIT 50`, uid, addDays(todayTp(), -7));
     return json(req, { ok: true, bookings: rows.map(b => ({ id: S(b.id), teacherCode: S(b.teacher_code),
       date: S(b.date), time: S(b.time), item: S(b.item), status: S(b.status), createdAt: Number(b.created_at) })) });
   }

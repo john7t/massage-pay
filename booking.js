@@ -1,4 +1,4 @@
-/* booking.js v1.0-082 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
+/* booking.js v1.0-083 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
    功能：頂部工作狀態滑動開關（沒做事藍 #0077D6 圓鈕左／做事中紅 #E53935 圓鈕右）、自約按鈕小紅點、
          右側自約改老點預約頁（未綁設備前進頁面都是綁自己設備頁；綁自己完成後
          頁面改預約頁，原設定頁收到預約頁最下面，老師端 Discord：1綁Discord 2認領此設備（既有通知APP綁定保留）；
@@ -258,8 +258,10 @@
           { id: 'bk3', date: d2, time: '20:00', durationMin: 70, name: '櫃台預約', phone: '', item: '身體按摩 70分鐘', source: 'self', status: 'handled' }],
         locks: [{ date: d1, time: '21:00' }], restDates: [],
         workHours: { workStart: '17:00', workEnd: '05:00', source: 'profile' },
-        slots: [17,18,19,20,21,22,23,24,25,26,27,28,29].map(function (h) {
-          return { time: String(h % 24).padStart(2, '0') + ':00', label: String(h).padStart(2, '0') + ':00', dayOffset: h >= 24 ? 1 : 0 }; }),
+        slots: Array.from({ length: 24 }, function (_, i) { var m = 17 * 60 + i * 30, c = m % 1440;
+          return { time: String(Math.floor(c / 60)).padStart(2, '0') + ':' + String(c % 60).padStart(2, '0'),
+            label: (m === 1440 ? '24' : String(Math.floor(c / 60)).padStart(2, '0')) + ':' + String(c % 60).padStart(2, '0'),
+            dayOffset: m >= 1440 ? 1 : 0 }; }),
         items: ['腳底按摩 40分鐘','身體按摩 35分鐘','腳底+身體按摩 70分鐘','腳底按摩 70分鐘','身體按摩 70分鐘','腳底按摩 110分鐘','身體按摩 110分鐘','腳底+身體按摩 120分鐘'].map(function (n) { return { name: n }; }) };
     }
     if (path === '/api/booking/teacher/add') return { ok: true, id: 'bk-mock2', conflicts: [], warning: null };
@@ -1377,7 +1379,7 @@
           var booked = (j.bookings || []).some(function (b) {
             var bAbs = Date.parse(b.date + 'T00:00:00Z') / 60000 + bkToMin(b.time)
               + (workCross && bkToMin(b.time) < bkToMin(work.workStart) ? 1440 : 0);
-            return slotAbs < bAbs + (b.durationMin || bkMinutesOf(b.item)) && bAbs < slotAbs + 60;
+            return slotAbs < bAbs + (b.durationMin || bkMinutesOf(b.item)) && bAbs < slotAbs + 30;
           });
           return { time: sd.time, label: sd.label || sd.time, dayOffset: sd.dayOffset || 0,
             past: slotAbs <= nowAbs, locked: !!locks[date + ' ' + sd.time], booked: booked };
@@ -1508,7 +1510,7 @@
         return '<button type="button" class="t' + cls + '" data-bklock="' + esc(s.time) + '"' + (s.past ? ' disabled' : '') + '>' + esc(s.label || s.time) + cap + '</button>';
       }).join('') + '</div><div class="sub" style="margin-top:8px">' +
       ((bkData.workHours && bkData.workHours.source === 'fallback') ? tx('上下工未設定，暫用 09:00~21:00；', 'Chưa cài giờ vào/ra ca, tạm dùng 09:00~21:00; ') : tx('依在店資訊上下工', 'Theo giờ vào/ra ca tại tiệm, ')) +
-      tx('每 1 小時列出，24:00 後為隔日凌晨歸屬當日班別；已過時間變灰，鎖定後客人端變灰不可點；排休日自動全灰', 'liệt kê mỗi 1 giờ, sau 24:00 là rạng sáng hôm sau thuộc ca của ngày đó; giờ đã qua chuyển xám, sau khi khóa phía khách chuyển xám không bấm được; ngày nghỉ tự động xám toàn bộ') + '</div></div>' +
+      tx('每 30 分列出，24:00 後為隔日凌晨歸屬當日班別；已過時間變灰，鎖定後客人端變灰不可點；排休日自動全灰', 'liệt kê mỗi 30 phút, sau 24:00 là rạng sáng hôm sau thuộc ca của ngày đó; giờ đã qua chuyển xám, sau khi khóa phía khách chuyển xám không bấm được; ngày nghỉ tự động xám toàn bộ') + '</div></div>' +
       (bkShowAdd
         ? '<div class="card"><label>' + tx('輸入櫃台拿到的預約', 'Nhập lịch hẹn nhận từ quầy lễ tân') + '</label>' +
           '<div class="row" style="margin-bottom:8px"><input id="bkAName" placeholder="' + tx('客人稱呼', 'Tên gọi của khách') + '"><input id="bkAPhone" placeholder="' + tx('電話（可空，輸入搜尋老點）', 'Số điện thoại (có thể để trống, nhập để tìm khách quen)') + '" inputmode="tel" autocomplete="off"></div>' +

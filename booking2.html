@@ -69,13 +69,67 @@ input,select{flex:1;border:1.5px solid var(--line);border-radius:12px;padding:11
 .snowman{position:fixed;right:14px;bottom:12px;font-size:40px;z-index:1;pointer-events:none}
 .custhits{margin:-2px 0 8px}.custhit{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;border:1.5px solid var(--line);background:var(--soft);color:var(--text);border-radius:12px;padding:11px 13px;font-size:15px;cursor:pointer;margin-top:6px;text-align:left}.custhit b{color:var(--accent);font-variant-numeric:tabular-nums;white-space:nowrap}.custhit span{font-weight:700}
 .hidden{display:none!important}
+/* ══ 客人登記分頁（p68-v5）：步驟導航、每頁一畫面、無下方功能列 ══ */
+body.reg{padding:0;height:100dvh;overflow:hidden}
+body.reg .wrap{max-width:460px;height:100dvh;display:flex;flex-direction:column;background:linear-gradient(180deg,#f4faff,#eaf4fc)}
+body.reg .snowman{display:none}
+.reg-steps{display:flex;background:#fff;border-bottom:1px solid #e3edf6;padding:10px 14px 8px;gap:6px;flex:none}
+.reg-step{flex:1;text-align:center;font-size:12.5px;color:#8aa3bb;font-weight:700;line-height:1.35;background:none;border:0;cursor:default;padding:0}
+.reg-step i{display:flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:50%;background:#e3edf6;color:#7d97b1;font-style:normal;font-size:13px;margin:0 auto 4px}
+.reg-step.on{color:#0068c4}.reg-step.on i{background:#0077d6;color:#fff}
+.reg-step.done{color:#06a94b;cursor:pointer}.reg-step.done i{background:#06c755;color:#fff}
+.reg-body{padding:12px 18px 14px;flex:1;display:flex;flex-direction:column;overflow-y:auto;min-height:0}
+.reg-teacher{display:flex;align-items:center;gap:12px;background:#fff;border-radius:18px;padding:10px 14px;box-shadow:0 2px 10px rgba(23,58,94,.06)}
+.reg-avatar{width:46px;height:46px;border-radius:50%;background:#dbeafe;display:flex;align-items:center;justify-content:center;flex:none;overflow:hidden}
+.reg-avatar.female{background:#ffe1e8}.reg-avatar.unknown{background:#e3edf6}
+.reg-teacher b{font-size:18px;color:#173a5e}.reg-teacher p{font-size:13px;color:#5b7694;margin-top:2px}
+.reg-status{margin-left:auto;color:#fff;border-radius:999px;padding:6px 14px;font-size:14px;font-weight:800;white-space:nowrap;background:#0077d6}
+.reg-status.busy{background:#e53935}
+.reg-warn{background:#fff7e0;border:1.5px solid #f0d48a;color:#7a5b00;border-radius:14px;padding:8px 12px;font-size:13px;line-height:1.45;margin-top:10px}
+.reg-body h2{font-size:16px;margin:12px 0 8px;color:#173a5e}
+.reg-days{display:flex;gap:8px;overflow-x:auto;padding-bottom:2px;scrollbar-width:none}
+.reg-days::-webkit-scrollbar{display:none}
+.reg-day{flex:0 0 calc((100% - 24px)/4);background:#fff;border:1.5px solid #cfdfef;border-radius:14px;text-align:center;padding:6px 2px;font-size:12.5px;color:#46617f;line-height:1.35;cursor:pointer}
+.reg-day b{display:block;font-size:16px;color:#173a5e}
+.reg-day.on{background:#0077d6;border-color:#0077d6;color:#fff}.reg-day.on b{color:#fff}
+.reg-day.off{background:#eef2f6;color:#9db2c7;cursor:not-allowed}.reg-day.off b{color:#9db2c7}
+.reg-slots{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.reg-slot{background:#fff;border:1.5px solid #cfdfef;border-radius:10px;text-align:center;padding:7px 2px;font-size:14.5px;font-weight:700;color:#173a5e;cursor:pointer}
+.reg-slot.on{background:#0077d6;border-color:#0077d6;color:#fff}
+.reg-slot.grey{background:#e8edf2;border-color:#e8edf2;color:#a7b8ca;text-decoration:line-through;cursor:not-allowed}
+.reg-legend{font-size:12.5px;color:#5b7694;margin-top:7px;text-align:center}
+.reg-chip{background:#e6f3fd;color:#0068c4;border-radius:999px;padding:9px 16px;font-size:15px;font-weight:800;text-align:center}
+.reg-items{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:2px}
+.reg-item{background:#fff;border:1.5px solid #cfdfef;border-radius:14px;padding:14px 16px;font-size:17px;font-weight:700;color:#173a5e;text-align:left;cursor:pointer}
+.reg-item small{display:block;font-size:13px;color:#5b7694;font-weight:400;margin-top:3px}
+.reg-item.on{border-color:#0077d6;background:#e6f3fd;color:#0068c4}
+.reg-spacer{flex:1;min-height:10px}
+.reg-btn{display:block;width:100%;border:0;cursor:pointer;background:#06c755;color:#fff;text-align:center;border-radius:999px;padding:14px;font-size:17px;font-weight:800;text-decoration:none}
+.reg-btn.blue{background:#0077d6}.reg-btn:disabled{opacity:.45;cursor:not-allowed}
+.reg-back{display:block;width:100%;background:none;border:0;text-align:center;color:#5b7694;font-size:14px;font-weight:700;padding:12px 0 0;cursor:pointer}
+.reg-summary{background:#fff;border-radius:18px;padding:4px 16px;box-shadow:0 2px 10px rgba(23,58,94,.06)}
+.reg-summary div{display:flex;justify-content:space-between;gap:12px;font-size:15px;padding:10px 0;border-bottom:1px solid #e3edf6;color:#173a5e}
+.reg-summary div:last-child{border-bottom:0}
+.reg-summary span{color:#5b7694;flex:none}.reg-summary b{text-align:right}
+.reg-field{margin-top:13px}
+.reg-field label{font-size:14.5px;margin-bottom:6px;color:#173a5e}
+.reg-field input{background:#fff;border:1.5px solid #cfdfef;border-radius:13px;padding:12px 14px;font-size:16px}
+.reg-check{display:flex;gap:11px;background:#fff;border-radius:15px;padding:13px 15px;margin-top:14px;font-size:14px;line-height:1.55;color:#173a5e;cursor:pointer;align-items:flex-start}
+.reg-check input{width:22px;height:22px;flex:none;margin-top:1px;accent-color:#06c755}
+.reg-done{text-align:center;padding:14px 6px 2px}
+.reg-done .icon{width:72px;height:72px;border-radius:50%;background:#e6f7ec;color:#06a94b;font-size:40px;display:flex;align-items:center;justify-content:center;margin:0 auto 12px}
+.reg-done b{font-size:24px;color:#173a5e}.reg-done p{font-size:15px;color:#46617f;line-height:1.6;margin-top:9px}
+.reg-call{display:block;background:#fff;border:1.5px solid #cfdfef;color:#0068c4;text-align:center;border-radius:999px;padding:13px;font-size:16px;font-weight:800;margin-top:11px;text-decoration:none}
+.reg-my{background:#fff;border-radius:16px;padding:12px 16px;margin-bottom:10px;box-shadow:0 2px 10px rgba(23,58,94,.06);color:#173a5e}
+.reg-my b{font-size:16px}.reg-my p{font-size:13.5px;color:#5b7694;margin-top:3px}
+
 </style>
 </head>
 <body>
 <div class="wrap" id="app"><div class="card"><h1>老點預約</h1><div class="sub">載入中…</div></div></div>
 <div class="snowman" id="snowman">⛄</div>
 <script>
-/* booking2.html v1.0-011 — 老點預約（客人頁 + 老師頁 + TG Mini App 同檔）
+/* booking2.html v1.0-012 — 老點預約（客人頁 + 老師頁 + TG Mini App 同檔）
    舊 booking.html 為老師自約舊頁（已整合進 index、隱藏保留不刪），故新頁用 2 系列命名。
    用法：客人 booking2.html?code=122 或 LIFF ?bk=122 ／ 老師 booking2.html?teacher=1&code=122 ／ TG Mini App 直接開啟（自動偵測）。
    後端介面（worker/booking.js 實際路徑；身分帶 code + LINE accessToken（若有）/
@@ -118,11 +172,19 @@ input,select{flex:1;border:1.5px solid var(--line);border-radius:12px;padding:11
   var app = document.getElementById('app');
 
   /* ── mock ── */
-  var MOCK_SLOTS = [17,18,19,20,21,22,23,24,25,26,27,28,29].map(function (h) {
-    var clock = h % 24;
-    return { time: String(clock).padStart(2, '0') + ':00',
-      label: (h === 24 ? '24' : String(clock).padStart(2, '0')) + ':00', dayOffset: h >= 24 ? 1 : 0 };
-  });
+  function mockSlots(startH, hours) {
+    var out = [];
+    for (var i = 0; i < hours * 2; i++) {
+      var m = startH * 60 + i * 30, clock = m % 1440;
+      var hh = Math.floor(clock / 60), mm = clock % 60;
+      out.push({ time: String(hh).padStart(2, '0') + ':' + String(mm).padStart(2, '0'),
+        label: (m === 1440 ? '24' : String(hh).padStart(2, '0')) + ':' + String(mm).padStart(2, '0'),
+        dayOffset: m >= 1440 ? 1 : 0 });
+    }
+    return out;
+  }
+  var MOCK_SLOTS = mockSlots(17, 12);       // 老師頁 17:00–05:00
+  var MOCK_GUEST_SLOTS = mockSlots(10, 12); // 客人頁 10:00–22:00（24 格）
   var MOCK_ITEMS = [
     { name: '腳底按摩 40分鐘', durationMin: 40 }, { name: '身體按摩 35分鐘', durationMin: 35 },
     { name: '腳底+身體按摩 70分鐘', durationMin: 70 }, { name: '腳底按摩 70分鐘', durationMin: 70 },
@@ -135,7 +197,7 @@ input,select{flex:1;border:1.5px solid var(--line);border-radius:12px;padding:11
       var iso = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
       var rest = i === 2;
       out.push({ date: iso, weekday: d.getDay(), rest: rest,
-        slots: MOCK_SLOTS.map(function (sd) {
+        slots: MOCK_GUEST_SLOTS.map(function (sd) {
           var past = i === 0 && sd.dayOffset === 0 && toMin(sd.time) <= new Date().getHours() * 60 + new Date().getMinutes();
           return { time: sd.time, label: sd.label, dayOffset: sd.dayOffset, past: past,
             available: !rest && !past && !(i === 1 && sd.time === '19:00') };
@@ -147,13 +209,15 @@ input,select{flex:1;border:1.5px solid var(--line);border-radius:12px;padding:11
   function mockApi(path, body) {
     var days = mockDays();
     var st = { busy: mock.busy, since: mock.busy ? Date.now() - 3600000 : null, sinceText: mock.busy ? mock.since : null };
-    var items = MOCK_ITEMS; var work = { workStart: '17:00', workEnd: '05:00', source: 'profile' };
+    var items = MOCK_ITEMS; var work = { workStart: '10:00', workEnd: '22:00', source: 'profile', gender: qs.get('gender') || 'M' };
     if (path.indexOf('/api/booking/guest?') === 0) return qs.get('closed') === '1'
       ? { ok: true, bookingEnabled: false, message: '未開放預約', teacher: { code: code, store: '龍山寺店' }, status: st, days: [], items: [], workHours: null }
-      : { ok: true, bookingEnabled: true, teacher: { code: code, store: '龍山寺店' }, status: st, days: days, items: items, workHours: work };
+      : { ok: true, bookingEnabled: true, teacher: { code: code, store: '龍山寺店', gender: work.gender }, status: st, days: days, items: items, workHours: work };
     if (path === '/api/booking/guest/pair-check') return { ok: true, paired: qs.get('pair') !== '0', bookingEnabled: qs.get('closed') !== '1', teacher: { code: code, store: '龍山寺店' } };
     if (path === '/api/booking/guest/pair') return { ok: true, guestToken: 'mock-guest-token', teacher: { code: code, store: '龍山寺店' } };
     if (path === '/api/booking/guest/submit') return { ok: true, id: 'bk-mock', message: '已送出，老師會與您確認，不代表已訂位成功' };
+    if (path === '/api/booking/guest/my') return { ok: true, bookings: [
+      { id: 'bk-mock', teacherCode: code, date: days[0].date, time: '16:30', item: '腳底+身體按摩 70分鐘', status: 'pending' }] };
     if (path === '/api/booking/teacher/status/set') { mock.busy = !!body.busy; st.busy = mock.busy; st.sinceText = mock.busy ? '14:20' : null; return { ok: true, code: code, status: st }; }
     if (path === '/api/booking/teacher/list') return { ok: true, code: code, store: '龍山寺店', status: st, unhandledCount: 2,
       bookings: [
@@ -162,7 +226,7 @@ input,select{flex:1;border:1.5px solid var(--line);border-radius:12px;padding:11
         { id: 'bk3', teacherCode: code, date: days[1].date, time: '20:00', durationMin: 70, name: '櫃台預約', phone: '', item: '身體按摩 70分鐘', source: 'self', status: 'handled' }
       ],
       locks: [{ date: days[1].date, time: '22:00' }], restDates: [days[2].date],
-      workHours: work, slots: MOCK_SLOTS, items: items };
+      workHours: { workStart: '17:00', workEnd: '05:00', source: 'profile' }, slots: MOCK_SLOTS, items: items };
     if (path === '/api/booking/teacher/add') return { ok: true, id: 'bk-mock2', conflicts: [], warning: null };
     if (path === '/api/booking/teacher/lock') return { ok: true, date: body.date, time: body.time, locked: !!body.locked };
     if (path === '/api/booking/teacher/handle') return { ok: true, id: body.id, status: 'handled', unhandledCount: 1 };
@@ -197,60 +261,196 @@ input,select{flex:1;border:1.5px solid var(--line);border-radius:12px;padding:11
   function minutesOf(item) { var m = String(item || '').match(/(\d+)\s*分/); return m ? Number(m[1]) : 60; }
   function toMin(t) { var p = String(t || '').split(':'); return Number(p[0]) * 60 + Number(p[1] || 0); }
 
-  /* ══ 客人頁 ══ */
+  /* ══ 客人登記頁（p68-v5 分頁版）══
+     步驟導航 1 日期時段 → 2 選項目 → 3 填資料 → 4 完成，每頁一畫面、
+     無下方功能列；時段每 30 分（12 小時 24 格一區排完，不分上下半場）；
+     老師人物圓圖男生藍色、女生紅色（性別來自 profile_json.gender）。 */
+  var STORE_PHONES = { '龍山寺店': '(02)2338-0193', '東門店': '02 3322 6176',
+    '古亭店': '02 2356 7017', '公館店': '02 2362 0393' }; // cardstores.json
   function guestPage() {
-    var sel = { date: '', time: '', item: '' }, data = null;
+    document.body.classList.add('reg');
+    document.title = code + ' 老師・登記';
+    var sel = { date: '', time: '', item: '' }, data = null, step = 1;
+    var form = { name: '', phone: '', note: '', agree: false }, errMsg = '', submitting = false;
     apiGet('/api/booking/guest?code=' + encodeURIComponent(code) + '&days=14').then(function (j) {
-      if (j.bookingEnabled === false) { guestClosedPage(j.teacher && j.teacher.store); return; }
+      if (j.bookingEnabled === false) { document.body.classList.remove('reg'); guestClosedPage(j.teacher && j.teacher.store); return; }
       data = j;
       var first = (j.days || []).filter(function (d) { return !d.rest; })[0];
       sel.date = first ? first.date : '';
-      sel.item = (j.items && j.items[2] && j.items[2].name) || (j.items && j.items[0] && j.items[0].name) || '';
+      if (qs.get('view') === 'mine') { renderMy(); return; }
       render();
     }).catch(function (e) {
-      app.innerHTML = '<div class="card"><h1>預約 ' + esc(code) + ' 號老師</h1><div class="sub">' + esc(e && e.message || '目前連不上預約系統，請稍後再試') + '，或直接與老師聯繫。</div></div>';
+      document.body.classList.remove('reg');
+      app.innerHTML = '<div class="card"><h1>登記 ' + esc(code) + ' 號老師</h1><div class="sub">' + esc(e && e.message || '目前連不上登記系統，請稍後再試') + '，或直接與老師聯繫。</div></div>';
     });
     function day() { return (data.days || []).filter(function (d) { return d.date === sel.date; })[0] || {}; }
+    function dayIndex() { return (data.days || []).findIndex(function (d) { return d.date === sel.date; }); }
+    function dateLabel(iso) {
+      var d = (data.days || []).filter(function (x) { return x.date === iso; })[0];
+      return fmtDate(iso) + (d ? ' ' + WD[d.weekday] : '');
+    }
+    function itemLabel(name) {
+      var m = String(name || '').match(/^(.*?)\s*(\d+)\s*分鐘$/);
+      return m ? { title: m[1].replace(/按摩$/, ''), mins: m[2] + ' 分鐘' } : { title: name, mins: '' };
+    }
+    function phone() { return STORE_PHONES[(data.teacher || {}).store] || ''; }
+    function stepsHtml() {
+      var labels = ['日期時段', '選項目', '填資料', '完成'];
+      return '<div class="reg-steps">' + labels.map(function (lb, i) {
+        var n = i + 1, cls = n === step ? ' on' : (n < step ? ' done' : '');
+        return '<button type="button" class="reg-step' + cls + '" data-step="' + n + '"' +
+          (n < step && step < 4 ? '' : ' disabled') + '><i>' + (n < step ? '✓' : n) + '</i>' + lb + '</button>';
+      }).join('') + '</div>';
+    }
+    function wireSteps() {
+      app.querySelectorAll('[data-step]').forEach(function (b) {
+        b.addEventListener('click', function () { var n = Number(b.dataset.step); if (n < step) { step = n; errMsg = ''; render(); } });
+      });
+    }
+    function summaryHtml(statusText) {
+      var it = itemLabel(sel.item);
+      return '<div class="reg-summary">' +
+        '<div><span>老師</span><b>' + esc(code) + ' 老師（' + esc((data.teacher || {}).store || '') + '）</b></div>' +
+        '<div><span>日期時段</span><b>' + esc(dateLabel(sel.date)) + ' ' + esc(sel.time) + '</b></div>' +
+        '<div><span>項目</span><b>' + esc(it.title + ' ' + it.mins) + '</b></div>' +
+        (statusText ? '<div><span>狀態</span><b style="color:#d97706">' + esc(statusText) + '</b></div>' : '') +
+        '</div>';
+    }
     function render() {
-      var t = data.teacher || {}, st = data.status || {};
-      app.innerHTML =
-        '<div class="card"><h1>預約 ' + esc(t.code || code) + ' 號老師</h1><div class="sub">雲心閣・' + esc(t.store || '') + '</div>' +
-        '<div class="status' + (st.busy ? '' : ' idle') + '"><div class="dot"></div><b>' + (st.busy ? '做事中' : '沒做事') + '</b><span>' +
-        (st.busy ? '自 ' + esc(st.sinceText || '') + ' 開始服務中' : '目前未在服務中，仍可送出預約') + '</span></div></div>' +
-        '<div class="card"><label>選擇日期</label><div class="dates">' +
-        (data.days || []).map(function (d, i) {
-          return '<button type="button" class="date' + (d.rest ? ' off' : '') + (d.date === sel.date ? ' on' : '') + '" data-date="' + esc(d.date) + '"' + (d.rest ? ' disabled' : '') + '><b>' + esc(fmtDate(d.date)) + '</b>' + esc(wdLabel(d, i)) + (d.rest ? '<small>排休</small>' : '') + '</button>';
-        }).join('') + '</div></div>' +
-        '<div class="card"><label>選擇時間</label><div class="times">' +
-        (day().slots || []).map(function (s) {
-          return '<button type="button" class="t' + (!s.available ? ' off' : '') + (s.time === sel.time ? ' on' : '') + '" data-time="' + esc(s.time) + '"' + (!s.available ? ' disabled' : '') + '>' + esc(s.label || s.time) + (s.past ? '<small>已過</small>' : '') + '</button>';
-        }).join('') + '</div><div class="sub" style="margin-top:8px">' + ((data.workHours && data.workHours.source === 'fallback') ? '上下工未設定，暫用 09:00~21:00；' : '') + '灰色時段已過、已預約或鎖定，無法選擇；24:00 後為隔日凌晨，歸屬當日班別</div></div>' +
-        '<div class="card"><label>服務項目</label><div class="items">' +
-        (data.items || []).map(function (it) {
-          return '<button type="button" class="it' + (it.name === sel.item ? ' on' : '') + '" data-item="' + esc(it.name) + '">' + esc(it.name) + '</button>';
-        }).join('') + '</div></div>' +
-        '<div class="card"><label>您的稱呼與電話</label><div class="row">' +
-        '<input id="gName" placeholder="稱呼（如 王小姐）" autocomplete="name">' +
-        '<input id="gPhone" placeholder="電話" inputmode="tel" autocomplete="tel"></div></div>' +
-        '<button class="btn" id="gSubmit">送出預約</button>' +
-        '<div class="note">送出後老師會與您確認，不代表已訂位成功</div><div class="err" id="gErr"></div>';
-      app.querySelectorAll('[data-date]').forEach(function (b) { b.addEventListener('click', function () { sel.date = b.dataset.date; sel.time = ''; render(); }); });
-      app.querySelectorAll('[data-time]').forEach(function (b) { b.addEventListener('click', function () { sel.time = b.dataset.time; render(); }); });
-      app.querySelectorAll('[data-item]').forEach(function (b) { b.addEventListener('click', function () { sel.item = b.dataset.item; render(); }); });
-      document.getElementById('gSubmit').addEventListener('click', submit);
+      if (!data) return;
+      var t = data.teacher || {}, st = data.status || {}, work = data.workHours || {};
+      var body = '';
+      if (step === 1) {
+        var gender = t.gender || work.gender || '';
+        var avatarCls = gender === 'F' ? ' female' : (gender === 'M' ? '' : ' unknown');
+        var avatarColor = gender === 'F' ? '#e5396b' : (gender === 'M' ? '#0077d6' : '#7d97b1');
+        body =
+          '<div class="reg-teacher"><div class="reg-avatar' + avatarCls + '">' +
+          '<svg width="40" height="40" viewBox="0 0 64 64"><circle cx="32" cy="23" r="13" fill="' + avatarColor + '"/><path d="M10 58c3-13 12-19 22-19s19 6 22 19z" fill="' + avatarColor + '"/></svg></div>' +
+          '<div><b>' + esc(t.code || code) + ' 老師</b><p>' + esc(t.store || '') +
+          (work.workStart ? '・今日 ' + esc(work.workStart) + '–' + esc(work.workEnd) : '') + '</p></div>' +
+          '<div class="reg-status' + (st.busy ? ' busy' : '') + '">' + (st.busy ? '做事中' : '沒做事') + '</div></div>' +
+          '<div class="reg-warn">⚠️ 老師自建帳號，送出<b>不代表預約成功</b>。' +
+          (work.source === 'fallback' ? '上下工未設定，暫用 09:00–21:00。' : '') + '</div>' +
+          '<h2>📅 選日期</h2><div class="reg-days">' +
+          (data.days || []).map(function (d, i) {
+            var top = d.rest ? '休假' : (i === 0 ? '今天' : (i === 1 ? '明天' : WD[d.weekday]));
+            return '<button type="button" class="reg-day' + (d.rest ? ' off' : '') + (d.date === sel.date ? ' on' : '') +
+              '" data-date="' + esc(d.date) + '"' + (d.rest ? ' disabled' : '') + '>' + esc(top) +
+              '<b>' + esc(fmtDate(d.date)) + '</b>' + esc(WD[d.weekday]) + '</button>';
+          }).join('') + '</div>' +
+          '<h2>⏰ 選時段（每 30 分）</h2><div class="reg-slots">' +
+          (day().slots || []).map(function (s) {
+            return '<button type="button" class="reg-slot' + (!s.available ? ' grey' : '') + (s.time === sel.time ? ' on' : '') +
+              '" data-time="' + esc(s.time) + '"' + (!s.available ? ' disabled' : '') + '>' + esc(s.label || s.time) + '</button>';
+          }).join('') + '</div>' +
+          '<div class="reg-legend">灰色無法選擇（已過／不能接／已登記）</div>' +
+          '<div class="reg-spacer"></div>' +
+          (errMsg ? '<div class="err">' + esc(errMsg) + '</div>' : '') +
+          '<button class="reg-btn" id="regNext1">下一步：選項目</button>';
+      } else if (step === 2) {
+        body =
+          '<div class="reg-chip">📅 ' + esc(dateLabel(sel.date)) + '　⏰ ' + esc(sel.time) + '</div>' +
+          '<h2>💆 選項目</h2><div class="reg-items">' +
+          (data.items || []).map(function (it) {
+            var lb = itemLabel(it.name);
+            return '<button type="button" class="reg-item' + (it.name === sel.item ? ' on' : '') +
+              '" data-item="' + esc(it.name) + '">' + esc(lb.title) + '<small>' + esc(lb.mins) + '</small></button>';
+          }).join('') + '</div>' +
+          '<div class="reg-spacer"></div>' +
+          (errMsg ? '<div class="err">' + esc(errMsg) + '</div>' : '') +
+          '<button class="reg-btn" id="regNext2">下一步：填寫資料</button>' +
+          '<button class="reg-back" data-back="1">‹ 回上一步改日期時段</button>';
+      } else if (step === 3) {
+        body = summaryHtml('') +
+          '<div class="reg-field"><label>您的稱呼</label><input id="gName" placeholder="例如：王小姐" autocomplete="name" value="' + esc(form.name) + '"></div>' +
+          '<div class="reg-field"><label>聯絡電話</label><input id="gPhone" placeholder="0912-345-678" inputmode="tel" autocomplete="tel" value="' + esc(form.phone) + '"></div>' +
+          '<div class="reg-field"><label>備註（選填）</label><input id="gNote" placeholder="例如：肩頸比較痠" value="' + esc(form.note) + '"></div>' +
+          '<label class="reg-check"><input type="checkbox" id="gAgree"' + (form.agree ? ' checked' : '') +
+          '><span>我了解這是老師自建官方帳號，送出登記<b>不代表預約成功</b>，需等老師跟櫃台確認後回覆。</span></label>' +
+          '<div class="reg-spacer"></div>' +
+          (errMsg ? '<div class="err">' + esc(errMsg) + '</div>' : '') +
+          '<button class="reg-btn" id="gSubmit"' + (submitting ? ' disabled' : '') + '>' + (submitting ? '送出中…' : '送出登記') + '</button>' +
+          '<button class="reg-back" data-back="2">‹ 回上一步改項目</button>';
+      } else {
+        body =
+          '<div class="reg-done"><div class="icon">✓</div><b>已送出登記</b>' +
+          '<p>老師跟櫃台確認後，<br>會回覆您這個時段是否成立預約。<br>老師做事中可能無法立即回覆。</p></div>' +
+          summaryHtml('等待老師確認') +
+          '<div class="reg-warn">🚫 等不及進線公司時，請不要說您有 LINE 登記／LINE 預約，因為公司看不到，此為老師自建的。</div>' +
+          '<div class="reg-spacer"></div>' +
+          '<button class="reg-btn blue" id="regMy">查看我的登記</button>' +
+          (phone() ? '<a class="reg-call" href="tel:' + esc(phone().replace(/[^\d+]/g, '')) + '">📞 急的話打櫃台 ' + esc(phone()) + '</a>' : '');
+      }
+      app.innerHTML = stepsHtml() + '<div class="reg-body">' + body + '</div>';
+      wireSteps();
+      app.querySelectorAll('[data-date]').forEach(function (b) { b.addEventListener('click', function () { sel.date = b.dataset.date; sel.time = ''; errMsg = ''; render(); }); });
+      app.querySelectorAll('[data-time]').forEach(function (b) { b.addEventListener('click', function () { sel.time = b.dataset.time; errMsg = ''; render(); }); });
+      app.querySelectorAll('[data-item]').forEach(function (b) { b.addEventListener('click', function () { sel.item = b.dataset.item; errMsg = ''; render(); }); });
+      app.querySelectorAll('[data-back]').forEach(function (b) { b.addEventListener('click', function () { saveForm(); step = Number(b.dataset.back); errMsg = ''; render(); }); });
+      var n1 = document.getElementById('regNext1');
+      if (n1) n1.addEventListener('click', function () {
+        if (!sel.date || !sel.time) { errMsg = '請先選擇日期與時段'; render(); return; }
+        errMsg = ''; step = 2; render();
+      });
+      var n2 = document.getElementById('regNext2');
+      if (n2) n2.addEventListener('click', function () {
+        if (!sel.item) { errMsg = '請先選擇項目'; render(); return; }
+        errMsg = ''; step = 3; render();
+      });
+      var sub = document.getElementById('gSubmit');
+      if (sub) sub.addEventListener('click', submit);
+      var my = document.getElementById('regMy');
+      if (my) my.addEventListener('click', renderMy);
+    }
+    function saveForm() {
+      var n = document.getElementById('gName'), ph = document.getElementById('gPhone'),
+        nt = document.getElementById('gNote'), ag = document.getElementById('gAgree');
+      if (n) form.name = n.value; if (ph) form.phone = ph.value;
+      if (nt) form.note = nt.value; if (ag) form.agree = ag.checked;
     }
     function submit() {
-      var name = document.getElementById('gName').value.trim();
-      var phone = document.getElementById('gPhone').value.trim();
-      var err = document.getElementById('gErr');
-      if (!sel.date || !sel.time) { err.textContent = '請先選擇日期與時間'; return; }
-      if (!name || !phone) { err.textContent = '請填寫稱呼與電話，老師確認時會聯繫您'; return; }
-      var btn = document.getElementById('gSubmit'); btn.disabled = true; btn.textContent = '送出中…';
-      api('/api/booking/guest/submit', { date: sel.date, time: sel.time, item: sel.item, name: name, phone: phone }).then(function () {
-        app.innerHTML = '<div class="success"><div class="big">✅</div><h1>預約已送出</h1>' +
-          '<div class="sub" style="font-size:15px;margin-top:10px">' + esc(fmtDate(sel.date)) + ' ' + esc(sel.time) + '・' + esc(sel.item) + '<br>' +
-          '送出後老師會與您確認，不代表已訂位成功<br>請留意老師的聯繫，謝謝您</div></div>';
-      }).catch(function (e) { btn.disabled = false; btn.textContent = '送出預約'; err.textContent = '送出失敗：' + (e && e.message || '請檢查網路後再試'); });
+      saveForm();
+      form.name = form.name.trim(); form.phone = form.phone.trim(); form.note = form.note.trim();
+      if (!form.name || !form.phone) { errMsg = '請填寫稱呼與電話，老師確認時會聯繫您'; render(); return; }
+      if (!form.agree) { errMsg = '請勾選了解非官方帳號與不代表預約成功'; render(); return; }
+      submitting = true; errMsg = ''; render();
+      api('/api/booking/guest/submit', { date: sel.date, time: sel.time, item: sel.item,
+        name: form.name, phone: form.phone, note: form.note }).then(function () {
+        submitting = false; step = 4; render();
+      }).catch(function (e) {
+        submitting = false; errMsg = '送出失敗：' + (e && e.message || '請檢查網路後再試'); render();
+      });
+    }
+    function renderMy() {
+      app.innerHTML = stepsHtml() + '<div class="reg-body"><h2 style="margin-top:2px">我的登記</h2>' +
+        '<div class="sub">載入中…</div><div class="reg-spacer"></div>' +
+        '<button class="reg-back" id="regBackHome">‹ 回登記頁</button></div>';
+      wireSteps();
+      document.getElementById('regBackHome').addEventListener('click', function () { step = 1; render(); });
+      api('/api/booking/guest/my', {}).then(function (j) {
+        var rows = j.bookings || [];
+        app.innerHTML = stepsHtml() + '<div class="reg-body"><h2 style="margin-top:2px">我的登記</h2>' +
+          (rows.length ? rows.map(function (b) {
+            var it = itemLabel(b.item);
+            return '<div class="reg-my"><b>' + esc(dateLabel(b.date)) + ' ' + esc(b.time) + '</b>' +
+              '<p>' + esc(it.title + ' ' + it.mins) + '・' +
+              (b.status === 'pending' ? '等待老師確認' : '已確認') + '</p></div>';
+          }).join('') : '<div class="reg-my"><b>目前沒有登記紀錄</b><p>送出登記後會顯示在這裡。</p></div>') +
+          '<div class="reg-warn">送出不代表預約成功，老師確認後會回覆您。</div>' +
+          '<div class="reg-spacer"></div>' +
+          '<button class="reg-btn blue" id="regAgain">再登記一個時段</button>' +
+          (phone() ? '<a class="reg-call" href="tel:' + esc(phone().replace(/[^\d+]/g, '')) + '">📞 急的話打櫃台 ' + esc(phone()) + '</a>' : '') +
+          '</div>';
+        wireSteps();
+        document.getElementById('regAgain').addEventListener('click', function () { step = 1; sel.time = ''; render(); });
+      }).catch(function (e) {
+        app.innerHTML = stepsHtml() + '<div class="reg-body"><h2 style="margin-top:2px">我的登記</h2>' +
+          '<div class="err">' + esc(e && e.message || '載入失敗，請稍後再試') + '</div>' +
+          '<div class="reg-spacer"></div><button class="reg-back" id="regBackHome2">‹ 回登記頁</button></div>';
+        wireSteps();
+        document.getElementById('regBackHome2').addEventListener('click', function () { step = 1; render(); });
+      });
     }
   }
 
@@ -333,7 +533,7 @@ input,select{flex:1;border:1.5px solid var(--line);border-radius:12px;padding:11
             var booked = (j.bookings || []).some(function (b) {
               var bAbs = Date.parse(b.date + 'T00:00:00Z') / 60000 + toMin(b.time)
                 + (workCross && toMin(b.time) < toMin(work.workStart) ? 1440 : 0);
-              return slotAbs < bAbs + (b.durationMin || minutesOf(b.item)) && bAbs < slotAbs + 60;
+              return slotAbs < bAbs + (b.durationMin || minutesOf(b.item)) && bAbs < slotAbs + 30;
             });
             var past = slotAbs <= nowAbs;
             return { time: sd.time, label: sd.label || sd.time, dayOffset: sd.dayOffset || 0,
@@ -432,7 +632,7 @@ input,select{flex:1;border:1.5px solid var(--line);border-radius:12px;padding:11
           var cls = s.past ? ' off' : (s.locked ? ' lock' : (s.booked ? ' off' : ''));
           var cap = s.past ? '<small>已過</small>' : (s.locked ? '<small>已鎖定</small>' : (s.booked ? '<small>已預約</small>' : ''));
           return '<button type="button" class="t' + cls + '" data-lock="' + esc(s.time) + '"' + (s.past ? ' disabled' : '') + '>' + esc(s.label || s.time) + cap + '</button>';
-        }).join('') + '</div><div class="sub" style="margin-top:8px">' + ((data.workHours && data.workHours.source === 'fallback') ? '上下工未設定，暫用 09:00~21:00；' : '依在店資訊上下工') + '每 1 小時列出，24:00 後為隔日凌晨歸屬當日班別；已過時間變灰，鎖定後客人端變灰不可點；排休日自動全灰</div></div>' +
+        }).join('') + '</div><div class="sub" style="margin-top:8px">' + ((data.workHours && data.workHours.source === 'fallback') ? '上下工未設定，暫用 09:00~21:00；' : '依在店資訊上下工') + '每 30 分列出，24:00 後為隔日凌晨歸屬當日班別；已過時間變灰，鎖定後客人端變灰不可點；排休日自動全灰</div></div>' +
         (showAdd
           ? '<div class="card"><label>輸入櫃台拿到的預約</label>' +
             '<div class="row" style="margin-bottom:8px"><input id="aName" placeholder="客人稱呼"><input id="aPhone" placeholder="電話（可空，輸入搜尋老點）" inputmode="tel" autocomplete="off"></div>' +

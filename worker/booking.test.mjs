@@ -270,8 +270,9 @@ const day = r.data.days.find(d => d.date === bookDay);
 ok('鎖定+已預約時段客人不可選', day.slots.find(s => s.time === '22:00').available === false
   && day.slots.find(s => s.time === '19:00').available === false
   && day.slots.find(s => s.time === '17:00').available === true);
-ok('晚班跨午夜每小時列時 17..24,01..05', day.slots.map(s => s.label).join(',')
-  === '17:00,18:00,19:00,20:00,21:00,22:00,23:00,24:00,01:00,02:00,03:00,04:00,05:00'
+ok('晚班跨午夜每30分24格 17:00..04:30', day.slots.length === 24
+  && day.slots[0].label === '17:00' && day.slots.at(-1).label === '04:30'
+  && day.slots.some(s => s.label === '16:30') === false
   && day.slots.find(s => s.label === '24:00').time === '00:00'
   && day.slots.find(s => s.time === '01:00').dayOffset === 1, JSON.stringify(day.slots));
 ok('名片項目清單', r.data.items.length === 8
@@ -392,13 +393,19 @@ r = await call('/api/booking/bind/line-code', { code: '122' });
 ok('LINE 主動式認證入口保留（備份）', r.data.ok && !!r.data.pasteText, JSON.stringify(r.data));
 
 console.log('== 上下工時段/已過灰/fallback/跨午夜撞期 ==');
-ok('slotTimesFor 白天班', slotTimesFor('09:00', '21:00').map(x => x.label).join(',')
-  === '09:00,10:00,11:00,12:00,13:00,14:00,15:00,16:00,17:00,18:00,19:00,20:00,21:00');
+ok('slotTimesFor 白天班每30分24格', slotTimesFor('09:00', '21:00').length === 24
+  && slotTimesFor('09:00', '21:00')[0].label === '09:00'
+  && slotTimesFor('09:00', '21:00').at(-1).label === '20:30');
+ok('slotTimesFor 10-22 為 10:00..21:30', slotTimesFor('10:00', '22:00').length === 24
+  && slotTimesFor('10:00', '22:00').at(-1).time === '21:30');
+ok('slotTimesFor 跨午夜含24:00', slotTimesFor('17:00', '05:00').length === 24
+  && slotTimesFor('17:00', '05:00').some(x => x.label === '24:00' && x.time === '00:00' && x.dayOffset === 1)
+  && slotTimesFor('17:00', '05:00').at(-1).time === '04:30');
 ok('absMin 跨午夜歸屬班別日', absMin(bookDay, '01:00', { workStart: '17:00', workEnd: '05:00' })
   === absMin(addDays(bookDay, 1), '01:00', { workStart: '09:00', workEnd: '21:00' }));
 r = await call('/api/booking/guest?code=124&days=2', null, 'GET');
 ok('無在店資訊 fallback 09~21', r.data.ok && r.data.workHours.source === 'fallback'
-  && r.data.days[0].slots[0].label === '09:00' && r.data.days[0].slots.at(-1).label === '21:00',
+  && r.data.days[0].slots[0].label === '09:00' && r.data.days[0].slots.at(-1).label === '20:30' && r.data.days[0].slots.length === 24,
   JSON.stringify(r.data.workHours));
 await env.DB.prepare("INSERT INTO personal_backups VALUES ('124',2026,'{\"workStart\":\"\",\"workEnd\":\"\"}',2,NULL)").run();
 await env.DB.prepare("INSERT INTO personal_backups VALUES ('124',2025,'{\"workStart\":\"17:00\",\"workEnd\":\"05:00\"}',1,NULL)").run();
@@ -418,7 +425,7 @@ ok('上下工外時間擋下', r.status === 400 && r.data.error === 'bad_time');
 r = await submit({ date: addDays(today, 6), time: '18:00', item: '全身指壓 60 分', phone: '0955000444' });
 ok('舊暫定項目擋下', r.status === 400 && r.data.error === 'bad_item');
 r = await call('/api/booking/teacher/list', { accessToken: 'tok-teacher' });
-ok('老師清單帶 slots/workHours/items', r.data.ok && r.data.slots.length === 13
+ok('老師清單帶 slots/workHours/items', r.data.ok && r.data.slots.length === 24
   && r.data.workHours.workStart === '17:00' && r.data.items.length === 8);
 
 console.log('== 名片預約按鈕門檻（設備+TG 都綁才附）/ 客人綁定檢查 ==');
@@ -929,8 +936,15 @@ r = await call('/api/booking/guest/pair-check', { code: '122', oaGuest: oaGuestT
 ok('oaGuest 免配對碼已配對', r.data.paired === true && r.data.via === 'oa', JSON.stringify(r.data));
 r = await call('/api/booking/guest/pair-check', { code: '122', oaGuest: oaGuestTok + 'x' });
 ok('oaGuest 竄改擋下', r.data.paired === false);
+r = await call('/api/booking/guest/submit', { code: '122', oaGuest: oaGuestTok,
+  date: addDays(today, 9), time: '18:30', item: '腳底+身體按摩 70分鐘',
+  name: '老點小王', phone: '0912333444', note: '肩頸比較痠' });
+ok('oaGuest 每30分時段送出登記', r.data.ok && r.data.time === '18:30', JSON.stringify(r.data));
+r = await call('/api/booking/guest/my', { code: '122', oaGuest: oaGuestTok });
+ok('oaGuest 我的登記查得到', r.data.ok && r.data.bookings.some(b => b.time === '18:30'),
+  JSON.stringify(r.data));
 wh = await oaHook([{ type: 'postback', replyToken: 'rt-my', source: { userId: 'UoaGuest' }, postback: { data: 'oa=my' } }]);
-ok('我的登記回覆', sent.line.at(-1).messages[0].text.includes('登記'));
+ok('我的登記回覆', sent.line.at(-1).messages[0].text.includes('18:30'));
 r = await call('/api/booking/oa/status', { code: '122', syncToken: 'oa-sync-122' });
 ok('oa/status ack 人數', r.data.connected === true && r.data.ackCount === 1, JSON.stringify(r.data));
 
