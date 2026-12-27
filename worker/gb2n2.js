@@ -118,10 +118,31 @@ function gbOrderOut(o,items,w,cfg){
   out.attention=st==='collecting'&&out.qualified&&out.noClaimer;
   return out;
 }
-async function gbPush(env,store,kind,orderId,ids,text){
-  ids=ids.filter(Boolean); if(!ids.length) return {sent:0};
+// 手套通知 Flex（Chuan 2026-12-27）：比照公告 nBubble kilo 卡，
+// me2 語系（s2_users.lang='vi'）收越南文，其餘收中文，分開 multicast。
+const gbClaimerVi = label => { const m=/^(\d+)號$/.exec(S(label).trim()); return m ? 'số '+m[1] : S(label); };
+export function gbFlex(store,kind,msg,vi){
+  const titles={paying:['進入收錢階段','Bắt đầu thu tiền'],cancelled:['團購已取消','Đã hủy mua chung'],
+    arrived:['手套已到貨','Găng tay đã về'],paid:['已收到手套費用','Đã nhận tiền găng tay']};
+  const t=(titles[kind]||['手套團購通知','Thông báo mua chung găng tay'])[vi?1:0];
+  const head='🧤 '+(vi?'Mua chung găng tay':'手套團購')+(store?'・'+store:'');
+  return {type:'flex',altText:(head+'：'+t).slice(0,60),contents:{type:'bubble',size:'kilo',
+    body:{type:'box',layout:'vertical',spacing:'xs',contents:[
+      {type:'text',text:head,size:'xs',color:'#6B7280',wrap:true},
+      {type:'text',text:t,size:'xl',weight:'bold',wrap:true,margin:'sm'},
+      {type:'text',text:msg,size:'sm',color:'#374151',wrap:true,margin:'md'}]},
+    footer:{type:'box',layout:'vertical',contents:[{type:'button',style:'primary',color:'#0B84C6',height:'sm',
+      action:{type:'uri',label:vi?'Xem mua chung găng tay':'查看手套團購',
+        uri:'https://liff.line.me/'+S2_LIFF+'?gb2=l'}}]}}};
+}
+export async function gbPush(env,store,kind,orderId,ids,msgZh,msgVi){
+  ids=[...new Set(ids.filter(Boolean))]; if(!ids.length) return {sent:0};
   const qc=await quotaCheck(env,ids.length); if(!qc.ok) return {sent:0,blocked:true};
-  const sent=await multicast(env,ids,text+'\nhttps://liff.line.me/'+S2_LIFF+'?gb2=l');
+  const lang={}; (await rows(env,'s2_users')).forEach(u=>lang[S(u.lineUserId)]=S(u.lang||'zh'));
+  const vi=ids.filter(i=>lang[i]==='vi'), zh=ids.filter(i=>lang[i]!=='vi');
+  let sent=0;
+  if(zh.length) sent+=await multicast(env,zh,gbFlex(store,kind,msgZh,false));
+  if(vi.length) sent+=await multicast(env,vi,gbFlex(store,kind,msgVi||msgZh,true));
   if(sent) await ins(env,'gb2_push',{time:tpStr(),month:tpMonth(),store,kind,count:sent,orderId:orderId||''});
   return {sent};
 }
@@ -215,10 +236,18 @@ const gb = {
       return {ok:false,error:'本店已有另一筆收單中的訂單'};
     await upd(env,'gb2_orders',o._row,{status:to,updatedAt:tpStr()});
     const ids=[...new Set(items.filter(i=>S(i.userId)&&S(i.proxy)!=='1').map(i=>S(i.userId)))];
-    let push=null; const cl=S(o.claimerLabel)?'('+S(o.claimerLabel)+')':'';
-    if(to==='paying') push=await gbPush(env,S(o.store),'paying',S(o.id),ids,'🧤 手套團購進入收錢階段,請把手套費用交給認領人'+cl+'。');
-    else if(to==='cancelled') push=await gbPush(env,S(o.store),'cancelled',S(o.id),ids,'🧤 手套團購因未達叫貨數量已取消。');
-    else if(to==='arrived') push=await gbPush(env,S(o.store),'arrived',S(o.id),ids,'🧤 手套已到貨,請訂購人向認領人'+cl+'取貨。');
+    let push=null;
+    const cl=S(o.claimerLabel)?'('+S(o.claimerLabel)+')':'';
+    const clVi=S(o.claimerLabel)?' ('+gbClaimerVi(o.claimerLabel)+')':'';
+    if(to==='paying') push=await gbPush(env,S(o.store),'paying',S(o.id),ids,
+      '手套團購進入收錢階段,請把手套費用交給認領人'+cl+'。',
+      'Mua chung găng tay đã vào giai đoạn thu tiền, vui lòng nộp tiền găng tay cho người phụ trách'+clVi+'.');
+    else if(to==='cancelled') push=await gbPush(env,S(o.store),'cancelled',S(o.id),ids,
+      '手套團購因未達叫貨數量已取消。',
+      'Mua chung găng tay đã bị hủy do chưa đạt số lượng đặt hàng.');
+    else if(to==='arrived') push=await gbPush(env,S(o.store),'arrived',S(o.id),ids,
+      '手套已到貨,請訂購人向認領人'+cl+'取貨。',
+      'Găng tay đã về, người đã đặt vui lòng đến nhận hàng từ người phụ trách'+clVi+'.');
     return {ok:true,pushed:push?push.sent:0,pushBlocked:!!(push&&push.blocked)}; },
   async gb2Paid(env,p){ const w=await gbWho(env,p); if(w.err) return {ok:false,error:w.err};
     const items=await rows(env,'gb2_items');
@@ -231,7 +260,9 @@ const gb = {
     for(const i of same) await upd(env,'gb2_items',i._row,{paid,paidAt:paid?now:''});
     let push=null;
     if(paid&&!already&&S(row.userId)&&S(row.proxy)!=='1')
-      push=await gbPush(env,S(o.store),'paid',S(o.id),[S(row.userId)],'🧤 認領人'+(S(o.claimerLabel)?'('+S(o.claimerLabel)+')':'')+'已收到你的手套費用,謝謝!');
+      push=await gbPush(env,S(o.store),'paid',S(o.id),[S(row.userId)],
+        '認領人'+(S(o.claimerLabel)?'('+S(o.claimerLabel)+')':'')+'已收到你的手套費用,謝謝!',
+        'Người phụ trách'+(S(o.claimerLabel)?' ('+gbClaimerVi(o.claimerLabel)+')':'')+' đã nhận được tiền găng tay của bạn, cảm ơn bạn!');
     return {ok:true,pushed:push?push.sent:0,pushBlocked:!!(push&&push.blocked)}; },
   async gb2Vendor(env,p){ const w=await gbWho(env,p); if(w.err) return {ok:false,error:w.err};
     let items=[];
