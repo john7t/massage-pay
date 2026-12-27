@@ -1026,7 +1026,7 @@ async function ensureStoreDiscussions(env) {
           ...(overwrites ? { permission_overwrites: overwrites } : {}) } });
       if (cr.ok && cr.data && cr.data.id) { chanByName[name] = S(cr.data.id); created.push(name); }
     }
-  // 主管討論區（Chuan 2026-12-27）：各分店主管可進，主管身分組才看得到
+  // 主管人員提供意見討論區（Chuan 2026-12-27）：各分店主管可進，主管身分組才看得到
   let mgrRole = roles.find(r => S(r.name) === '主管');
   if (!mgrRole) {
     const rr = await discordApi(env, `/guilds/${env.DISCORD_GUILD_ID}/roles`,
@@ -1041,17 +1041,19 @@ async function ensureStoreDiscussions(env) {
       { id: managerRoleId, type: 0, allow }];
     if (env.DISCORD_APPLICATION_ID)
       overwrites.push({ id: S(env.DISCORD_APPLICATION_ID), type: 1, allow });
-    const existingMgr = chans.find(c => S(c.name) === '主管討論區');
-    if (existingMgr)
+    const existingMgr = chans.find(c => ['主管人員提供意見討論區', '主管討論區', '管理討論群'].includes(S(c.name)));
+    if (existingMgr) {
       await discordApi(env, '/channels/' + existingMgr.id,
-        { method: 'PATCH', body: { permission_overwrites: overwrites } });
+        { method: 'PATCH', body: { name: '主管人員提供意見討論區', permission_overwrites: overwrites } });
+      chanByName['主管人員提供意見討論區'] = S(existingMgr.id);
+    }
     else {
       const cr = await discordApi(env, `/guilds/${env.DISCORD_GUILD_ID}/channels`, {
         method: 'POST',
-        body: { name: '主管討論區', type: 0,
-          topic: '各分店主管討論區（老師自建通知，非店家官方帳號）',
+        body: { name: '主管人員提供意見討論區', type: 0,
+          topic: '各分店主管人員提供意見討論區（老師自建通知，非店家官方帳號）',
           permission_overwrites: overwrites } });
-      if (cr.ok && cr.data && cr.data.id) { chanByName['主管討論區'] = S(cr.data.id); created.push('主管討論區'); }
+      if (cr.ok && cr.data && cr.data.id) { chanByName['主管人員提供意見討論區'] = S(cr.data.id); created.push('主管人員提供意見討論區'); }
     }
   }
   for (const store of DC_STORES) {
@@ -1122,7 +1124,7 @@ async function ensureDiscordSetupTable(env) {
 const DC_SETUP_TEXT = '📣 伺服器建立通知\n' +
   '老點預約討論區已建立（老師自建通知用途，非店家官方帳號）。\n' +
   '頻道：#公告、#更新記錄（全員可見、不可討論）、#我有問題、#綜合大廳、#問題回報，' +
-  '以及各店討論區（龍山寺／東門／古亭／公館，依店別加入）、#主管討論區（各分店主管可進）。\n' +
+  '以及各店討論區（龍山寺／東門／古亭／公館，依店別加入）、#主管人員提供意見討論區（各分店主管可進）。\n' +
   '老師完成 Discord 綁定後，系統會自動開你的「編號-通知頻道」私人頻道，客人預約會通知到那裡。';
 async function discordSetupChannels(env, announce) {
   if (!discordConfigured(env)) return { ok: false, error: 'discord_not_configured' };
@@ -1133,7 +1135,7 @@ async function discordSetupChannels(env, announce) {
     posted = await discordSend(env, updateId, S(announce).trim() || DC_SETUP_TEXT);
   return { ok: !!updateId && posted, created,
     channels: Object.keys(channels).filter(n =>
-      ['公告', '問題回報', '更新記錄', '我有問題', '綜合大廳', '主管討論區'].includes(n)
+      ['公告', '問題回報', '更新記錄', '我有問題', '綜合大廳', '主管人員提供意見討論區'].includes(n)
       || n.endsWith('討論區')),
     postedTo: posted ? '更新記錄' : '' };
 }
@@ -1247,13 +1249,13 @@ async function discordCallback(req, env, url) {
       await discordApi(env,
         `/guilds/${env.DISCORD_GUILD_ID}/members/${userId}/roles/${roleByStore[store]}`,
         { method: 'PUT' });
-  // 主管討論區：各分店主管給主管身分組；非主管移除（降職/誤給時收回）
+  // 主管人員提供意見討論區：各分店主管給主管身分組；非主管移除（降職/誤給時收回）
   if (managerRoleId)
     await discordApi(env,
       `/guilds/${env.DISCORD_GUILD_ID}/members/${userId}/roles/${managerRoleId}`,
       { method: mgrInfo.isManager ? 'PUT' : 'DELETE' });
   const myDiscussions = myStores.map(st => '#' + dcStoreChannel(st)).join('、')
-    + (mgrInfo.isManager ? '、#主管討論區' : '');
+    + (mgrInfo.isManager ? '、#主管人員提供意見討論區' : '');
   await discordSend(env, channelId,
     `<@${userId}> 🎉 ${teacherCode} 號老師 Discord 綁定完成！\n` +
     '客人送預約時會通知到這個私人頻道（只有你和管理者看得到）。\n' +

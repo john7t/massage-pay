@@ -1,4 +1,4 @@
-/* booking.js v1.0-073 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
+/* booking.js v1.0-074 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
    功能：頂部工作狀態滑動開關（沒做事藍 #0077D6 圓鈕左／做事中紅 #E53935 圓鈕右）、自約按鈕小紅點、
          右側自約改老點預約頁（未綁設備前進頁面都是綁自己設備頁；綁自己完成後
          頁面改預約頁，原設定頁收到預約頁最下面，老師端 TG-only：1綁TG 2認領此設備；
@@ -837,7 +837,7 @@
         '<table class="oaTable">' +
         '<tr><td><b>🔒 ' + tx('你的私人頻道', 'Kênh riêng của bạn') + '</b></td><td>' + tx('只有你和管理者看得到；客人預約、確認老點都發在這裡，不會發到討論頻道', 'Chỉ bạn và quản lý thấy; đặt lịch của khách và xác nhận khách quen đều gửi tại đây, không gửi vào kênh thảo luận') + '</td></tr>' +
         '<tr><td><b># ' + tx('店別討論區', 'Khu thảo luận cửa hàng') + '</b></td><td>' + tx('依店家分 4 個（龍山寺討論區／東門討論區／古亭討論區／公館討論區），不同身分進不同店：一般老師只進自己店的，區經理以上／管理者可進 4 店；跟同店自建官方帳號的老師討論需求、新功能、問題', 'Chia theo 4 cửa hàng (龍山寺討論區／東門討論區／古亭討論區／公館討論區), mỗi người vào theo cửa hàng của mình; quản lý khu vực trở lên/quản trị viên vào được cả 4 cửa hàng') + '</td></tr>' +
-        '<tr><td><b># ' + tx('主管討論區', 'Nhóm thảo luận quản lý') + '</b></td><td>' + tx('各分店主管可進，一般老師看不到', 'Quản lý các cửa hàng vào được, giáo viên thường không thấy') + '</td></tr>' +
+        '<tr><td><b># ' + tx('主管人員提供意見討論區', 'Nhóm thảo luận quản lý') + '</b></td><td>' + tx('各分店主管可進，一般老師看不到', 'Quản lý các cửa hàng vào được, giáo viên thường không thấy') + '</td></tr>' +
         '<tr><td><b># ' + tx('公告', 'Thông báo') + '</b></td><td>' + tx('系統更新與重要通知', 'Cập nhật hệ thống và thông báo quan trọng') + '</td></tr>' +
         '<tr><td><b># ' + tx('問題回報', 'Báo cáo vấn đề') + '</b></td><td>' + tx('全員可見可討論，回報使用問題', 'Mọi người xem và thảo luận, báo cáo vấn đề sử dụng') + '</td></tr>' +
         '<tr><td><b># ' + tx('更新記錄', 'Lịch sử cập nhật') + '</b></td><td>' + tx('全員可見、不可討論，看系統改了什麼', 'Mọi người xem được, không thảo luận') + '</td></tr>' +

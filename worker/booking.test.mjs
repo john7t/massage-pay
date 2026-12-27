@@ -721,7 +721,7 @@ ok('4 店討論區建立且只給該店身分組看', ['龍山寺討論區', '�
   JSON.stringify(sent.dcChannels));
 ok('主管給本店＋主管身分組', sent.dcRoleAssign.some(x => x.startsWith('PUT') && x.includes('dcuser122') && x.includes('role-龍山寺店'))
   && sent.dcRoleAssign.some(x => x.startsWith('PUT') && x.includes('dcuser122') && x.includes('role-主管')), JSON.stringify(sent.dcRoleAssign));
-ok('主管討論區建立且只給主管身分組看', sent.dcChannels.some(c => c.name === '主管討論區'
+ok('主管人員提供意見討論區建立且只給主管身分組看', sent.dcChannels.some(c => c.name === '主管人員提供意見討論區'
   && c.permission_overwrites.some(o => o.id === 'guild123' && o.deny === '1024')
   && c.permission_overwrites.some(o => o.id === 'role-主管' && o.type === 0)), JSON.stringify(sent.dcChannels));
 ok('暱稱店家編號職稱', sent.dcNick.some(n => n.nick === '龍山寺 122 經理'), JSON.stringify(sent.dcNick));
@@ -760,7 +760,7 @@ ok('管理者觸發建頻道並發更新記錄', r.data.ok === true && r.data.po
   && r.data.channels.includes('更新記錄') && r.data.channels.includes('龍山寺討論區')
   && sent.dc.at(-1).body.content === '測試更新一筆', JSON.stringify(r.data));
 
-// 主管 196（古亭副理）：暱稱加職稱＋主管身分組進主管討論區
+// 主管 196（古亭副理）：暱稱加職稱＋主管身分組進主管人員提供意見討論區
 r = await call('/api/booking/bind/discord-invite', { code: '196', accessToken: 'tok-196' });
 ok('主管專屬邀請連結', r.data.ok && r.data.url.includes('state=dc_196_'), JSON.stringify(r.data));
 {
