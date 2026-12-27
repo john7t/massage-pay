@@ -1,4 +1,4 @@
-/* booking.js v1.0-072 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
+/* booking.js v1.0-073 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
    功能：頂部工作狀態滑動開關（沒做事藍 #0077D6 圓鈕左／做事中紅 #E53935 圓鈕右）、自約按鈕小紅點、
          右側自約改老點預約頁（未綁設備前進頁面都是綁自己設備頁；綁自己完成後
          頁面改預約頁，原設定頁收到預約頁最下面，老師端 TG-only：1綁TG 2認領此設備；
@@ -814,7 +814,7 @@
         '</div>' +
         '<div class="oaSec">' + tx('方案二：改用 Discord 收通知', 'Phương án 2: Dùng Discord nhận thông báo') + '</div>' +
         '<div class="oaBox dc"><div class="oaRow"><div class="oaGrow"><div class="oaT">' + tx('用 Discord 收預約通知', 'Dùng Discord nhận thông báo đặt lịch') + '</div>' +
-        '<div class="sub">' + tx('每位老師有自己的私人頻道（編號＋通知頻道，如 122-通知頻道），客人預約只發到你那一頁；討論區依店家分 4 個，依你的店別加入。相關頻道不是先建好等你：有人完成綁定時，系統才自動建立私人頻道與共同／店別頻道；你的 Discord 暱稱也會自動改成「編號號老師」（如 122號老師）。', 'Mỗi giáo viên có kênh riêng (mã + 通知頻道, ví dụ 122-通知頻道), đặt lịch của khách chỉ gửi vào kênh của bạn; khu thảo luận chia theo 4 cửa hàng và bạn tham gia theo cửa hàng của mình. Kênh liên quan không tạo sẵn: khi có người hoàn tất liên kết, hệ thống mới tự tạo kênh riêng cùng kênh chung/kênh cửa hàng; biệt danh Discord của bạn cũng tự đổi thành “mã號老師” (ví dụ 122號老師).') + '</div></div>' +
+        '<div class="sub">' + tx('每位老師有自己的私人頻道（編號＋通知頻道，如 122-通知頻道），客人預約只發到你那一頁；討論區依店家分 4 個，依你的店別加入。相關頻道不是先建好等你：有人完成綁定時，系統才自動建立私人頻道與共同／店別頻道；你的 Discord 暱稱也會自動改成「店家 編號」（如 龍山寺 122；主管再加職稱，如 古亭 196 副理）。', 'Mỗi giáo viên có kênh riêng (mã + 通知頻道, ví dụ 122-通知頻道), đặt lịch của khách chỉ gửi vào kênh của bạn; khu thảo luận chia theo 4 cửa hàng và bạn tham gia theo cửa hàng của mình. Kênh liên quan không tạo sẵn: khi có người hoàn tất liên kết, hệ thống mới tự tạo kênh riêng cùng kênh chung/kênh cửa hàng; biệt danh Discord của bạn cũng tự đổi thành “cửa hàng mã” (ví dụ 龍山寺 122; quản lý thêm chức danh, ví dụ 古亭 196 副理).') + '</div></div>' +
         (bind.discordBound ? '<span class="oaBadge y">' + tx('已綁定', 'Đã liên kết') + '</span>'
           : '<span class="oaBadge y">' + tx('已開放', 'Đã mở') + '</span>') + '</div>' +
         '<div class="step"><div class="num">1</div><div><span>' + tx('下載 Discord，註冊一個帳號登入；已安裝可跳過', 'Tải Discord, đăng ký tài khoản và đăng nhập; đã cài thì bỏ qua') + '</span></div></div>' +
@@ -823,7 +823,7 @@
         '<div class="step"><div class="num">2</div><div><span>' + tx('開啟你的專屬邀請連結：連結附你的個人參數，授權加入的同時完成綁定編號；系統這時才自動建立你的私人頻道、共同頻道與店別討論區，並把暱稱改成你的老師編號，不用自己建', 'Mở liên kết mời riêng: liên kết kèm thông tin cá nhân, ủy quyền tham gia đồng thời liên kết mã; lúc này hệ thống mới tự tạo kênh riêng, kênh chung và khu thảo luận cửa hàng, đồng thời đổi biệt danh thành mã giáo viên của bạn') + '</span></div></div>' +
         (bind.discordBound
           ? '<div class="oaGood">✅ ' + tx('Discord 已綁定，你的私人頻道：', 'Discord đã liên kết, kênh riêng của bạn: ') + '<b>🔒 #' + esc(bind.discordChannel || (c + '-通知頻道')) + '</b><br>' +
-            tx('客人送預約會通知到這個頻道並 @ 你；你的暱稱應顯示為「' + c + '號老師」。', 'Khách gửi đặt lịch sẽ thông báo vào kênh này và @ bạn; biệt danh của bạn sẽ hiện là “' + c + '號老師”.') + '</div>'
+            tx('客人送預約會通知到這個頻道並 @ 你；你的暱稱應顯示為店家加編號（主管再加職稱）。', 'Khách gửi đặt lịch sẽ thông báo vào kênh này và @ bạn; biệt danh của bạn sẽ hiện cửa hàng + mã (quản lý thêm chức danh).') + '</div>'
           : bind.discordInviteUrl
           ? '<div class="linkbox">' + esc(bind.discordInviteUrl) + '</div>' +
             '<a class="btn dc" id="bkOaOpenDc" target="_blank" rel="noopener" href="' + esc(bind.discordInviteUrl) + '">' + tx('開啟邀請連結加入', 'Mở liên kết mời để tham gia') + '</a>' +
@@ -837,6 +837,7 @@
         '<table class="oaTable">' +
         '<tr><td><b>🔒 ' + tx('你的私人頻道', 'Kênh riêng của bạn') + '</b></td><td>' + tx('只有你和管理者看得到；客人預約、確認老點都發在這裡，不會發到討論頻道', 'Chỉ bạn và quản lý thấy; đặt lịch của khách và xác nhận khách quen đều gửi tại đây, không gửi vào kênh thảo luận') + '</td></tr>' +
         '<tr><td><b># ' + tx('店別討論區', 'Khu thảo luận cửa hàng') + '</b></td><td>' + tx('依店家分 4 個（龍山寺討論區／東門討論區／古亭討論區／公館討論區），不同身分進不同店：一般老師只進自己店的，區經理以上／管理者可進 4 店；跟同店自建官方帳號的老師討論需求、新功能、問題', 'Chia theo 4 cửa hàng (龍山寺討論區／東門討論區／古亭討論區／公館討論區), mỗi người vào theo cửa hàng của mình; quản lý khu vực trở lên/quản trị viên vào được cả 4 cửa hàng') + '</td></tr>' +
+        '<tr><td><b># ' + tx('主管討論區', 'Nhóm thảo luận quản lý') + '</b></td><td>' + tx('各分店主管可進，一般老師看不到', 'Quản lý các cửa hàng vào được, giáo viên thường không thấy') + '</td></tr>' +
         '<tr><td><b># ' + tx('公告', 'Thông báo') + '</b></td><td>' + tx('系統更新與重要通知', 'Cập nhật hệ thống và thông báo quan trọng') + '</td></tr>' +
         '<tr><td><b># ' + tx('問題回報', 'Báo cáo vấn đề') + '</b></td><td>' + tx('全員可見可討論，回報使用問題', 'Mọi người xem và thảo luận, báo cáo vấn đề sử dụng') + '</td></tr>' +
         '<tr><td><b># ' + tx('更新記錄', 'Lịch sử cập nhật') + '</b></td><td>' + tx('全員可見、不可討論，看系統改了什麼', 'Mọi người xem được, không thảo luận') + '</td></tr>' +

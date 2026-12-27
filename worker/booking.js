@@ -1026,6 +1026,34 @@ async function ensureStoreDiscussions(env) {
           ...(overwrites ? { permission_overwrites: overwrites } : {}) } });
       if (cr.ok && cr.data && cr.data.id) { chanByName[name] = S(cr.data.id); created.push(name); }
     }
+  // 主管討論區（Chuan 2026-12-27）：各分店主管可進，主管身分組才看得到
+  let mgrRole = roles.find(r => S(r.name) === '主管');
+  if (!mgrRole) {
+    const rr = await discordApi(env, `/guilds/${env.DISCORD_GUILD_ID}/roles`,
+      { method: 'POST', body: { name: '主管', mentionable: false } });
+    mgrRole = rr.ok ? rr.data : null;
+  }
+  const managerRoleId = mgrRole && mgrRole.id ? S(mgrRole.id) : '';
+  if (managerRoleId) {
+    const allow = String(DC_VIEW | DC_SEND | DC_HISTORY | DC_EMBED);
+    const overwrites = [
+      { id: S(env.DISCORD_GUILD_ID), type: 0, deny: String(DC_VIEW) },
+      { id: managerRoleId, type: 0, allow }];
+    if (env.DISCORD_APPLICATION_ID)
+      overwrites.push({ id: S(env.DISCORD_APPLICATION_ID), type: 1, allow });
+    const existingMgr = chans.find(c => S(c.name) === '主管討論區');
+    if (existingMgr)
+      await discordApi(env, '/channels/' + existingMgr.id,
+        { method: 'PATCH', body: { permission_overwrites: overwrites } });
+    else {
+      const cr = await discordApi(env, `/guilds/${env.DISCORD_GUILD_ID}/channels`, {
+        method: 'POST',
+        body: { name: '主管討論區', type: 0,
+          topic: '各分店主管討論區（老師自建通知，非店家官方帳號）',
+          permission_overwrites: overwrites } });
+      if (cr.ok && cr.data && cr.data.id) { chanByName['主管討論區'] = S(cr.data.id); created.push('主管討論區'); }
+    }
+  }
   for (const store of DC_STORES) {
     let role = roles.find(r => S(r.name) === store);
     if (!role) {
@@ -1051,20 +1079,30 @@ async function ensureStoreDiscussions(env) {
       if (cr.ok && cr.data && cr.data.id) { chanByName[chName] = S(cr.data.id); created.push(chName); }
     }
   }
-  return { roles: out, channels: chanByName, created };
+  return { roles: out, managerRoleId, channels: chanByName, created };
 }
-// 老師可進的店：本店；區經理以上/管理者全店（以已綁 LINE uid 查 s2_mgrs）
-async function discordStoresFor(env, code, store) {
-  const mine = DC_STORES.includes(S(store)) ? [S(store)] : [];
+// 主管身分（以已綁 LINE uid 查 s2_mgrs）：level 為職稱（副理/經理…），
+// S2_ADMIN_IDS 管理者視為主管（無職稱時暱稱不加）。
+async function discordManagerInfo(env, code) {
   try {
     const uid = await boundUidByCode(env, code);
-    if (uid) {
-      const admins = S(env.S2_ADMIN_IDS).split(',').map(x => x.trim()).filter(Boolean);
-      const mgr = await q1(env, 'SELECT level FROM s2_mgrs WHERE lineUserId=?', uid);
-      const idx = mgr ? BP_LEVELS.indexOf(mgr.level) : -1;
-      if (admins.includes(uid) || idx >= 4) return [...DC_STORES];
-    }
-  } catch (_e) {}
+    if (!uid) return { isManager: false, isAdmin: false, level: '', store: '' };
+    const admins = S(env.S2_ADMIN_IDS).split(',').map(x => x.trim()).filter(Boolean);
+    const mgr = await q1(env, 'SELECT level, store FROM s2_mgrs WHERE lineUserId=?', uid);
+    const level = mgr && BP_LEVELS.includes(S(mgr.level)) ? S(mgr.level) : '';
+    return { isManager: admins.includes(uid) || !!level, isAdmin: admins.includes(uid), level,
+      store: mgr ? S(mgr.store) : '' };
+  } catch (_e) { return { isManager: false, isAdmin: false, level: '', store: '' }; }
+}
+// 暱稱（Chuan 2026-12-27）：店家 編號，主管再加職稱，如「龍山寺 122」「古亭 196 副理」
+const dcNickname = (store, code, level) =>
+  [S(store).replace(/店$/, ''), normCode(code), S(level)].filter(Boolean).join(' ').slice(0, 32);
+// 老師可進的店：本店；區經理以上/管理者全店
+async function discordStoresFor(env, code, store, mgrInfo) {
+  const mine = DC_STORES.includes(S(store)) ? [S(store)] : [];
+  const info = mgrInfo || await discordManagerInfo(env, code);
+  const idx = BP_LEVELS.indexOf(info.level);
+  if (info.isAdmin || idx >= 4) return [...DC_STORES];
   return mine;
 }
 
@@ -1084,7 +1122,7 @@ async function ensureDiscordSetupTable(env) {
 const DC_SETUP_TEXT = '📣 伺服器建立通知\n' +
   '老點預約討論區已建立（老師自建通知用途，非店家官方帳號）。\n' +
   '頻道：#公告、#更新記錄（全員可見、不可討論）、#我有問題、#綜合大廳、#問題回報，' +
-  '以及各店討論區（龍山寺／東門／古亭／公館，依店別加入）。\n' +
+  '以及各店討論區（龍山寺／東門／古亭／公館，依店別加入）、#主管討論區（各分店主管可進）。\n' +
   '老師完成 Discord 綁定後，系統會自動開你的「編號-通知頻道」私人頻道，客人預約會通知到那裡。';
 async function discordSetupChannels(env, announce) {
   if (!discordConfigured(env)) return { ok: false, error: 'discord_not_configured' };
@@ -1095,19 +1133,19 @@ async function discordSetupChannels(env, announce) {
     posted = await discordSend(env, updateId, S(announce).trim() || DC_SETUP_TEXT);
   return { ok: !!updateId && posted, created,
     channels: Object.keys(channels).filter(n =>
-      ['公告', '問題回報', '更新記錄', '我有問題', '綜合大廳'].includes(n)
+      ['公告', '問題回報', '更新記錄', '我有問題', '綜合大廳', '主管討論區'].includes(n)
       || n.endsWith('討論區')),
     postedTo: posted ? '更新記錄' : '' };
 }
 async function discordSetupOnce(env) {
   if (!(await ensureDiscordSetupTable(env))) return null;
   const row = await q1(env,
-    "SELECT value FROM discord_setup_state WHERE key='channels_setup'").catch(() => null);
+    "SELECT value FROM discord_setup_state WHERE key='channels_setup_v2'").catch(() => null);
   if (row) return { done: true, at: Number(row.value) || null };
   const r = await discordSetupChannels(env);
   if (r.ok)
     await env.DB.prepare(`INSERT INTO discord_setup_state (key,value,updated_at)
-      VALUES ('channels_setup',?,?) ON CONFLICT(key) DO UPDATE SET
+      VALUES ('channels_setup_v2',?,?) ON CONFLICT(key) DO UPDATE SET
       value=excluded.value, updated_at=excluded.updated_at`)
       .bind(String(now()), now()).run().catch(() => null);
   return { done: r.ok, ...r };
@@ -1196,18 +1234,26 @@ async function discordCallback(req, env, url) {
     ON CONFLICT(code) DO UPDATE SET discord_user_id=excluded.discord_user_id,
       username=excluded.username, channel_id=excluded.channel_id, updated_at=excluded.updated_at`)
     .bind(teacherCode, userId, username, channelId, t, t).run();
-  // 暱稱改老師編號（Chuan 2026-12-27）；需 bot 有「管理暱稱」權限，伺服器擁有者改不了
-  await discordApi(env, `/guilds/${env.DISCORD_GUILD_ID}/members/${userId}`,
-    { method: 'PATCH', body: { nick: `${teacherCode}號老師` } });
-  const { roles: roleByStore } = await ensureStoreDiscussions(env);
+  const { roles: roleByStore, managerRoleId } = await ensureStoreDiscussions(env);
   const info = await teacherInfo(env, teacherCode);
-  const myStores = await discordStoresFor(env, teacherCode, info ? info.store : '');
+  const mgrInfo = await discordManagerInfo(env, teacherCode);
+  const myStore = (info && info.store) || mgrInfo.store;
+  // 暱稱：店家 編號，主管加職稱（Chuan 2026-12-27）；需 bot「管理暱稱」權限，擁有者改不了
+  await discordApi(env, `/guilds/${env.DISCORD_GUILD_ID}/members/${userId}`,
+    { method: 'PATCH', body: { nick: dcNickname(myStore, teacherCode, mgrInfo.level) } });
+  const myStores = await discordStoresFor(env, teacherCode, myStore, mgrInfo);
   for (const store of myStores)
     if (roleByStore[store])
       await discordApi(env,
         `/guilds/${env.DISCORD_GUILD_ID}/members/${userId}/roles/${roleByStore[store]}`,
         { method: 'PUT' });
-  const myDiscussions = myStores.map(st => '#' + dcStoreChannel(st)).join('、');
+  // 主管討論區：各分店主管給主管身分組；非主管移除（降職/誤給時收回）
+  if (managerRoleId)
+    await discordApi(env,
+      `/guilds/${env.DISCORD_GUILD_ID}/members/${userId}/roles/${managerRoleId}`,
+      { method: mgrInfo.isManager ? 'PUT' : 'DELETE' });
+  const myDiscussions = myStores.map(st => '#' + dcStoreChannel(st)).join('、')
+    + (mgrInfo.isManager ? '、#主管討論區' : '');
   await discordSend(env, channelId,
     `<@${userId}> 🎉 ${teacherCode} 號老師 Discord 綁定完成！\n` +
     '客人送預約時會通知到這個私人頻道（只有你和管理者看得到）。\n' +
@@ -1270,7 +1316,7 @@ export async function handleBooking(req, env, ctx, url) {
     const r = await discordSetupChannels(env, body.announce);
     if (r.ok && await ensureDiscordSetupTable(env))
       await env.DB.prepare(`INSERT INTO discord_setup_state (key,value,updated_at)
-        VALUES ('channels_setup',?,?) ON CONFLICT(key) DO UPDATE SET
+        VALUES ('channels_setup_v2',?,?) ON CONFLICT(key) DO UPDATE SET
         value=excluded.value, updated_at=excluded.updated_at`)
         .bind(String(now()), now()).run().catch(() => null);
     return json(req, r, r.ok ? 200 : 502);

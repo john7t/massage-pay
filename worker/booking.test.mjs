@@ -61,21 +61,23 @@ globalThis.fetch = async (url, opts = {}) => {
   const u = String(url);
   if (u === 'https://api.line.me/v2/profile') {
     const tok = (opts.headers.Authorization || '').replace('Bearer ', '');
-    const map = { 'tok-teacher': 'Uteacher122', 'tok-guest': 'Uguest1', 'tok-guest2': 'Uguest2' };
+    const map = { 'tok-teacher': 'Uteacher122', 'tok-196': 'Uteacher196', 'tok-guest': 'Uguest1', 'tok-guest2': 'Uguest2' };
     return map[tok] ? Response.json({ userId: map[tok] }) : new Response('{}', { status: 401 });
   }
   if (u.includes('/bot/profile/')) return Response.json({ userId: u.split('/').at(-1), displayName: '申請人小明' });
   if (u.includes('/bot/message/reply')) { sent.line.push(JSON.parse(opts.body)); sent.order.push('line'); return Response.json({}); }
   if (u.includes('/richmenu/')) { sent.menu.push(u); return Response.json({}); }
   if (u.includes('api.telegram.org')) { sent.tg.push(JSON.parse(opts.body)); sent.order.push('tg'); return Response.json({ ok: true }); }
-  if (u.includes('discord.com/api/v10/oauth2/token')) return Response.json({ access_token: 'dc-access' });
+  if (u.includes('discord.com/api/v10/oauth2/token')) return Response.json({ access_token: String(opts.body).includes('mgrcode') ? 'dc-access-196' : 'dc-access' });
   if (u.endsWith('/users/@me') && (opts.headers.Authorization || '').includes('Bearer'))
-    return Response.json({ id: 'dcuser122', username: 'teacher122', global_name: '老師122' });
+    return (opts.headers.Authorization || '').includes('dc-access-196')
+      ? Response.json({ id: 'dcuser196', username: 'teacher196', global_name: '老師196' })
+      : Response.json({ id: 'dcuser122', username: 'teacher122', global_name: '老師122' });
   if (u.endsWith('/users/@me')) return Response.json({ id: 'app123', username: 'laodian-bot' });
   if (u.match(/\/guilds\/guild123\/members\/[^/]+$/) && opts.method === 'PATCH') {
     sent.dcNick.push(JSON.parse(opts.body)); return Response.json({}); }
-  if (u.match(/\/members\/[^/]+\/roles\/[^/]+$/) && opts.method === 'PUT') {
-    sent.dcRoleAssign.push(u); return new Response(null, { status: 204 }); }
+  if (u.match(/\/members\/[^/]+\/roles\/[^/]+$/) && (opts.method === 'PUT' || opts.method === 'DELETE')) {
+    sent.dcRoleAssign.push(opts.method + ' ' + u); return new Response(null, { status: 204 }); }
   if (u.includes('/members/') && opts.method === 'PUT') return new Response(null, { status: 201 });
   if (u.match(/\/guilds\/guild123\/roles$/) && opts.method === 'POST') {
     const b = JSON.parse(opts.body); const role = { id: 'role-' + b.name, name: b.name };
@@ -513,7 +515,8 @@ ok('無 token 擋下', r.status === 401, JSON.stringify(r.data));
 
 console.log('== 綁定進度 log：記錄/去重/彙總/權限 ==');
 db.exec(`CREATE TABLE s2_mgrs (lineUserId TEXT, level TEXT, store TEXT);
-INSERT INTO s2_mgrs VALUES ('Uteacher122','經理','龍山寺店');`);
+INSERT INTO s2_mgrs VALUES ('Uteacher122','經理','龍山寺店');
+INSERT INTO s2_mgrs VALUES ('Uteacher196','副理','古亭店');`);
 r = await call('/api/booking/bind-progress/log', { code: '124', flow: 'popup', step: 'shown', event: 'enter', env: 'ios-chrome' });
 ok('進度 log 寫入（lazy 建表）', r.data.ok && !r.data.deduped, JSON.stringify(r.data));
 r = await call('/api/booking/bind-progress/log', { code: '124', flow: 'popup', step: 'shown', event: 'enter', env: 'ios-chrome' });
@@ -716,10 +719,12 @@ ok('4 店討論區建立且只給該店身分組看', ['龍山寺討論區', '�
     && c.permission_overwrites.some(o => o.id === 'guild123' && o.deny === '1024')
     && c.permission_overwrites.some(o => o.id.startsWith('role-') && o.type === 0))),
   JSON.stringify(sent.dcChannels));
-ok('老師只給本店身分組', sent.dcRoleAssign.length === 1
-  && sent.dcRoleAssign[0].includes(encodeURIComponent('role-龍山寺店')) === false
-  && sent.dcRoleAssign[0].includes('role-'), JSON.stringify(sent.dcRoleAssign));
-ok('暱稱改老師編號', sent.dcNick.some(n => n.nick === '122號老師'), JSON.stringify(sent.dcNick));
+ok('主管給本店＋主管身分組', sent.dcRoleAssign.some(x => x.startsWith('PUT') && x.includes('dcuser122') && x.includes('role-龍山寺店'))
+  && sent.dcRoleAssign.some(x => x.startsWith('PUT') && x.includes('dcuser122') && x.includes('role-主管')), JSON.stringify(sent.dcRoleAssign));
+ok('主管討論區建立且只給主管身分組看', sent.dcChannels.some(c => c.name === '主管討論區'
+  && c.permission_overwrites.some(o => o.id === 'guild123' && o.deny === '1024')
+  && c.permission_overwrites.some(o => o.id === 'role-主管' && o.type === 0)), JSON.stringify(sent.dcChannels));
+ok('暱稱店家編號職稱', sent.dcNick.some(n => n.nick === '龍山寺 122 經理'), JSON.stringify(sent.dcNick));
 ok('歡迎訊息發私人頻道', sent.dc.some(m => m.url.includes('ch-122-通知頻道')
   && m.body.content.includes('綁定完成')), JSON.stringify(sent.dc));
 {
@@ -754,6 +759,19 @@ r = await call('/api/discord/setup-channels', { adminToken: 'adm-test', announce
 ok('管理者觸發建頻道並發更新記錄', r.data.ok === true && r.data.postedTo === '更新記錄'
   && r.data.channels.includes('更新記錄') && r.data.channels.includes('龍山寺討論區')
   && sent.dc.at(-1).body.content === '測試更新一筆', JSON.stringify(r.data));
+
+// 主管 196（古亭副理）：暱稱加職稱＋主管身分組進主管討論區
+r = await call('/api/booking/bind/discord-invite', { code: '196', accessToken: 'tok-196' });
+ok('主管專屬邀請連結', r.data.ok && r.data.url.includes('state=dc_196_'), JSON.stringify(r.data));
+{
+  const st196 = decodeURIComponent(r.data.url.split('state=')[1]);
+  const req = new Request('https://app.massage122-tw.workers.dev/api/discord/callback?code=mgrcode&state=' + encodeURIComponent(st196));
+  const resp = await handleBooking(req, env, { waitUntil: p => p }, new URL(req.url));
+  ok('主管 callback 完成', resp.status === 200 && (await resp.text()).includes('196-通知頻道'));
+}
+ok('主管暱稱店家編號職稱', sent.dcNick.some(n => n.nick === '古亭 196 副理'), JSON.stringify(sent.dcNick));
+ok('主管給主管身分組＋本店身分組', sent.dcRoleAssign.some(x => x.startsWith('PUT') && x.includes('dcuser196') && x.includes('role-主管'))
+  && sent.dcRoleAssign.some(x => x.startsWith('PUT') && x.includes('dcuser196') && x.includes('role-古亭店')), JSON.stringify(sent.dcRoleAssign));
 
 console.log(`\n結果：${pass} 通過 / ${fail} 失敗`);
 process.exit(fail ? 1 : 0);
