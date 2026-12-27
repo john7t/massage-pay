@@ -1,4 +1,4 @@
-/* booking.js v1.0-064 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
+/* booking.js v1.0-065 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
    功能：頂部工作狀態滑動開關（沒做事藍 #0077D6 圓鈕左／做事中紅 #E53935 圓鈕右）、自約按鈕小紅點、
          右側自約改老點預約頁（未綁設備前進頁面都是綁自己設備頁；綁自己完成後
          頁面改預約頁，原設定頁收到預約頁最下面，老師端 TG-only：1綁TG 2認領此設備；
@@ -283,7 +283,7 @@
     '#bkOverlay .card{background:' + TH.card + ';border:1px solid ' + TH.line + ';border-radius:20px;padding:16px;box-shadow:0 6px 20px rgba(70,130,180,.16);margin:14px auto 0;max-width:460px}',
     '#bkOverlay h1{font-size:23px;margin:0}#bkOverlay .sub{color:' + TH.sub + ';font-size:13.5px;margin-top:4px;line-height:1.5}',
     '#bkOverlay .btn{display:block;width:100%;border:0;cursor:pointer;background:' + TH.accent + ';color:#fff;text-align:center;font-size:16.5px;font-weight:700;border-radius:16px;padding:14px;margin-top:12px;text-decoration:none;box-sizing:border-box}',
-    '#bkOverlay .btn.green{background:#06c755}#bkOverlay .btn.ghost{background:transparent;color:' + TH.accent + ';border:1.5px solid ' + TH.line + '}',
+    '#bkOverlay .btn.green{background:#06c755}#bkOverlay .btn.dc{background:#5865f2}#bkOverlay .btn.ghost{background:transparent;color:' + TH.accent + ';border:1.5px solid ' + TH.line + '}#bkOverlay .btn.ghostDc{background:transparent;color:#4338ca;border:1.5px solid #c7d2fe}#bkOverlay .btn:disabled{opacity:.55;cursor:default}',
     '#bkOverlay .code{font-size:46px;font-weight:900;letter-spacing:8px;color:' + TH.accent + ';text-align:center;margin:6px 0;font-variant-numeric:tabular-nums}',
     '#bkOverlay .count{color:#c81e2b;font-size:14px;font-weight:700;text-align:center}',
     '#bkOverlay .lbl{color:' + TH.sub + ';font-size:13px;letter-spacing:2px;text-align:center}',
@@ -363,10 +363,10 @@
     '#bkOverlay .oaSec{font-size:13px;font-weight:800;color:'+TH.sub+';margin:16px 2px 7px}',
     '#bkOverlay .oaBox{border:1.5px solid '+TH.line+';border-radius:16px;padding:13px 14px;margin-top:10px;background:rgba(255,255,255,.45)}',
     '#bkOverlay .oaBox.sel{border-color:#0284c7;background:rgba(224,242,254,.55)}',
-    '#bkOverlay .oaBox.on{border-color:#06c755;background:rgba(240,253,244,.75)}',
+    '#bkOverlay .oaBox.on{border-color:#06c755;background:rgba(240,253,244,.75)}#bkOverlay .oaBox.dc{border-color:#5865f2}',
     '#bkOverlay .oaRow{display:flex;align-items:flex-start;gap:10px}#bkOverlay .oaGrow{flex:1;min-width:0}',
     '#bkOverlay .oaT{font-size:16px;font-weight:850}#bkOverlay .oaBadge{flex:none;font-size:11px;font-weight:800;padding:3px 9px;border-radius:99px;background:#e0f2fe;color:#0369a1}',
-    '#bkOverlay .oaBadge.g{background:#dcfce7;color:#15803d}#bkOverlay .oaBadge.y{background:#fef3c7;color:#b45309}',
+    '#bkOverlay .oaBadge.g{background:#dcfce7;color:#15803d}#bkOverlay .oaBadge.y{background:#fef3c7;color:#b45309}#bkOverlay .oaBadge.p{background:#e0e7ff;color:#4338ca}',
     '#bkOverlay .oaNav .lab{font-size:10.5px;line-height:1.35}',
     '#bkOverlay .oaTable{width:100%;border-collapse:collapse;font-size:12.5px;line-height:1.55;margin-top:6px}',
     '#bkOverlay .oaTable td,#bkOverlay .oaTable th{padding:7px 5px;border-bottom:1px solid '+TH.line+';text-align:left;vertical-align:top}',
@@ -768,21 +768,44 @@
           ? '<div class="oaT">✅ ' + tx('通知APP已綁定，還差認領此設備', 'APP thông báo đã liên kết, còn nhận thiết bị này') + '</div>' +
             '<div class="sub">' + tx('請到下方「綁定自己」完成步驟 2 認領此設備，之後才能完整使用老點預約。', 'Vui lòng xuống mục “Liên kết của tôi” hoàn tất bước 2 nhận thiết bị này.') + '</div>' +
             '<button class="btn" id="bkOaGoBind">' + tx('前往認領此設備', 'Đi nhận thiết bị này') + '</button>'
-          : '<div class="step"><div class="num">1</div><div><span>' + tx('還沒有通知APP，先下載並用手機號碼註冊／登入', 'Chưa có APP thông báo, tải trước và đăng ký / đăng nhập bằng số điện thoại') + '</span></div></div>' +
+          : '<div class="oaT">' + tx('方案一：綁定通知APP（現在可用）', 'Phương án 1: Liên kết APP thông báo (dùng được ngay)') + '</div>' +
+            '<div class="step"><div class="num">1</div><div><span>' + tx('下載通知APP，並用手機號碼註冊／登入；已安裝過可跳過', 'Tải APP thông báo và đăng ký / đăng nhập bằng số điện thoại; đã cài thì bỏ qua') + '</span></div></div>' +
             tgDownloadHtml() +
-            '<div class="step"><div class="num">2</div><div><span>' + tx('點下方「開啟通知APP加入」，會自動帶入你的個人參數；在通知APP按開始，看到「綁定完成」就好', 'Bấm “Mở APP thông báo để tham gia” bên dưới, hệ thống tự điền thông tin cá nhân; trong APP bấm bắt đầu, thấy “liên kết hoàn tất” là xong') + '</span></div></div>' +
+            '<div class="step"><div class="num">2</div><div><span>' + tx('開啟你的專屬邀請連結：連結已附你的個人參數，在通知APP按開始就會自動辨識你的編號，不用輸入任何碼', 'Mở liên kết mời riêng của bạn: liên kết đã kèm thông tin cá nhân, bấm bắt đầu trong APP sẽ tự nhận diện mã của bạn, không cần nhập mã') + '</span></div></div>' +
             (bind.tgInviteUrl ? '<div class="linkbox">' + esc(bind.tgInviteUrl) + '</div>' +
-              '<a class="btn" id="bkOaOpenTg" target="_blank" rel="noopener" href="' + esc(bind.tgInviteUrl) + '">' + tx('開啟通知APP加入', 'Mở APP thông báo để tham gia') + '</a>' +
+              '<a class="btn" id="bkOaOpenTg" target="_blank" rel="noopener" href="' + esc(bind.tgInviteUrl) + '">' + tx('開啟邀請連結加入', 'Mở liên kết mời để tham gia') + '</a>' +
               '<button class="btn ghost" id="bkOaCopyTg">' + tx('複製邀請連結', 'Sao chép liên kết mời') + '</button>' +
               (bind.tgManualCode ? '<div class="sub" style="text-align:center;margin-top:8px">' + tx('或加入 bot 後輸入個人唯一碼：', 'Hoặc sau khi tham gia bot, nhập mã cá nhân duy nhất: ') + '<b>' + esc(bind.tgManualCode) + '</b></div>' : '')
               : bind.tgManualCode ? '<div class="sub" style="text-align:center;margin-top:10px">' + tx('加入通知APP後輸入個人唯一碼：', 'Sau khi tham gia APP thông báo, nhập mã cá nhân duy nhất:') + '</div><div class="code" style="font-size:34px">' + esc(bind.tgManualCode) + '</div>'
               : '<div class="sub">' + tx('通知APP邀請連結產生中…', 'Đang tạo liên kết mời APP thông báo…') + '</div>') +
-            '<div class="note">' + tx('連結含你的個人參數，一次性、10 分鐘有效，不要轉給別人。', 'Liên kết chứa thông tin cá nhân của bạn, dùng một lần, hiệu lực 10 phút, không chuyển cho người khác.') + '</div>' +
-            '<button class="btn ghost" id="bkOaCheckTg">' + tx('我已加入，檢查綁定情形', 'Đã tham gia, kiểm tra trạng thái liên kết') + '</button>' +
+            '<div class="note">' + tx('連結含你的個人參數，一次性、10 分鐘有效，不要把邀請連結傳給別人，參數代表你本人。', 'Liên kết chứa thông tin cá nhân của bạn, dùng một lần, hiệu lực 10 phút, không chuyển cho người khác.') + '</div>' +
+            '<div class="step"><div class="num">3</div><div><span>' + tx('回來檢查綁定情形；綁定成功後，再到下方「綁定自己」認領這支設備', 'Quay lại kiểm tra trạng thái liên kết; liên kết xong xuống mục “Liên kết của tôi” nhận thiết bị này') + '</span></div></div>' +
+            '<button class="btn ghost" id="bkOaCheckTg">' + tx('檢查綁定情形', 'Kiểm tra trạng thái liên kết') + '</button>' +
             (tgCheckMsg ? '<div class="sub" style="text-align:center;margin-top:8px">' + esc(tgCheckMsg) + '</div>' : '') +
-            '<div class="step"><div class="num">3</div><div><span>' + tx('綁定後到下方「綁定自己」完成認領此設備', 'Liên kết xong xuống mục “Liên kết của tôi” nhận thiết bị này') + '</span></div></div>' +
             '<button class="btn ghost" id="bkOaGoBind">' + tx('前往綁定自己', 'Đi tới Liên kết của tôi') + '</button>') +
         '</div>' +
+        '<div class="oaSec">' + tx('方案二：改用 Discord 收通知', 'Phương án 2: Dùng Discord nhận thông báo') + '</div>' +
+        '<div class="oaBox dc"><div class="oaRow"><div class="oaGrow"><div class="oaT">' + tx('用 Discord 收預約通知', 'Dùng Discord nhận thông báo đặt lịch') + '</div>' +
+        '<div class="sub">' + tx('每位老師有自己的私人頻道，客人預約只發到你那一頁；另有共同討論頻道，可以跟有用自己官方帳號的老師一起討論需求、新功能與問題。', 'Mỗi giáo viên có kênh riêng, đặt lịch của khách chỉ gửi vào kênh của bạn; còn có kênh thảo luận chung để bàn nhu cầu, tính năng mới và vấn đề với các giáo viên dùng tài khoản chính thức riêng.') + '</div></div>' +
+        '<span class="oaBadge p">' + tx('尚未開放', 'Chưa mở') + '</span></div>' +
+        '<div class="step"><div class="num">1</div><div><span>' + tx('下載 Discord，註冊一個帳號登入；已安裝可跳過', 'Tải Discord, đăng ký tài khoản và đăng nhập; đã cài thì bỏ qua') + '</span></div></div>' +
+        '<div class="dlrow"><a class="btn ghostDc" target="_blank" rel="noopener" href="https://apps.apple.com/tw/app/discord-talk-play-hang-out/id985746746">' + tx('iOS 下載 Discord', 'Tải Discord iOS') + '</a>' +
+        '<a class="btn ghostDc" target="_blank" rel="noopener" href="https://play.google.com/store/apps/details?id=com.discord">' + tx('Android 下載 Discord', 'Tải Discord Android') + '</a></div>' +
+        '<div class="step"><div class="num">2</div><div><span>' + tx('開啟你的專屬邀請連結：連結附你的個人參數，授權加入的同時完成綁定編號，系統自動幫你開好私人頻道，不用自己建', 'Mở liên kết mời riêng: liên kết kèm thông tin cá nhân, ủy quyền tham gia đồng thời liên kết mã, hệ thống tự mở kênh riêng cho bạn') + '</span></div></div>' +
+        '<div class="linkbox">' + tx('專屬邀請連結（附個人參數）— 開放後在這裡顯示', 'Liên kết mời riêng (kèm thông tin cá nhân) — sẽ hiện tại đây khi mở') + '</div>' +
+        '<button class="btn dc" disabled>' + tx('開啟邀請連結加入（尚未開放）', 'Mở liên kết mời để tham gia (chưa mở)') + '</button>' +
+        '<div class="note">' + tx('一次性邀請連結只能加入伺服器，辨識你的編號還是要靠連結附的個人參數（或加入後填碼）；不要把專屬連結傳給別人。', 'Liên kết mời một lần chỉ để vào máy chủ, nhận diện mã của bạn vẫn cần thông tin cá nhân kèm trong liên kết (hoặc nhập mã sau khi tham gia); không chuyển liên kết riêng cho người khác.') + '</div>' +
+        '<div class="oaSec">' + tx('加入後你會看到', 'Sau khi tham gia bạn sẽ thấy') + '</div>' +
+        '<table class="oaTable">' +
+        '<tr><td><b>🔒 ' + tx('你的私人頻道', 'Kênh riêng của bạn') + '</b></td><td>' + tx('只有你和管理者看得到；客人預約、確認老點都發在這裡，不會發到討論頻道', 'Chỉ bạn và quản lý thấy; đặt lịch của khách và xác nhận khách quen đều gửi tại đây, không gửi vào kênh thảo luận') + '</td></tr>' +
+        '<tr><td><b># ' + tx('討論頻道', 'Kênh thảo luận') + '</b></td><td>' + tx('跟其他自建官方帳號的老師一起討論需求、新功能、問題', 'Thảo luận nhu cầu, tính năng mới, vấn đề với các giáo viên khác') + '</td></tr>' +
+        '<tr><td><b># ' + tx('公告', 'Thông báo') + '</b></td><td>' + tx('系統更新與重要通知', 'Cập nhật hệ thống và thông báo quan trọng') + '</td></tr></table>' +
+        '<div class="oaSec">' + tx('跟通知APP的差別', 'Khác với APP thông báo') + '</div>' +
+        '<table class="oaTable"><tr><th></th><th>' + tx('通知APP', 'APP thông báo') + '</th><th>Discord</th></tr>' +
+        '<tr><td><b>' + tx('預約通知', 'Thông báo đặt lịch') + '</b></td><td>' + tx('私人對話', 'Trò chuyện riêng') + '</td><td>' + tx('私人頻道', 'Kênh riêng') + '</td></tr>' +
+        '<tr><td><b>' + tx('討論', 'Thảo luận') + '</b></td><td>—</td><td>' + tx('共同討論頻道', 'Kênh thảo luận chung') + '</td></tr>' +
+        '<tr><td><b>' + tx('綁定', 'Liên kết') + '</b></td><td>' + tx('邀請連結附參數', 'Liên kết mời kèm thông tin') + '</td><td>' + tx('邀請連結附參數', 'Liên kết mời kèm thông tin') + '</td></tr></table>' +
+        '<div class="warn" style="margin:12px 0 0;max-width:none">' + tx('Discord 方案尚未開放，現在先用方案一通知APP；開放後這裡會出現你的專屬邀請連結。', 'Phương án Discord chưa mở, hiện dùng phương án 1 APP thông báo; khi mở sẽ hiện liên kết mời riêng của bạn tại đây.') + '</div></div>' +
         '<div class="warn" style="margin:12px 0 0;max-width:none">' + tx('官方帳號後端介接尚未開放，完成頁仍是 UI 預覽；通知APP綁定是真的，綁好之後雲心閣官方帳號的老點預約通知也會送到你的通知APP。', 'Kết nối hệ thống tài khoản chính thức chưa mở, trang hoàn tất vẫn là xem trước UI; liên kết APP thông báo là thật.') + '</div>' +
         '<button class="btn" id="bkOaPreviewDone">' + tx('預覽完成頁（後端尚未介接）', 'Xem trước trang hoàn tất (hệ thống chưa kết nối)') + '</button>' +
         '<button class="btn ghost" id="bkOaBack">' + tx('返回', 'Quay lại') + '</button>';
