@@ -11,6 +11,8 @@
 //   RM_GUEST（新，選填，客人配對後切換的 Rich Menu id，未填略過）、
 //   BIND_CONFLICT_NOTIFY_CODE（選填，編號衝突通知對象老師編號，預設 122）、
 //   LIFF_ID（既有選填，LINE 回覆預約按鈕用 ?bk=<編號>）
+// Discord（老師自建通知，非店家官方；2026-12-27）：DISCORD_APPLICATION_ID、
+//   DISCORD_PUBLIC_KEY、DISCORD_CLIENT_SECRET、DISCORD_BOT_TOKEN、DISCORD_GUILD_ID（皆秘密類型）
 import { S, tpStr, who } from './gb2n2.js';
 import { notifyAdminEvent, bindEnvLabel, envExtra } from './tgnotify.js';
 
@@ -931,8 +933,201 @@ async function usageStats(req, env, body) {
     days, month, stores });
 }
 
+
+// ---------- Discord 通知（老師自建，非店家官方；Chuan 2026-12-27）----------
+// 流程：設定頁產生專屬邀請連結（state 一次性附編號參數，10 分鐘）→ 老師授權
+// identify+guilds.join → callback 換 token、bot 把老師拉進伺服器、開私人頻道
+// （只有本人+管理者+bot 看得到）→ 客人預約發到私人頻道並 @ 老師（與 TG 並行）。
+// 一次性連結只能加入伺服器，辨識編號靠 state 參數（Chuan 確認）。
+// 表 teacher_discord lazy 建，不用先貼 SQL。
+const DISCORD_REDIRECT = 'https://app.massage122-tw.workers.dev/api/discord/callback';
+const DC_VIEW = 1024, DC_SEND = 2048, DC_HISTORY = 65536, DC_EMBED = 16384;
+let dcTableReady = false;
+async function ensureDiscordTable(env) {
+  if (dcTableReady) return true;
+  try {
+    await env.DB.prepare(`CREATE TABLE IF NOT EXISTS teacher_discord (
+      code TEXT PRIMARY KEY, discord_user_id TEXT, username TEXT,
+      channel_id TEXT, bound_at INTEGER, updated_at INTEGER)`).run();
+    dcTableReady = true; return true;
+  } catch (_e) { return false; }
+}
+const discordConfigured = env => !!(env.DISCORD_APPLICATION_ID && env.DISCORD_CLIENT_SECRET
+  && env.DISCORD_BOT_TOKEN && env.DISCORD_GUILD_ID);
+async function discordApi(env, path, opts = {}) {
+  try {
+    const r = await fetch('https://discord.com/api/v10' + path, {
+      method: opts.method || 'GET',
+      headers: { Authorization: 'Bot ' + env.DISCORD_BOT_TOKEN,
+        'Content-Type': 'application/json' },
+      body: opts.body ? JSON.stringify(opts.body) : undefined });
+    const data = r.status === 204 ? null : await r.json().catch(() => null);
+    return { ok: r.ok, status: r.status, data };
+  } catch (_e) { return { ok: false, status: 0, data: null }; }
+}
+async function ensurePrivateChannel(env, code, userId, existingId) {
+  if (existingId) {
+    const cur = await discordApi(env, '/channels/' + existingId);
+    if (cur.ok && cur.data && cur.data.id) return existingId;
+  }
+  const allow = String(DC_VIEW | DC_SEND | DC_HISTORY | DC_EMBED);
+  const overwrites = [
+    { id: S(env.DISCORD_GUILD_ID), type: 0, deny: String(DC_VIEW) },
+    { id: S(userId), type: 1, allow },
+  ];
+  if (env.DISCORD_APPLICATION_ID)
+    overwrites.push({ id: S(env.DISCORD_APPLICATION_ID), type: 1, allow: String(DC_VIEW | DC_SEND | DC_HISTORY | DC_EMBED | 16) });
+  const r = await discordApi(env, `/guilds/${env.DISCORD_GUILD_ID}/channels`, {
+    method: 'POST',
+    body: { name: `${code}-預約通知`, type: 0,
+      topic: `${code} 號老師私人預約通知（老師自建通知，非店家官方帳號）`,
+      permission_overwrites: overwrites } });
+  return r.ok && r.data && r.data.id ? S(r.data.id) : '';
+}
+async function ensureCommonChannels(env) {
+  const list = await discordApi(env, `/guilds/${env.DISCORD_GUILD_ID}/channels`);
+  if (!list.ok || !Array.isArray(list.data)) return;
+  const names = new Set(list.data.map(c => S(c.name)));
+  for (const name of ['公告', '討論-需求與新功能', '問題回報'])
+    if (!names.has(name))
+      await discordApi(env, `/guilds/${env.DISCORD_GUILD_ID}/channels`,
+        { method: 'POST', body: { name, type: 0 } });
+}
+async function discordSend(env, channelId, content, userId) {
+  const r = await discordApi(env, `/channels/${channelId}/messages`, {
+    method: 'POST',
+    body: { content: String(content).slice(0, 1900),
+      allowed_mentions: userId ? { users: [S(userId)] } : { parse: [] } } });
+  return r.ok;
+}
+export async function notifyTeacherDiscord(env, code, text) {
+  if (!discordConfigured(env)) return false;
+  await ensureDiscordTable(env);
+  const row = await q1(env, 'SELECT * FROM teacher_discord WHERE code=?', normCode(code));
+  if (!row || !row.discord_user_id) return false;
+  const content = `<@${row.discord_user_id}>\n${text}`;
+  if (row.channel_id && await discordSend(env, row.channel_id, content, row.discord_user_id))
+    return true;
+  // 頻道被刪：重建私人頻道再送一次
+  const ch = await ensurePrivateChannel(env, normCode(code), row.discord_user_id, '');
+  if (!ch) return false;
+  await env.DB.prepare('UPDATE teacher_discord SET channel_id=?, updated_at=? WHERE code=?')
+    .bind(ch, now(), normCode(code)).run().catch(() => null);
+  return discordSend(env, ch, content, row.discord_user_id);
+}
+const dcHtml = (title, body) => new Response(
+  `<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8">` +
+  `<meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title>` +
+  `<style>body{font-family:-apple-system,'PingFang TC',sans-serif;background:#1e1f22;color:#f2f3f5;` +
+  `display:flex;min-height:100vh;align-items:center;justify-content:center;margin:0;padding:20px;box-sizing:border-box}` +
+  `.card{max-width:420px;background:#2b2d31;border-radius:16px;padding:28px 24px;text-align:center;line-height:1.7}` +
+  `h1{font-size:21px;margin:0 0 12px}p{color:#b5bac1;margin:8px 0}</style></head>` +
+  `<body><div class="card"><h1>${title}</h1>${body}</div></body></html>`,
+  { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+async function discordCallback(req, env, url) {
+  const fail = msg => dcHtml('Discord 綁定未完成',
+    `<p>${msg}</p><p>請回預約設定頁重新產生專屬邀請連結再試一次。</p>`);
+  if (!discordConfigured(env)) return fail('Discord 通知尚未設定完成，請聯絡管理者。');
+  const codeParam = url.searchParams.get('code') || '';
+  const state = url.searchParams.get('state') || '';
+  if (url.searchParams.get('error')) return fail('你取消了授權，沒有完成綁定。');
+  if (!codeParam || !state) return fail('連結參數不完整。');
+  const consumed = await consumeBindCode(env, state, 'discord');
+  if (consumed.state !== 'ok')
+    return fail(consumed.state === 'used' ? '這個專屬連結已使用過。'
+      : consumed.state === 'expired' ? '這個專屬連結已過期（10 分鐘）。' : '這個專屬連結不正確。');
+  const teacherCode = normCode(consumed.row.teacher_code);
+  // 換 access token（guilds.join 用，只用這一次、不保存）
+  let accessToken = '';
+  try {
+    const tr = await fetch('https://discord.com/api/v10/oauth2/token', {
+      method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ client_id: S(env.DISCORD_APPLICATION_ID),
+        client_secret: S(env.DISCORD_CLIENT_SECRET), grant_type: 'authorization_code',
+        code: codeParam, redirect_uri: DISCORD_REDIRECT }) });
+    const tj = await tr.json().catch(() => ({}));
+    accessToken = S(tj.access_token);
+  } catch (_e) {}
+  if (!accessToken) return fail('Discord 授權驗證失敗。');
+  let me = null;
+  try {
+    const mr = await fetch('https://discord.com/api/v10/users/@me',
+      { headers: { Authorization: 'Bearer ' + accessToken } });
+    if (mr.ok) me = await mr.json().catch(() => null);
+  } catch (_e) {}
+  if (!me || !me.id) return fail('讀不到你的 Discord 帳號。');
+  const userId = S(me.id), username = S(me.global_name || me.username).slice(0, 60);
+  // 同一 Discord 帳號不能綁兩個編號（防誤綁/劫持）
+  await ensureDiscordTable(env);
+  const other = await q1(env,
+    'SELECT code FROM teacher_discord WHERE discord_user_id=? AND code<>?', userId, teacherCode);
+  if (other) return fail(`這個 Discord 帳號已綁定 ${normCode(other.code)} 號老師，不能再綁其他編號，請聯絡管理者處理。`);
+  // 拉進伺服器（已在伺服器回 204）
+  const join = await discordApi(env, `/guilds/${env.DISCORD_GUILD_ID}/members/${userId}`,
+    { method: 'PUT', body: { access_token: accessToken } });
+  if (!join.ok && join.status !== 204)
+    return fail('加入伺服器失敗，請確認 Discord 帳號狀態後再試。');
+  const existing = await q1(env, 'SELECT channel_id FROM teacher_discord WHERE code=?', teacherCode);
+  const channelId = await ensurePrivateChannel(env, teacherCode, userId,
+    existing ? S(existing.channel_id) : '');
+  if (!channelId) return fail('私人頻道建立失敗，請聯絡管理者。');
+  const t = now();
+  await env.DB.prepare(`INSERT INTO teacher_discord
+    (code,discord_user_id,username,channel_id,bound_at,updated_at) VALUES (?,?,?,?,?,?)
+    ON CONFLICT(code) DO UPDATE SET discord_user_id=excluded.discord_user_id,
+      username=excluded.username, channel_id=excluded.channel_id, updated_at=excluded.updated_at`)
+    .bind(teacherCode, userId, username, channelId, t, t).run();
+  await ensureCommonChannels(env);
+  await discordSend(env, channelId,
+    `<@${userId}> 🎉 ${teacherCode} 號老師 Discord 綁定完成！\n` +
+    '客人送預約時會通知到這個私人頻道（只有你和管理者看得到）。\n' +
+    '共同頻道 #討論-需求與新功能 可以跟其他自建官方帳號的老師一起討論需求、新功能與問題。', userId);
+  await notifyAdminEvent(env, teacherCode, 'bind-discord', 'Discord 綁定完成',
+    envExtra(await latestBindEnv(env, teacherCode)));
+  return dcHtml('✅ Discord 綁定完成',
+    `<p>${teacherCode} 號老師，你的私人頻道 <b>#${teacherCode}-預約通知</b> 已開好。</p>` +
+    '<p>客人送預約會通知到該頻道。請回預約設定頁按「檢查綁定情形」確認。</p>');
+}
+// Interactions endpoint（按鈕/指令回呼；先支援 PING 驗證，之後確認老點按鈕走這裡）
+async function discordInteractions(req, env) {
+  const sig = req.headers.get('x-signature-ed25519') || '';
+  const ts = req.headers.get('x-signature-timestamp') || '';
+  const raw = await req.text();
+  let valid = false;
+  try {
+    const hex = h => new Uint8Array(h.match(/../g).map(x => parseInt(x, 16)));
+    const key = await crypto.subtle.importKey('raw', hex(S(env.DISCORD_PUBLIC_KEY)),
+      { name: 'Ed25519' }, false, ['verify']);
+    valid = await crypto.subtle.verify('Ed25519', key, hex(sig),
+      new TextEncoder().encode(ts + raw));
+  } catch (_e) { valid = false; }
+  if (!valid) return new Response('bad signature', { status: 401 });
+  let body = {}; try { body = JSON.parse(raw); } catch (_e) {}
+  if (body.type === 1) return Response.json({ type: 1 });
+  return Response.json({ type: 4, data: { content: '已收到。', flags: 64 } });
+}
+
 export async function handleBooking(req, env, ctx, url) {
   const path = url.pathname;
+  if (path === '/api/discord/callback' && req.method === 'GET')
+    return discordCallback(req, env, url);
+  if (path === '/api/discord/interactions' && req.method === 'POST')
+    return discordInteractions(req, env);
+  if (path === '/api/health/discord') {
+    const out = { configured: discordConfigured(env),
+      hasAppId: !!env.DISCORD_APPLICATION_ID, hasPublicKey: !!env.DISCORD_PUBLIC_KEY,
+      hasClientSecret: !!env.DISCORD_CLIENT_SECRET, hasBotToken: !!env.DISCORD_BOT_TOKEN,
+      hasGuildId: !!env.DISCORD_GUILD_ID, botOk: false, guildOk: false };
+    if (env.DISCORD_BOT_TOKEN) {
+      const me = await discordApi(env, '/users/@me');
+      out.botOk = me.ok; out.bot = me.data ? S(me.data.username) : null;
+      if (env.DISCORD_GUILD_ID) {
+        const g = await discordApi(env, '/guilds/' + env.DISCORD_GUILD_ID);
+        out.guildOk = g.ok; out.guild = g.data ? S(g.data.name) : null;
+      }
+    }
+    return json(req, out);
+  }
   if (path === '/api/tg/webhook') {
     if (req.method !== 'POST') return json(req, { ok: false, error: 'method' }, 405);
     if (env.TG_WEBHOOK_SECRET
@@ -1076,8 +1271,11 @@ export async function handleBooking(req, env, ctx, url) {
         return err(req, 'rate_limited', '通知太頻繁，請稍後再試', 429);
       const notifyCode = normCode(env.BIND_CONFLICT_NOTIFY_CODE || '122') || '122';
       const name = await lineDisplayName(env, uid);
+      const sentDc = notifyTeacherDiscord(env, notifyCode,
+        `⚠️ 編號綁定衝突\n申請編號：${code}\n申請人 LINE：${name || '（未取得名稱）'}\n時間：${tpStr()}（台北）\n此編號已啟用且已綁定其他 LINE 帳號，申請人表示是本人，請主管確認後處理（系統未自動放行）。`);
       const sent = await notifyTeacherTg(env, notifyCode,
         `⚠️ 編號綁定衝突\n申請編號：${code}\n申請人 LINE：${name || '（未取得名稱）'}\n時間：${tpStr()}（台北）\n此編號已啟用且已綁定其他 LINE 帳號，申請人表示是本人，請主管確認後處理（系統未自動放行）。`);
+      await sentDc.catch(() => false);
       await logBindGen(env, key, 'bk-conflict', ipHash);
       return json(req, { ok: true, notified: !!sent, notifyCode,
         message: sent ? '已通知主管，請等主管處理' : '通知送出失敗，請直接聯絡主管' });
@@ -1137,8 +1335,9 @@ export async function handleBooking(req, env, ctx, url) {
     const uid = gp.via === 'line' ? gp.uid : '';
     const id = await insertBooking(env, info.code, v,
       { source: 'guest', status: 'pending', guestUid: uid, ipHash });
-    const notify = notifyTeacherTg(env, info.code,
-      `🔴 新預約需求\n${v.name} 想約 ${info.code} 號老師\n📅 ${v.date} ${v.time}\n💆 ${v.item}\n📱 ${v.phone}`);
+    const notifyText = `🔴 新預約需求\n${v.name} 想約 ${info.code} 號老師\n📅 ${v.date} ${v.time}\n💆 ${v.item}\n📱 ${v.phone}`;
+    const notify = Promise.all([notifyTeacherTg(env, info.code, notifyText),
+      notifyTeacherDiscord(env, info.code, notifyText)]);
     if (ctx && ctx.waitUntil) ctx.waitUntil(notify); else await notify;
     return json(req, { ok: true, id, teacher: { code: info.code, store: info.store },
       date: v.date, time: v.time, item: v.item, message: '已送出，老師會與您確認，不代表已訂位成功' });
@@ -1227,6 +1426,7 @@ export async function handleBooking(req, env, ctx, url) {
   // ----- 綁定前置（編號驗證即可，不要求 LIFF 登入；有身分時以身分為準） -----
   if (['/api/booking/bind/line-code', '/api/booking/bind/tg-invite',
        '/api/booking/bind/status', '/api/booking/pair-code',
+       '/api/booking/bind/discord-invite',
        '/api/booking/bind/tg-device-code', '/api/booking/bind/tg-device-verify'].includes(path)) {
     const auth0 = await teacherAuth(env, body);
     const reqCode = normCode(body.code || body.teacherCode);
@@ -1315,7 +1515,12 @@ export async function handleBooking(req, env, ctx, url) {
         `SELECT code FROM sync_tokens WHERE code IN (${cv.map(() => '?').join(',')}) LIMIT 1`, ...cv);
       const boundUid = devBound && backupBound
         ? ((lineRow && S(lineRow.line_uid)) || (bkRow && S(bkRow.bound_line_user_id)) || '') : '';
+      await ensureDiscordTable(env);
+      const dcRow = await q1(env, 'SELECT username, channel_id FROM teacher_discord WHERE code=?', code);
       return json(req, { ok: true, code, store, lineBound, backupBound, s2LineKnown, uid: boundUid, tgBound: !!tgRow,
+        discordBound: !!dcRow, discordConfigured: discordConfigured(env),
+        discordUsername: devBound && dcRow ? S(dcRow.username) : '',
+        discordChannel: dcRow ? code + '-預約通知' : '',
         deviceBound: devBound, everDeviceBound: !!everRow,
         bookingReady: !!tgRow && !!everRow, bookingEnabled: await bookingEnabled(env, code),
         deviceLabel: devBound ? '已綁定設備' : '未綁定設備',
@@ -1323,6 +1528,29 @@ export async function handleBooking(req, env, ctx, url) {
         guestCount: guests ? Number(guests.n) || 0 : 0,
         pairCode: pc ? S(pc.pair_code) : null,
         status: await readStatus(env, code), unhandledCount: await unhandledCount(env, code) });
+    }
+    if (path === '/api/booking/bind/discord-invite') {
+      if (!discordConfigured(env))
+        return err(req, 'discord_not_configured', 'Discord 通知尚未設定完成，請先用方案一通知APP', 503);
+      // 私人頻道會收到客人電話：產生專屬連結須已認領設備/已驗身分，防知道編號就劫持
+      if (!deviceBound)
+        return err(req, 'device_not_bound', '請先完成下方「綁定自己」認領此設備，再產生 Discord 專屬邀請連結', 403);
+      const rl = await bindGenRateLimit(req, env, code, 'bk-discord');
+      if (rl.error) return err(req, rl.error, rl.message, rl.status);
+      await env.DB.prepare(
+        "DELETE FROM bind_codes WHERE teacher_code=? AND purpose='discord' AND used_at IS NULL")
+        .bind(code).run();
+      const state = 'dc_' + code + '_' + randAlnum(24);
+      const expiresAt = now() + BIND_TTL_MS;
+      await env.DB.prepare('INSERT INTO bind_codes (value,alt_value,teacher_code,purpose,expires_at,used_at,created_at) VALUES (?,NULL,?,?,?,?,?)')
+        .bind(state, code, 'discord', expiresAt, null, now()).run();
+      await logBindGen(env, code, 'bk-discord', rl.ipHash);
+      const url = 'https://discord.com/oauth2/authorize?client_id='
+        + encodeURIComponent(S(env.DISCORD_APPLICATION_ID))
+        + '&response_type=code&redirect_uri=' + encodeURIComponent(DISCORD_REDIRECT)
+        + '&scope=' + encodeURIComponent('identify guilds.join')
+        + '&state=' + encodeURIComponent(state);
+      return json(req, { ok: true, code, url, expiresAt, ttlSec: BIND_TTL_MS / 1000 });
     }
     if (path === '/api/booking/bind/tg-device-code') {
       // 新瀏覽器認領：編號已綁 TG 才傳確認碼到老師 TG（未綁先走 TG 邀請綁定）

@@ -503,7 +503,7 @@ export default {
     const path = url.pathname;
     if (req.method === 'OPTIONS') return new Response(null, { headers: corsHeaders(req) });
     try {
-      if (path.startsWith('/api/booking/') || path === '/api/tg/webhook') {
+      if (path.startsWith('/api/booking/') || path.startsWith('/api/discord/') || path === '/api/health/discord' || path === '/api/tg/webhook') {
         const br = await handleBooking(req, env, ctx, url);
         if (br) return br;
       }
