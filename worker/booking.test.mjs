@@ -56,7 +56,7 @@ const env = { DB: fakeDB(), DISCORD_APPLICATION_ID: 'app123', DISCORD_PUBLIC_KEY
   LINE_CHANNEL_ACCESS_TOKEN: 'line-token', TG_MINIAPP_URL: 'https://app.massage122-tw.workers.dev/tg-booking' };
 
 // ---------- fetch mock（LINE profile/reply/richmenu、TG sendMessage） ----------
-const sent = { line: [], tg: [], menu: [], order: [], dc: [], dcChannels: [], dcChannelPatch: [], dcRoles: [], dcRoleAssign: [], dcNick: [], oa: [] };
+const sent = { line: [], tg: [], menu: [], order: [], dc: [], dcChannels: [], dcChannelPatch: [], dcRoles: [], dcRoleAssign: [], dcNick: [], oa: [], dcEdit: [], oaPush: [] };
 globalThis.fetch = async (url, opts = {}) => {
   const u = String(url);
   if (u === 'https://api.line.me/v2/profile') {
@@ -66,6 +66,7 @@ globalThis.fetch = async (url, opts = {}) => {
   }
   if (u.includes('/bot/profile/UoaGuest')) return Response.json({ userId: 'UoaGuest', displayName: '老點小王' });
   if (u.includes('/bot/profile/')) return Response.json({ userId: u.split('/').at(-1), displayName: '申請人小明' });
+  if (u.includes('/bot/message/push')) { const b = JSON.parse(opts.body); sent.oaPush.push({ url: u, body: b, auth: opts.headers.Authorization }); return Response.json({}); }
   if (u.includes('/bot/message/reply')) { const b = JSON.parse(opts.body); sent.line.push(b); sent.oa.push({ url: u, body: b, auth: opts.headers.Authorization }); sent.order.push('line'); return Response.json({}); }
   if (u.endsWith('/v2/bot/info')) return (opts.headers.Authorization || '').includes('oa-token-122')
     ? Response.json({ userId: 'Ubot122', basicId: '@122teacher', displayName: '122 老師' })
@@ -107,6 +108,8 @@ globalThis.fetch = async (url, opts = {}) => {
     const ch = sent.dcChannels.find(c => 'ch-' + c.name === u.split('/').at(-1));
     if (ch) Object.assign(ch, b);
     return Response.json({ id: u.split('/').at(-1) }); }
+  if (u.match(/\/channels\/[^/]+\/messages\/[^/]+$/) && opts.method === 'PATCH') {
+    sent.dcEdit.push({ url: u, body: JSON.parse(opts.body) }); return Response.json({ id: u.split('/').at(-1) }); }
   if (u.match(/\/channels\/[^/]+\/messages$/) && opts.method === 'POST') {
     sent.dc.push({ url: u, body: JSON.parse(opts.body) }); return Response.json({ id: 'm1' }); }
   if (u.match(/\/channels\/[^/]+$/) && (!opts.method || opts.method === 'GET'))
@@ -304,8 +307,8 @@ ok('自己輸入（接近既有預約給警告）', r.data.ok && r.data.conflict
 r = await call('/api/booking/teacher/handle', { accessToken: 'tok-teacher', id: pendingId });
 ok('標記已處理', r.data.ok && r.data.status === 'handled');
 r = await call('/api/booking/guest/my', { accessToken: 'tok-guest' });
-ok('客人查詢自己預約', r.data.ok && r.data.bookings.length >= 1
-  && !JSON.stringify(r.data).includes('0912345678'));
+ok('客人查詢自己預約（含本人電話供詳情頁）', r.data.ok && r.data.bookings.length >= 1
+  && r.data.bookings[0].phone === '0912345678');
 ok('LINE 查詢指令接手', await handleBookingLineEvent(env, lineEv('Uguest1', '我的預約')) === true
   && JSON.stringify(sent.line.at(-1)).includes('122'));
 
@@ -944,10 +947,123 @@ r = await call('/api/booking/guest/my', { code: '122', oaGuest: oaGuestTok });
 ok('oaGuest 我的登記查得到', r.data.ok && r.data.bookings.some(b => b.time === '18:30'),
   JSON.stringify(r.data));
 wh = await oaHook([{ type: 'postback', replyToken: 'rt-my', source: { userId: 'UoaGuest' }, postback: { data: 'oa=my' } }]);
-ok('我的登記回覆', sent.line.at(-1).messages[0].text.includes('18:30'));
+ok('我的登記只回一則 Flex 進 LIFF', sent.line.at(-1).messages.length === 1
+  && sent.line.at(-1).messages[0].type === 'flex'
+  && JSON.stringify(sent.line.at(-1).messages[0]).includes('view=mine'),
+  JSON.stringify(sent.line.at(-1)));
 r = await call('/api/booking/oa/status', { code: '122', syncToken: 'oa-sync-122' });
 ok('oa/status ack 人數', r.data.connected === true && r.data.ackCount === 1, JSON.stringify(r.data));
 
 
-console.log(`\n結果：${pass} 通過 / ${fail} 失敗`);
+console.log('== Discord 按鈕 p70 + 我的登記 p69 ==');
+{
+  const { parseSuggestedOptions } = await import('./booking.js');
+  const opts = parseSuggestedOptions('今天 18:00 或 19:30，明天晚上 7:30', { date: today });
+  ok('建議時間解析多個/明天/晚上', opts.length === 3 && opts[0].time === '18:00'
+    && opts[2].date === addDays(today, 1) && opts[2].time === '19:30', JSON.stringify(opts));
+}
+const oaBooking = db.prepare("SELECT * FROM bookings WHERE guest_line_uid='UoaGuest' AND time='18:30'").get();
+ok('客人登記 Discord embed 三按鈕', !!oaBooking.discord_message_id
+  && sent.dc.some(m => m.body.embeds && JSON.stringify(m.body.components).includes('bk:ok:' + oaBooking.id)
+    && JSON.stringify(m.body.components).includes('bk:no:' + oaBooking.id)
+    && JSON.stringify(m.body.components).includes('bk:sug:' + oaBooking.id)),
+  JSON.stringify(sent.dc.at(-1)));
+const dcKeys = await crypto.subtle.generateKey({ name: 'Ed25519' }, true, ['sign', 'verify']);
+env.DISCORD_PUBLIC_KEY = Buffer.from(await crypto.subtle.exportKey('raw', dcKeys.publicKey)).toString('hex');
+async function dcInteraction(obj) {
+  const raw = JSON.stringify(obj), ts = String(Math.floor(Date.now() / 1000));
+  const sig = Buffer.from(await crypto.subtle.sign('Ed25519', dcKeys.privateKey,
+    new TextEncoder().encode(ts + raw))).toString('hex');
+  const req = new Request('https://app.massage122-tw.workers.dev/api/discord/interactions',
+    { method: 'POST', headers: { 'x-signature-ed25519': sig, 'x-signature-timestamp': ts,
+      'Content-Type': 'application/json' }, body: raw });
+  const resp = await handleBooking(req, env, { waitUntil: p => p }, new URL(req.url));
+  return { status: resp.status, data: await resp.json() };
+}
+let di = await dcInteraction({ type: 1 });
+ok('Discord PING 驗簽', di.data.type === 1, JSON.stringify(di));
+di = await dcInteraction({ type: 3, channel_id: oaBooking.discord_channel_id,
+  member: { user: { id: 'someone-else' } }, message: { id: oaBooking.discord_message_id },
+  data: { custom_id: 'bk:ok:' + oaBooking.id } });
+ok('非本人不能點按鈕', di.data.data.flags === 64
+  && db.prepare('SELECT status FROM bookings WHERE id=?').get(oaBooking.id).status === 'pending',
+  JSON.stringify(di));
+const pushBefore = sent.oaPush.length;
+di = await dcInteraction({ type: 3, channel_id: oaBooking.discord_channel_id,
+  member: { user: { id: 'dcuser122' } }, message: { id: oaBooking.discord_message_id },
+  data: { custom_id: 'bk:ok:' + oaBooking.id } });
+ok('點可以成立＋訊息更新鎖定改回覆', di.data.type === 7
+  && di.data.data.embeds[0].color === 0x06c755
+  && JSON.stringify(di.data.data.components).includes('bk:change:')
+  && db.prepare('SELECT status FROM bookings WHERE id=?').get(oaBooking.id).status === 'handled',
+  JSON.stringify(di));
+ok('客人只收一則 Flex 通知進我的登記', sent.oaPush.length === pushBefore + 1
+  && sent.oaPush.at(-1).body.messages.length === 1
+  && sent.oaPush.at(-1).body.messages[0].type === 'flex'
+  && JSON.stringify(sent.oaPush.at(-1).body.messages[0]).includes('view=mine'),
+  JSON.stringify(sent.oaPush.at(-1)));
+di = await dcInteraction({ type: 3, channel_id: oaBooking.discord_channel_id,
+  member: { user: { id: 'dcuser122' } }, message: { id: oaBooking.discord_message_id },
+  data: { custom_id: 'bk:change:' + oaBooking.id } });
+ok('改回覆回待確認三按鈕且不通知客人', di.data.type === 7
+  && JSON.stringify(di.data.data.components).includes('bk:sug:')
+  && sent.oaPush.length === pushBefore + 1
+  && db.prepare('SELECT status FROM bookings WHERE id=?').get(oaBooking.id).status === 'pending');
+di = await dcInteraction({ type: 3, channel_id: oaBooking.discord_channel_id,
+  member: { user: { id: 'dcuser122' } }, message: { id: oaBooking.discord_message_id },
+  data: { custom_id: 'bk:sug:' + oaBooking.id } });
+ok('建議其他時間跳填寫框', di.data.type === 9
+  && di.data.data.custom_id === 'bk:sugmodal:' + oaBooking.id, JSON.stringify(di));
+const sugDate = addDays(today, 10);
+di = await dcInteraction({ type: 5, channel_id: oaBooking.discord_channel_id,
+  member: { user: { id: 'dcuser122' } }, message: { id: oaBooking.discord_message_id },
+  data: { custom_id: 'bk:sugmodal:' + oaBooking.id, components: [
+    { type: 1, components: [{ custom_id: 'suggested', value: sugDate.slice(5).replace('-', '/') + ' 18:00 或 19:30' }] },
+    { type: 1, components: [{ custom_id: 'note', value: '原時段前面有客人' }] }] } });
+ok('填建議時間更新紫色訊息', di.data.type === 7 && di.data.data.embeds[0].color === 0x7c3aed
+  && db.prepare('SELECT status FROM bookings WHERE id=?').get(oaBooking.id).status === 'suggested',
+  JSON.stringify(di));
+r = await call('/api/booking/guest/my', { code: '122', oaGuest: oaGuestTok });
+const sugRow = r.data.bookings.find(b => b.id === oaBooking.id);
+ok('我的登記看得到建議時間與老師的話', sugRow && sugRow.status === 'suggested'
+  && sugRow.suggestedOptions.length === 2 && sugRow.suggestedNote.includes('前面有客人')
+  && sugRow.name === '老點小王', JSON.stringify(sugRow));
+const dcEditBefore = sent.dcEdit.length;
+r = await call('/api/booking/guest/accept-suggestion',
+  { code: '122', oaGuest: oaGuestTok, id: oaBooking.id, date: sugDate, time: '19:30' });
+ok('客人確認建議時間成立＋Discord 同步更新', r.data.ok && r.data.booking.status === 'handled'
+  && r.data.booking.time === '19:30' && sent.dcEdit.length === dcEditBefore + 1,
+  JSON.stringify(r.data));
+// 不可以／建議都不行／客人取消（清 IP 限流紀錄避免測試互相干擾）
+db.prepare("UPDATE bookings SET ip_hash='old'").run();
+async function oaSubmit(dayOffset, time, phone) {
+  const rr = await call('/api/booking/guest/submit', { code: '122', oaGuest: oaGuestTok,
+    date: addDays(today, dayOffset), time, item: '腳底按摩 40分鐘',
+    name: '老點小王', phone });
+  if (!rr.data.ok) console.log('oaSubmit fail', rr.data); return rr.data.id;
+}
+let bid = await oaSubmit(11, '18:00', '0912000111');
+let brow = db.prepare('SELECT * FROM bookings WHERE id=?').get(bid);
+di = await dcInteraction({ type: 3, channel_id: brow.discord_channel_id,
+  member: { user: { id: 'dcuser122' } }, message: { id: brow.discord_message_id },
+  data: { custom_id: 'bk:no:' + bid } });
+ok('點不可以變未成立', di.data.type === 7 && di.data.data.embeds[0].color === 0xe53935
+  && db.prepare('SELECT status FROM bookings WHERE id=?').get(bid).status === 'rejected');
+bid = await oaSubmit(11, '19:00', '0912000222');
+brow = db.prepare('SELECT * FROM bookings WHERE id=?').get(bid);
+di = await dcInteraction({ type: 5, channel_id: brow.discord_channel_id,
+  member: { user: { id: 'dcuser122' } }, message: { id: brow.discord_message_id },
+  data: { custom_id: 'bk:sugmodal:' + bid, components: [
+    { type: 1, components: [{ custom_id: 'suggested', value: '明天 18:00' }] }] } });
+r = await call('/api/booking/guest/decline-suggestion', { code: '122', oaGuest: oaGuestTok, id: bid });
+ok('客人表示建議時間都不行', r.data.ok && r.data.booking.status === 'rejected'
+  && r.data.booking.guestReply === 'declined_suggestions', JSON.stringify(r.data));
+bid = await oaSubmit(14, '20:00', '0912000333');
+r = await call('/api/booking/guest/cancel', { code: '122', oaGuest: oaGuestTok, id: bid });
+ok('客人取消登記', r.data.ok && r.data.booking.status === 'cancelled', JSON.stringify(r.data));
+r = await call('/api/booking/guest/my', { code: '122', oaGuest: oaGuestTok });
+ok('我的登記含未成立與已取消過去紀錄', r.data.bookings.some(b => b.status === 'rejected')
+  && r.data.bookings.some(b => b.status === 'cancelled'), JSON.stringify(r.data.bookings.map(b => b.status)));
+
+console.log(`\\n結果：${pass} 通過 / ${fail} 失敗`);
 process.exit(fail ? 1 : 0);

@@ -122,6 +122,22 @@ body.reg .snowman{display:none}
 .reg-call{display:block;background:#fff;border:1.5px solid #cfdfef;color:#0068c4;text-align:center;border-radius:999px;padding:13px;font-size:16px;font-weight:800;margin-top:11px;text-decoration:none}
 .reg-my{background:#fff;border-radius:16px;padding:12px 16px;margin-bottom:10px;box-shadow:0 2px 10px rgba(23,58,94,.06);color:#173a5e}
 .reg-my b{font-size:16px}.reg-my p{font-size:13.5px;color:#5b7694;margin-top:3px}
+button.reg-my{display:block;width:100%;border:0;text-align:left;cursor:pointer;font:inherit}
+.reg-my.past{opacity:.62}.reg-my .st{font-weight:800}
+.reg-my .st.pending{color:#d97706}.reg-my .st.handled{color:#06a94b}.reg-my .st.suggested{color:#7c3aed}
+.reg-my .st.rejected{color:#e53935}.reg-my .st.cancelled,.reg-my .st.completed{color:#7d8b96}
+.reg-section{font-size:15px;font-weight:800;color:#173a5e;margin:14px 0 8px}
+.reg-empty{text-align:center;padding:34px 18px}.reg-empty .icon{font-size:52px}.reg-empty b{display:block;font-size:21px;margin-top:10px}.reg-empty p{line-height:1.6}
+.reg-detail-icon{width:76px;height:76px;border-radius:50%;background:#fff7e0;font-size:40px;display:flex;align-items:center;justify-content:center;margin:8px auto 10px}
+.reg-detail-icon.handled{background:#e6f7ec}.reg-detail-icon.suggested{background:#f1eaff}.reg-detail-icon.rejected{background:#ffe9e9}.reg-detail-icon.cancelled,.reg-detail-icon.completed{background:#eef2f6}
+.reg-detail-title{text-align:center;font-size:23px;font-weight:900;color:#173a5e}
+.reg-detail-sub{text-align:center;color:#46617f;font-size:14.5px;line-height:1.6;margin:7px 8px 14px}
+.reg-suggest{display:block;width:100%;border:1.5px solid #c9b8ff;background:#f6f1ff;color:#5b21b6;border-radius:999px;padding:13px;font-size:16px;font-weight:800;margin-top:10px;cursor:pointer}
+.reg-danger{display:block;width:100%;border:1.5px solid #ffc9c9;background:#fff;color:#d92d20;border-radius:999px;padding:13px;font-size:16px;font-weight:800;margin-top:11px;cursor:pointer}
+.reg-sheet-wrap{position:fixed;inset:0;background:rgba(10,30,50,.45);z-index:20;display:flex;align-items:flex-end;justify-content:center}
+.reg-sheet{width:min(460px,100%);background:#fff;border-radius:24px 24px 0 0;padding:22px 20px calc(env(safe-area-inset-bottom,0px) + 20px);color:#173a5e}
+.reg-sheet b{font-size:20px}.reg-sheet p{color:#46617f;line-height:1.6;margin:9px 0 4px}
+.reg-sheet .reg-danger{background:#e53935;color:#fff;border-color:#e53935}
 
 </style>
 </head>
@@ -129,7 +145,7 @@ body.reg .snowman{display:none}
 <div class="wrap" id="app"><div class="card"><h1>老點預約</h1><div class="sub">載入中…</div></div></div>
 <div class="snowman" id="snowman">⛄</div>
 <script>
-/* booking2.html v1.0-012 — 老點預約（客人頁 + 老師頁 + TG Mini App 同檔）
+/* booking2.html v1.0-013 — 老點預約（客人頁 + 老師頁 + TG Mini App 同檔）
    舊 booking.html 為老師自約舊頁（已整合進 index、隱藏保留不刪），故新頁用 2 系列命名。
    用法：客人 booking2.html?code=122 或 LIFF ?bk=122 ／ 老師 booking2.html?teacher=1&code=122 ／ TG Mini App 直接開啟（自動偵測）。
    後端介面（worker/booking.js 實際路徑；身分帶 code + LINE accessToken（若有）/
@@ -206,6 +222,14 @@ body.reg .snowman{display:none}
     return out;
   }
   var mock = { busy: qs.get('busy') !== '0', since: '14:20' };
+  var MOCK_MY = (function () { var ds = mockDays(); var past = new Date(Date.now() - 86400000);
+    var pastIso = past.getFullYear() + '-' + String(past.getMonth() + 1).padStart(2, '0') + '-' + String(past.getDate()).padStart(2, '0');
+    return qs.get('empty') === '1' ? [] : [
+      { id: 'bk-mock', teacherCode: code, date: ds[0].date, time: '16:30', item: '腳底+身體按摩 70分鐘', status: 'pending', name: '王小姐', phone: '0912345678', note: '肩頸比較痠', createdAt: Date.now() - 3600000 },
+      { id: 'bk-mock2', teacherCode: code, date: ds[3].date, time: '19:00', item: '身體按摩 70分鐘', status: 'handled', name: '王小姐', phone: '0912345678', createdAt: Date.now() - 7200000 },
+      { id: 'bk-mock3', teacherCode: code, date: ds[1].date, time: '17:00', item: '腳底按摩 70分鐘', status: 'suggested', name: '王小姐', phone: '0912345678', suggestedNote: '原時段前面有客人，改這個時間比較穩', suggestedOptions: [{ date: ds[1].date, time: '18:00' }, { date: ds[1].date, time: '19:30' }], createdAt: Date.now() - 5400000 },
+      { id: 'bk-mock4', teacherCode: code, date: pastIso, time: '15:00', item: '腳底按摩 40分鐘', status: 'handled', name: '王小姐', phone: '0912345678', createdAt: Date.now() - 90000000 },
+      { id: 'bk-mock5', teacherCode: code, date: pastIso, time: '18:00', item: '身體按摩 35分鐘', status: 'cancelled', name: '王小姐', phone: '0912345678', createdAt: Date.now() - 100000000 }]; })();
   function mockApi(path, body) {
     var days = mockDays();
     var st = { busy: mock.busy, since: mock.busy ? Date.now() - 3600000 : null, sinceText: mock.busy ? mock.since : null };
@@ -216,8 +240,15 @@ body.reg .snowman{display:none}
     if (path === '/api/booking/guest/pair-check') return { ok: true, paired: qs.get('pair') !== '0', bookingEnabled: qs.get('closed') !== '1', teacher: { code: code, store: '龍山寺店' } };
     if (path === '/api/booking/guest/pair') return { ok: true, guestToken: 'mock-guest-token', teacher: { code: code, store: '龍山寺店' } };
     if (path === '/api/booking/guest/submit') return { ok: true, id: 'bk-mock', message: '已送出，老師會與您確認，不代表已訂位成功' };
-    if (path === '/api/booking/guest/my') return { ok: true, bookings: [
-      { id: 'bk-mock', teacherCode: code, date: days[0].date, time: '16:30', item: '腳底+身體按摩 70分鐘', status: 'pending' }] };
+    if (path === '/api/booking/guest/my') return { ok: true, teacher: { code: code, store: '龍山寺店', gender: work.gender }, status: st, bookings: MOCK_MY };
+    if (path === '/api/booking/guest/cancel') { var cb = MOCK_MY.filter(function (b) { return b.id === body.id; })[0];
+      if (cb) { cb.status = 'cancelled'; cb.guestReply = 'cancelled'; } return { ok: true, booking: cb, message: '已取消這筆登記' }; }
+    if (path === '/api/booking/guest/accept-suggestion') { var ab = MOCK_MY.filter(function (b) { return b.id === body.id; })[0];
+      if (ab) { ab.date = body.date; ab.time = body.time; ab.status = 'handled'; ab.guestReply = 'accepted'; }
+      return { ok: true, booking: ab, message: '已成立預約' }; }
+    if (path === '/api/booking/guest/decline-suggestion') { var db2 = MOCK_MY.filter(function (b) { return b.id === body.id; })[0];
+      if (db2) { db2.status = 'rejected'; db2.guestReply = 'declined_suggestions'; }
+      return { ok: true, booking: db2, message: '已回覆老師這些時間都不行' }; }
     if (path === '/api/booking/teacher/status/set') { mock.busy = !!body.busy; st.busy = mock.busy; st.sinceText = mock.busy ? '14:20' : null; return { ok: true, code: code, status: st }; }
     if (path === '/api/booking/teacher/list') return { ok: true, code: code, store: '龍山寺店', status: st, unhandledCount: 2,
       bookings: [
@@ -273,7 +304,8 @@ body.reg .snowman{display:none}
     var sel = { date: '', time: '', item: '' }, data = null, step = 1;
     var form = { name: '', phone: '', note: '', agree: false }, errMsg = '', submitting = false;
     apiGet('/api/booking/guest?code=' + encodeURIComponent(code) + '&days=14').then(function (j) {
-      if (j.bookingEnabled === false) { document.body.classList.remove('reg'); guestClosedPage(j.teacher && j.teacher.store); return; }
+      if (j.bookingEnabled === false && qs.get('view') !== 'mine') { document.body.classList.remove('reg'); guestClosedPage(j.teacher && j.teacher.store); return; }
+      if (j.bookingEnabled === false) { data = { teacher: j.teacher || {}, status: j.status || {}, days: [], items: [], workHours: {} }; renderMy(); return; }
       data = j;
       var first = (j.days || []).filter(function (d) { return !d.rest; })[0];
       sel.date = first ? first.date : '';
@@ -287,7 +319,8 @@ body.reg .snowman{display:none}
     function dayIndex() { return (data.days || []).findIndex(function (d) { return d.date === sel.date; }); }
     function dateLabel(iso) {
       var d = (data.days || []).filter(function (x) { return x.date === iso; })[0];
-      return fmtDate(iso) + (d ? ' ' + WD[d.weekday] : '');
+      var wd = d ? d.weekday : new Date(String(iso) + 'T00:00:00Z').getUTCDay();
+      return fmtDate(iso) + (isNaN(wd) ? '' : ' ' + WD[wd]);
     }
     function itemLabel(name) {
       var m = String(name || '').match(/^(.*?)\s*(\d+)\s*分鐘$/);
@@ -422,34 +455,144 @@ body.reg .snowman{display:none}
         submitting = false; errMsg = '送出失敗：' + (e && e.message || '請檢查網路後再試'); render();
       });
     }
+    var myRows = null, myDetailId = qs.get('booking') || '', myCancelId = '', myMsg = '', myBusy = false;
+    function teacherCardHtml() {
+      var t = data.teacher || {}, st = data.status || {}, work = data.workHours || {};
+      var gender = t.gender || work.gender || '';
+      var avatarCls = gender === 'F' ? ' female' : (gender === 'M' ? '' : ' unknown');
+      var avatarColor = gender === 'F' ? '#e5396b' : (gender === 'M' ? '#0077d6' : '#7d97b1');
+      return '<div class="reg-teacher"><div class="reg-avatar' + avatarCls + '">' +
+        '<svg width="40" height="40" viewBox="0 0 64 64"><circle cx="32" cy="23" r="13" fill="' + avatarColor + '"/><path d="M10 58c3-13 12-19 22-19s19 6 22 19z" fill="' + avatarColor + '"/></svg></div>' +
+        '<div><b>' + esc(t.code || code) + ' 老師</b><p>' + esc(t.store || '') + '・我的登記</p></div>' +
+        '<div class="reg-status' + (st.busy ? ' busy' : '') + '">' + (st.busy ? '做事中' : '沒做事') + '</div></div>';
+    }
+    function myStatus(b) {
+      var nowD = new Date();
+      var todayIso = nowD.getFullYear() + '-' + String(nowD.getMonth() + 1).padStart(2, '0') + '-' + String(nowD.getDate()).padStart(2, '0');
+      var nowHm = String(nowD.getHours()).padStart(2, '0') + ':' + String(nowD.getMinutes()).padStart(2, '0');
+      var past = b.date < todayIso || (b.date === todayIso && b.time <= nowHm);
+      if (b.status === 'handled' && past) return { key: 'completed', icon: '✅', label: '已完成', past: true };
+      if (b.status === 'pending') return { key: 'pending', icon: '⏳', label: '等待老師確認', past: past };
+      if (b.status === 'suggested') return { key: 'suggested', icon: '🕐', label: '老師建議其他時間', past: false };
+      if (b.status === 'handled') return { key: 'handled', icon: '✅', label: '已成立預約', past: false };
+      if (b.status === 'rejected') return { key: 'rejected', icon: '❌', label: '未成立', past: true };
+      return { key: 'cancelled', icon: '⚪', label: '已取消', past: true };
+    }
+    function myCardHtml(b) {
+      var it = itemLabel(b.item), st = myStatus(b);
+      return '<button type="button" class="reg-my' + (st.past ? ' past' : '') + '" data-my-id="' + esc(b.id) + '">' +
+        '<b>' + esc(dateLabel(b.date)) + ' ' + esc(b.time) + '</b>' +
+        '<p>' + esc(it.title + ' ' + it.mins) + '・<span class="st ' + st.key + '">' + st.icon + ' ' + st.label + '</span></p>' +
+        (b.status === 'suggested' ? '<p>點開查看建議時間並確認</p>' : '') + '</button>';
+    }
     function renderMy() {
-      app.innerHTML = stepsHtml() + '<div class="reg-body"><h2 style="margin-top:2px">我的登記</h2>' +
-        '<div class="sub">載入中…</div><div class="reg-spacer"></div>' +
-        '<button class="reg-back" id="regBackHome">‹ 回登記頁</button></div>';
-      wireSteps();
-      document.getElementById('regBackHome').addEventListener('click', function () { step = 1; render(); });
-      api('/api/booking/guest/my', {}).then(function (j) {
-        var rows = j.bookings || [];
-        app.innerHTML = stepsHtml() + '<div class="reg-body"><h2 style="margin-top:2px">我的登記</h2>' +
-          (rows.length ? rows.map(function (b) {
-            var it = itemLabel(b.item);
-            return '<div class="reg-my"><b>' + esc(dateLabel(b.date)) + ' ' + esc(b.time) + '</b>' +
-              '<p>' + esc(it.title + ' ' + it.mins) + '・' +
-              (b.status === 'pending' ? '等待老師確認' : '已確認') + '</p></div>';
-          }).join('') : '<div class="reg-my"><b>目前沒有登記紀錄</b><p>送出登記後會顯示在這裡。</p></div>') +
-          '<div class="reg-warn">送出不代表預約成功，老師確認後會回覆您。</div>' +
-          '<div class="reg-spacer"></div>' +
-          '<button class="reg-btn blue" id="regAgain">再登記一個時段</button>' +
-          (phone() ? '<a class="reg-call" href="tel:' + esc(phone().replace(/[^\d+]/g, '')) + '">📞 急的話打櫃台 ' + esc(phone()) + '</a>' : '') +
-          '</div>';
-        wireSteps();
-        document.getElementById('regAgain').addEventListener('click', function () { step = 1; sel.time = ''; render(); });
+      document.title = code + ' 老師・我的登記';
+      if (myRows === null) {
+        app.innerHTML = '<div class="reg-body">' + teacherCardHtml() +
+          '<h2 style="margin-top:14px">📋 我的登記</h2><div class="sub">載入中…</div>' +
+          '<div class="reg-spacer"></div><button class="reg-back" id="regBackHome">‹ 回登記頁</button></div>';
+        document.getElementById('regBackHome').addEventListener('click', function () { step = 1; render(); });
+        api('/api/booking/guest/my', {}).then(function (j) {
+          myRows = j.bookings || [];
+          if (j.teacher) data.teacher = Object.assign({}, data.teacher, j.teacher);
+          if (j.status) data.status = j.status;
+          renderMy();
+        }).catch(function (e) {
+          app.innerHTML = '<div class="reg-body">' + teacherCardHtml() +
+            '<h2 style="margin-top:14px">📋 我的登記</h2><div class="err">' +
+            esc(e && e.message || '載入失敗，請稍後再試') + '</div>' +
+            '<div class="reg-spacer"></div><button class="reg-back" id="regBackHome2">‹ 回登記頁</button></div>';
+          document.getElementById('regBackHome2').addEventListener('click', function () { step = 1; render(); });
+        });
+        return;
+      }
+      var detail = myRows.filter(function (b) { return b.id === myDetailId; })[0];
+      if (detail) { renderMyDetail(detail); return; }
+      var upcoming = myRows.filter(function (b) { return !myStatus(b).past; });
+      var pastRows = myRows.filter(function (b) { return myStatus(b).past; }).slice().reverse();
+      var body = teacherCardHtml() +
+        (myMsg ? '<div class="reg-warn" style="background:#e6f7ec;border-color:#a7e8bd;color:#067647">✅ ' + esc(myMsg) + '</div>' : '') +
+        (!myRows.length
+          ? '<div class="reg-my reg-empty"><div class="icon">📋</div><b>還沒有登記</b>' +
+            '<p>先查詢 ' + esc(code) + ' 老師有空的時間，<br>送出登記後會顯示在這裡。</p></div>'
+          : (upcoming.length ? '<div class="reg-section">📌 即將到來</div>' + upcoming.map(myCardHtml).join('') : '') +
+            (pastRows.length ? '<div class="reg-section">🗂 過去的登記</div>' + pastRows.map(myCardHtml).join('') : '')) +
+        '<div class="reg-spacer"></div>' +
+        '<button class="reg-btn blue" id="regAgain">＋ 再登記一個時段</button>' +
+        (phone() ? '<a class="reg-call" href="tel:' + esc(phone().replace(/[^\d+]/g, '')) + '">📞 急的話打櫃台 ' + esc(phone()) + '</a>' : '');
+      app.innerHTML = '<div class="reg-body">' + body + '</div>';
+      app.querySelectorAll('[data-my-id]').forEach(function (b) {
+        b.addEventListener('click', function () { myDetailId = b.dataset.myId; myMsg = ''; renderMy(); });
+      });
+      document.getElementById('regAgain').addEventListener('click', function () { myDetailId = ''; step = 1; sel.time = ''; render(); });
+    }
+    function renderMyDetail(b) {
+      var it = itemLabel(b.item), st = myStatus(b);
+      var created = b.createdAt ? new Date(b.createdAt) : null;
+      var createdText = created ? (created.getMonth() + 1) + '/' + created.getDate() + ' ' +
+        String(created.getHours()).padStart(2, '0') + ':' + String(created.getMinutes()).padStart(2, '0') : '';
+      var sub = b.status === 'pending' ? '老師跟櫃台確認後，會回覆您這個時段是否成立預約。'
+        : b.status === 'suggested' ? '原時段排不進去，老師建議改下面時間，請點一個確認。'
+        : b.status === 'handled' && st.key !== 'completed' ? '這個時段已成立預約，請準時到店。'
+        : b.status === 'rejected' ? '這次時段無法成立，可再登記其他時段。'
+        : st.key === 'completed' ? '這筆登記已完成。' : '這筆登記已取消，時段已釋出。';
+      var body = teacherCardHtml() +
+        (myMsg ? '<div class="reg-warn" style="background:#e6f7ec;border-color:#a7e8bd;color:#067647">✅ ' + esc(myMsg) + '</div>' : '') +
+        '<div class="reg-detail-icon ' + st.key + '">' + st.icon + '</div>' +
+        '<div class="reg-detail-title">' + st.label + '</div>' +
+        '<div class="reg-detail-sub">' + esc(sub) + '</div>' +
+        '<div class="reg-summary">' +
+        '<div><span>老師</span><b>' + esc(code) + ' 老師（' + esc((data.teacher || {}).store || '') + '）</b></div>' +
+        '<div><span>日期時段</span><b>' + esc(dateLabel(b.date)) + ' ' + esc(b.time) + '</b></div>' +
+        '<div><span>項目</span><b>' + esc(it.title + ' ' + it.mins) + '</b></div>' +
+        (b.name ? '<div><span>稱呼／電話</span><b>' + esc(b.name) + (b.phone ? '・' + esc(b.phone) : '') + '</b></div>' : '') +
+        (b.note ? '<div><span>備註</span><b>' + esc(b.note) + '</b></div>' : '') +
+        (createdText ? '<div><span>登記時間</span><b>' + esc(createdText) + '</b></div>' : '') +
+        '</div>' +
+        (b.status === 'suggested' && b.suggestedNote
+          ? '<div class="reg-warn">💬 老師說：' + esc(b.suggestedNote) + '</div>' : '') +
+        (b.status === 'suggested' ? (b.suggestedOptions || []).map(function (o) {
+            return '<button type="button" class="reg-suggest" data-accept="' + esc(o.date) + ' ' + esc(o.time) + '"' +
+              (myBusy ? ' disabled' : '') + '>改 ' + esc(dateLabel(o.date)) + ' ' + esc(o.time) + '，我可以</button>';
+          }).join('') +
+          '<button type="button" class="reg-danger" id="regDecline"' + (myBusy ? ' disabled' : '') + '>這些時間都不行</button>' : '') +
+        '<div class="reg-warn">🚫 等不及進線公司時，請不要說您有 LINE 登記／LINE 預約，因為公司看不到，此為老師自建的。</div>' +
+        '<div class="reg-spacer"></div>' +
+        (phone() ? '<a class="reg-call" href="tel:' + esc(phone().replace(/[^\d+]/g, '')) + '">📞 急的話打櫃台 ' + esc(phone()) + '</a>' : '') +
+        (['pending','handled','suggested'].includes(b.status)
+          ? '<button type="button" class="reg-danger" id="regCancelOpen">取消這筆登記</button>' : '') +
+        '<button class="reg-back" id="regMyBack">‹ 回我的登記</button>';
+      var sheet = myCancelId === b.id
+        ? '<div class="reg-sheet-wrap" id="regSheetWrap"><div class="reg-sheet">' +
+          '<b>確定取消這筆登記？</b><p>取消後老師會收到通知，時段會釋出給其他客人。</p>' +
+          '<button type="button" class="reg-danger" id="regCancelYes"' + (myBusy ? ' disabled' : '') + '>確定取消</button>' +
+          '<button type="button" class="reg-back" id="regCancelNo">先不要，保留登記</button></div></div>' : '';
+      app.innerHTML = '<div class="reg-body">' + body + '</div>' + sheet;
+      document.getElementById('regMyBack').addEventListener('click', function () { myDetailId = ''; myMsg = ''; renderMy(); });
+      var open = document.getElementById('regCancelOpen');
+      if (open) open.addEventListener('click', function () { myCancelId = b.id; renderMy(); });
+      var no = document.getElementById('regCancelNo');
+      if (no) no.addEventListener('click', function () { myCancelId = ''; renderMy(); });
+      var yes = document.getElementById('regCancelYes');
+      if (yes) yes.addEventListener('click', function () { myAction('/api/booking/guest/cancel', { id: b.id }); });
+      var decline = document.getElementById('regDecline');
+      if (decline) decline.addEventListener('click', function () { myAction('/api/booking/guest/decline-suggestion', { id: b.id }); });
+      app.querySelectorAll('[data-accept]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var parts = btn.dataset.accept.split(' ');
+          myAction('/api/booking/guest/accept-suggestion', { id: b.id, date: parts[0], time: parts[1] });
+        });
+      });
+    }
+    function myAction(path, body) {
+      if (myBusy) return;
+      myBusy = true; renderMy();
+      api(path, body).then(function (j) {
+        myBusy = false; myCancelId = ''; myMsg = j.message || '已更新';
+        myRows = null; renderMy();
       }).catch(function (e) {
-        app.innerHTML = stepsHtml() + '<div class="reg-body"><h2 style="margin-top:2px">我的登記</h2>' +
-          '<div class="err">' + esc(e && e.message || '載入失敗，請稍後再試') + '</div>' +
-          '<div class="reg-spacer"></div><button class="reg-back" id="regBackHome2">‹ 回登記頁</button></div>';
-        wireSteps();
-        document.getElementById('regBackHome2').addEventListener('click', function () { step = 1; render(); });
+        myBusy = false; myCancelId = ''; myMsg = '';
+        alert('操作失敗：' + (e && e.message || '請稍後再試')); renderMy();
       });
     }
   }
@@ -618,7 +761,7 @@ body.reg .snowman{display:none}
             '<div class="tm">' + esc(b.time) + '<span class="sep">|</span>' + esc(endT) + '</div>' +
             '<div class="who"><div class="r1"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5"/></svg>' + esc(b.name) + (b.phone ? '<span class="ph">' + esc(fmtPhone(b.phone)) + '</span>' : '') + '</div>' +
             '<div class="r2"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.8 2.8 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>' + esc(b.item) + '</div>' +
-            (pend ? '<div class="pend" style="margin-top:6px">待你確認後通知客人</div>' : '') +
+            (pend ? '<div class="pend" style="margin-top:6px">待你確認後通知客人</div>' : b.status === 'suggested' ? '<div class="pend" style="margin-top:6px;color:#7c3aed">已建議其他時間，等待客人回覆</div>' : '') +
             '<div class="r3"><span class="tag ' + (b.source === 'guest' ? 'guest' : 'self') + '">' + (b.source === 'guest' ? '客人送出' : '自行輸入') + '</span>' +
             '<span class="acts2">' + (pend ? '<button type="button" class="tag" data-handle="' + esc(b.id) + '" style="border:0;background:#06c755;color:#fff;cursor:pointer">已確認</button>' : '') +
             '<button type="button" class="tag" data-cancel="' + esc(b.id) + '" style="border:0;background:#e8edf1;color:#7d8b96;cursor:pointer">取消</button></span></div></div></div>';

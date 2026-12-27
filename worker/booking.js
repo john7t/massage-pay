@@ -236,7 +236,7 @@ async function findConflicts(env, code, date, time, durationMin, work) {
   const from = addDays(date, -1), to = addDays(date, 1);
   const out = [];
   const bks = await qAll(env,
-    `SELECT date, time, duration_min FROM bookings WHERE teacher_code=? AND date>=? AND date<=? AND status<>'cancelled'`,
+    `SELECT date, time, duration_min FROM bookings WHERE teacher_code=? AND date>=? AND date<=? AND status IN ('pending','handled')`,
     code, from, to);
   bks.forEach(b => { const bs = absMin(S(b.date), S(b.time), w);
     if (start < bs + (Number(b.duration_min) || 60) && bs < end)
@@ -559,7 +559,7 @@ async function guestPage(env, codeRaw, daysRaw) {
   const from = todayTp(), to = addDays(from, days - 1);
   const [st, rest, bks, locks, work] = await Promise.all([
     readStatus(env, info.code), restDates(env, info.code, from, to),
-    qAll(env, `SELECT date, time, duration_min FROM bookings WHERE teacher_code=? AND date>=? AND date<=? AND status<>'cancelled'`,
+    qAll(env, `SELECT date, time, duration_min FROM bookings WHERE teacher_code=? AND date>=? AND date<=? AND status IN ('pending','handled')`,
       info.code, addDays(from, -1), addDays(to, 1)),
     qAll(env, 'SELECT date, time FROM slot_locks WHERE teacher_code=? AND date>=? AND date<=?',
       info.code, addDays(from, -1), addDays(to, 1)),
@@ -609,9 +609,25 @@ async function insertBooking(env, code, v, { source, status, guestUid: uid, ipHa
       uid || null, ipHash || null, v.note || null, now(), status === 'handled' ? now() : null).run();
   return id;
 }
+// 老師回覆（p70 Discord 按鈕）：status 新增 suggested（已建議其他時間）/rejected（不可以），
+// 原時段不佔位；suggested_options 存 JSON [{date,time}]，客人 LIFF 點選後改期成立。
+let bkReplyReady = false;
+async function ensureBookingReplyColumns(env) {
+  if (bkReplyReady) return true;
+  for (const col of ['teacher_reply TEXT', 'suggested_options TEXT', 'suggested_note TEXT',
+    'replied_at INTEGER', 'guest_reply TEXT', 'discord_channel_id TEXT', 'discord_message_id TEXT']) {
+    try { await env.DB.prepare(`ALTER TABLE bookings ADD COLUMN ${col}`).run(); } catch (_e) {}
+  }
+  bkReplyReady = true; return true;
+}
+const parseSuggested = b => { try { const a = JSON.parse(S(b && b.suggested_options) || '[]');
+  return Array.isArray(a) ? a.filter(o => o && isDate(o.date) && isTime(o.time)) : []; } catch (_e) { return []; } };
 const bookingOut = b => ({ id: S(b.id), teacherCode: S(b.teacher_code), date: S(b.date), time: S(b.time),
   durationMin: Number(b.duration_min) || 60, item: S(b.item), name: S(b.guest_name), phone: S(b.phone),
-  source: S(b.source), status: S(b.status), note: S(b.note), createdAt: Number(b.created_at) || null });
+  source: S(b.source), status: S(b.status), note: S(b.note), createdAt: Number(b.created_at) || null,
+  handledAt: Number(b.handled_at) || null, teacherReply: S(b.teacher_reply),
+  suggestedOptions: parseSuggested(b), suggestedNote: S(b.suggested_note),
+  repliedAt: Number(b.replied_at) || null, guestReply: S(b.guest_reply) });
 async function unhandledCount(env, code) {
   const r = await q1(env,
     `SELECT COUNT(*) AS n FROM bookings WHERE teacher_code=? AND status='pending' AND date>=?`, code, todayTp());
@@ -1311,6 +1327,169 @@ export async function notifyTeacherDiscord(env, code, text) {
     .bind(ch, now(), normCode(code)).run().catch(() => null);
   return discordSend(env, ch, content, row.discord_user_id);
 }
+
+// ---------- Discord 登記按鈕（p70）＋客人 Flex 通知 ----------
+const DC_WD = ['週日','週一','週二','週三','週四','週五','週六'];
+const dcDateLabel = date => { const p = S(date).split('-');
+  return p.length === 3 ? `${Number(p[1])}/${Number(p[2])} ${DC_WD[weekday(date)]}` : S(date); };
+const bookingReplyLabel = b => b.status === 'handled' ? '✅ 已成立預約'
+  : b.status === 'rejected' ? '❌ 已婉拒（不可以）'
+  : b.status === 'suggested' ? '🕐 已建議其他時間，等待客人回覆'
+  : b.status === 'cancelled' ? '⚪ 已取消' : '⏳ 等待老師確認';
+function bookingDiscordPayload(env, b, userId) {
+  const color = b.status === 'handled' ? 0x06c755 : b.status === 'rejected' ? 0xe53935
+    : b.status === 'suggested' ? 0x7c3aed : b.status === 'cancelled' ? 0x9aa7b1 : 0xf5c542;
+  const opts = parseSuggested(b);
+  const fields = [
+    { name: '客人', value: `${S(b.guest_name) || '客人'}${b.phone ? '・' + S(b.phone) : ''}`, inline: true },
+    { name: '登記時段', value: `${dcDateLabel(b.date)} ${S(b.time)}`, inline: true },
+    { name: '項目', value: S(b.item) || '-', inline: true },
+  ];
+  if (b.note) fields.push({ name: '備註', value: S(b.note).slice(0, 300) });
+  if (b.status === 'suggested' && opts.length)
+    fields.push({ name: '建議時間', value: opts.map(o => `${dcDateLabel(o.date)} ${o.time}`).join('／') });
+  if (b.suggested_note) fields.push({ name: '給客人的話', value: S(b.suggested_note).slice(0, 300) });
+  fields.push({ name: '狀態', value: bookingReplyLabel(b)
+    + (b.guest_reply === 'accepted' ? '（客人已確認新時間）'
+      : b.guest_reply === 'declined_suggestions' ? '（客人表示建議時間都不行）'
+      : b.guest_reply === 'cancelled' ? '（客人取消）' : '') });
+  const btn = (style, label, action) => ({ type: 2, style, label, custom_id: `bk:${action}:${b.id}` });
+  const locked = b.guest_reply === 'accepted' || b.guest_reply === 'cancelled';
+  const components = locked ? [] : b.status === 'pending'
+    ? [{ type: 1, components: [btn(3, '✅ 可以', 'ok'), btn(4, '❌ 不可以', 'no')] },
+       { type: 1, components: [btn(1, '🕐 建議其他時間', 'sug')] }]
+    : [{ type: 1, components: [btn(2, '↩️ 改回覆', 'change')] }];
+  return { content: userId ? `<@${userId}> 🔴 新預約需求（登記，先跟櫃台確認，再點按鈕回覆客人）` : '🔴 新登記需求',
+    embeds: [{ title: `📋 ${normCode(b.teacher_code)} 號老師・客人登記`, color, fields,
+      footer: { text: '老師自建通知，非店家官方帳號；客人回覆內容在登記頁查看' } }],
+    components, allowed_mentions: userId ? { users: [S(userId)] } : { parse: [] } };
+}
+async function discordSendPayload(env, channelId, payload) {
+  const r = await discordApi(env, `/channels/${channelId}/messages`, { method: 'POST', body: payload });
+  return r.ok && r.data && r.data.id ? S(r.data.id) : '';
+}
+async function discordEditBookingMessage(env, b) {
+  if (!discordConfigured(env) || !b.discord_channel_id || !b.discord_message_id) return false;
+  await ensureDiscordTable(env);
+  const row = await q1(env, 'SELECT discord_user_id FROM teacher_discord WHERE code=?', normCode(b.teacher_code));
+  const r = await discordApi(env,
+    `/channels/${b.discord_channel_id}/messages/${b.discord_message_id}`,
+    { method: 'PATCH', body: bookingDiscordPayload(env, b, row && row.discord_user_id) });
+  return r.ok;
+}
+export async function notifyTeacherDiscordBooking(env, booking) {
+  if (!discordConfigured(env) || !booking) return false;
+  await ensureDiscordTable(env); await ensureBookingReplyColumns(env);
+  const code = normCode(booking.teacher_code);
+  const row = await q1(env, 'SELECT * FROM teacher_discord WHERE code=?', code);
+  if (!row || !row.discord_user_id) return false;
+  let channelId = S(row.channel_id);
+  let messageId = channelId
+    ? await discordSendPayload(env, channelId, bookingDiscordPayload(env, booking, row.discord_user_id)) : '';
+  if (!messageId) { // 頻道被刪：重建再送
+    channelId = await ensurePrivateChannel(env, code, row.discord_user_id, '');
+    if (!channelId) return false;
+    await env.DB.prepare('UPDATE teacher_discord SET channel_id=?, updated_at=? WHERE code=?')
+      .bind(channelId, now(), code).run().catch(() => null);
+    messageId = await discordSendPayload(env, channelId, bookingDiscordPayload(env, booking, row.discord_user_id));
+  }
+  if (!messageId) return false;
+  await env.DB.prepare('UPDATE bookings SET discord_channel_id=?, discord_message_id=? WHERE id=?')
+    .bind(channelId, messageId, booking.id).run().catch(() => null);
+  return true;
+}
+// 建議時間解析：老師填「今天 18:00 或 19:30」「明天 18:00」「12/28 19:30」皆可，最多 4 個。
+export function parseSuggestedOptions(text, booking) {
+  const raw = S(text).slice(0, 300);
+  const out = [], seen = new Set(); let lastDate = '';
+  const re = /(?:(今天|明天|後天)|(\d{4})[-/](\d{1,2})[-/](\d{1,2})|(\d{1,2})[/-](\d{1,2}))?\s*(上午|早上|中午|下午|晚上|晚間)?\s*(\d{1,2})[:：]([0-5]\d)/g;
+  let m;
+  while ((m = re.exec(raw)) && out.length < 4) {
+    let date = lastDate || S(booking && booking.date) || todayTp();
+    if (m[1]) date = addDays(todayTp(), m[1] === '明天' ? 1 : m[1] === '後天' ? 2 : 0);
+    else if (m[2]) date = `${m[2]}-${String(m[3]).padStart(2, '0')}-${String(m[4]).padStart(2, '0')}`;
+    else if (m[5]) {
+      const y = Number(todayTp().slice(0, 4));
+      date = `${y}-${String(m[5]).padStart(2, '0')}-${String(m[6]).padStart(2, '0')}`;
+      if (date < todayTp()) date = `${y + 1}-${date.slice(5)}`;
+    }
+    let hh = Number(m[8]); const mm = m[9];
+    if (['下午','晚上','晚間'].includes(m[7]) && hh < 12) hh += 12;
+    if (m[7] === '中午' && hh < 11) hh += 12;
+    if (hh > 23 || !['00','30'].includes(mm)) continue;
+    const time = String(hh).padStart(2, '0') + ':' + mm;
+    if (!isDate(date) || date < todayTp() || date > addDays(todayTp(), 60)) continue;
+    lastDate = date;
+    const key = date + ' ' + time;
+    if (!seen.has(key)) { seen.add(key); out.push({ date, time }); }
+  }
+  return out;
+}
+// 客人 Flex 通知只送一則（算 1 則額度）：Flex 送出不能改，內容與建議時間在 LIFF 我的登記看。
+async function notifyGuestOaFlex(env, b, kind) {
+  const uid = S(b.guest_line_uid);
+  if (!uid || uid.startsWith('dev:')) return false;
+  await ensureOaTables(env);
+  const code = normCode(b.teacher_code);
+  const oa = await q1(env, `SELECT * FROM teacher_oa WHERE code=? AND status='active'`, code);
+  if (!oa) return false;
+  const guest = await q1(env, 'SELECT ack_at FROM oa_guests WHERE teacher_code=? AND guest_uid=?', code, uid);
+  if (!guest || !guest.ack_at) return false;
+  const token = await oaDecrypt(env, oa.token_enc), secret = await oaDecrypt(env, oa.secret_enc);
+  if (!token || !secret) return false;
+  const link = 'https://app.massage122-tw.workers.dev/booking2.html?code=' + code
+    + '&view=mine&oaGuest=' + encodeURIComponent(await oaGuestToken(secret, code, uid));
+  const conf = {
+    ok: ['✅ 登記已成立預約', '#06a94b', `${dcDateLabel(b.date)} ${S(b.time)}・${S(b.item)}`],
+    no: ['❌ 這次時段無法成立', '#e53935', '老師已回覆，詳情請點下方查看。'],
+    suggest: ['🕐 老師建議其他時間', '#7c3aed', '請點下方查看建議時間並確認，內容以登記頁為準。'],
+    cancelled: ['⚪ 登記已取消', '#7d8b96', '這筆登記已取消，詳情請點下方查看。'],
+  }[kind] || ['📋 登記狀態更新', '#0077d6', '請點下方查看最新狀態。'];
+  const flex = { type: 'flex', altText: conf[0] + '，點開查看我的登記',
+    contents: { type: 'bubble', body: { type: 'box', layout: 'vertical', spacing: 'sm', paddingAll: 'lg', contents: [
+      { type: 'text', text: conf[0], weight: 'bold', size: 'lg', color: conf[1], wrap: true },
+      { type: 'text', text: `${code} 號老師（老師自建帳號，非公司官方帳號）`, size: 'sm', color: '#888888', wrap: true },
+      { type: 'text', text: conf[2], size: 'md', wrap: true },
+      { type: 'text', text: '🚫 等不及進線公司時，請不要說您有 LINE 登記／LINE 預約，因為公司看不到。',
+        size: 'sm', color: '#b45309', wrap: true },
+    ] }, footer: { type: 'box', layout: 'vertical', paddingAll: 'lg', contents: [
+      { type: 'button', style: 'primary', color: conf[1], height: 'sm',
+        action: { type: 'uri', label: '查看我的登記', uri: link } },
+    ] } } };
+  const r = await oaLine(token, '/v2/bot/message/push',
+    { method: 'POST', json: { to: uid, messages: [flex] } });
+  return r.ok;
+}
+async function applyTeacherReply(env, booking, action, opts = {}) {
+  await ensureBookingReplyColumns(env);
+  const t = now();
+  if (action === 'ok')
+    await env.DB.prepare(`UPDATE bookings SET status='handled', teacher_reply='ok',
+      suggested_options=NULL, suggested_note=NULL, replied_at=?, handled_at=? WHERE id=?`)
+      .bind(t, t, booking.id).run();
+  else if (action === 'no')
+    await env.DB.prepare(`UPDATE bookings SET status='rejected', teacher_reply='no',
+      suggested_options=NULL, suggested_note=NULL, replied_at=?, handled_at=? WHERE id=?`)
+      .bind(t, t, booking.id).run();
+  else if (action === 'suggest')
+    await env.DB.prepare(`UPDATE bookings SET status='suggested', teacher_reply='suggest',
+      suggested_options=?, suggested_note=?, replied_at=?, handled_at=NULL WHERE id=?`)
+      .bind(JSON.stringify(opts.options || []), S(opts.note).slice(0, 200) || null, t, booking.id).run();
+  else if (action === 'change')
+    await env.DB.prepare(`UPDATE bookings SET status='pending', teacher_reply=NULL,
+      suggested_options=NULL, suggested_note=NULL, replied_at=NULL, handled_at=NULL WHERE id=?`)
+      .bind(booking.id).run();
+  else if (action === 'cancelled')
+    await env.DB.prepare(`UPDATE bookings SET status='cancelled', teacher_reply='cancelled',
+      replied_at=?, handled_at=? WHERE id=?`).bind(t, t, booking.id).run();
+  const updated = await q1(env, 'SELECT * FROM bookings WHERE id=?', booking.id);
+  if (opts.updateDiscord !== false) await discordEditBookingMessage(env, updated).catch(() => false);
+  // 改回覆本身不通知客人（避免多算額度），下一次正式回覆才送一則 Flex
+  if (action !== 'change' && opts.notifyGuest !== false)
+    await notifyGuestOaFlex(env, updated, action).catch(() => false);
+  return updated;
+}
+
 const dcHtml = (title, body) => new Response(
   `<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8">` +
   `<meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title>` +
@@ -1414,7 +1593,7 @@ async function discordCallback(req, env, url) {
     `<p>${teacherCode} 號老師，你的私人頻道 <b>#${teacherCode}-通知頻道</b> 已開好。</p>` +
     '<p>客人送預約會通知到該頻道。請回預約設定頁按「檢查綁定情形」確認。</p>');
 }
-// Interactions endpoint（按鈕/指令回呼；先支援 PING 驗證，之後確認老點按鈕走這裡）
+// Interactions endpoint（p70 按鈕/填寫框；Chuan 已填 Interactions Endpoint URL）
 async function discordInteractions(req, env) {
   const sig = req.headers.get('x-signature-ed25519') || '';
   const ts = req.headers.get('x-signature-timestamp') || '';
@@ -1430,7 +1609,58 @@ async function discordInteractions(req, env) {
   if (!valid) return new Response('bad signature', { status: 401 });
   let body = {}; try { body = JSON.parse(raw); } catch (_e) {}
   if (body.type === 1) return Response.json({ type: 1 });
-  return Response.json({ type: 4, data: { content: '已收到。', flags: 64 } });
+  const ephemeral = content => Response.json({ type: 4, data: { content, flags: 64 } });
+  const customId = S(body.data && body.data.custom_id);
+  const m = customId.match(/^bk:(ok|no|sug|change|sugmodal):(.+)$/);
+  if (!m) return ephemeral('已收到。');
+  const [, action, bookingId] = m;
+  await ensureBookingReplyColumns(env); await ensureDiscordTable(env);
+  const booking = await q1(env, 'SELECT * FROM bookings WHERE id=?', bookingId);
+  if (!booking) return ephemeral('查無這筆登記，可能已刪除。');
+  const code = normCode(booking.teacher_code);
+  const dc = await q1(env, 'SELECT discord_user_id FROM teacher_discord WHERE code=?', code);
+  const actorId = S(body.member && body.member.user && body.member.user.id
+    || body.user && body.user.id || '');
+  if (!dc || !actorId || S(dc.discord_user_id) !== actorId)
+    return ephemeral('只有這位老師本人可以回覆這筆登記。');
+  // 記下訊息位置，客人之後在 LIFF 回覆時可同步更新這則 Discord 訊息
+  const channelId = S(body.channel_id || body.channel && body.channel.id || booking.discord_channel_id);
+  const messageId = S(body.message && body.message.id || booking.discord_message_id);
+  if (channelId && messageId && (channelId !== booking.discord_channel_id || messageId !== booking.discord_message_id)) {
+    await env.DB.prepare('UPDATE bookings SET discord_channel_id=?, discord_message_id=? WHERE id=?')
+      .bind(channelId, messageId, booking.id).run().catch(() => null);
+    booking.discord_channel_id = channelId; booking.discord_message_id = messageId;
+  }
+  if (booking.guest_reply === 'accepted' || booking.guest_reply === 'cancelled')
+    return ephemeral('客人已確認／取消，這筆登記不能再改回覆。');
+  if (body.type === 3 && action === 'sug') {
+    return Response.json({ type: 9, data: {
+      custom_id: 'bk:sugmodal:' + booking.id, title: '建議其他時間',
+      components: [
+        { type: 1, components: [{ type: 4, custom_id: 'suggested', style: 1,
+          label: '櫃台建議時間（可填多個）', required: true, max_length: 120,
+          placeholder: '例如：今天 18:00 或 19:30（每 30 分）' }] },
+        { type: 1, components: [{ type: 4, custom_id: 'note', style: 2,
+          label: '想跟客人說的話（選填）', required: false, max_length: 200,
+          placeholder: '例如：原時段前面有客人，改這個時間比較穩' }] },
+      ] } });
+  }
+  if (body.type === 5 && action === 'sugmodal') {
+    const values = {};
+    for (const row of body.data.components || [])
+      for (const c of row.components || []) values[S(c.custom_id)] = S(c.value);
+    const options = parseSuggestedOptions(values.suggested, booking);
+    if (!options.length)
+      return ephemeral('看不懂建議時間，請用「今天 18:00 或 19:30」「明天 18:00」「12/28 19:30」格式（每 30 分），再點一次建議其他時間。');
+    const updated = await applyTeacherReply(env, booking, 'suggest',
+      { options, note: values.note, updateDiscord: false });
+    return Response.json({ type: 7, data: bookingDiscordPayload(env, updated, actorId) });
+  }
+  if (body.type === 3 && ['ok', 'no', 'change'].includes(action)) {
+    const updated = await applyTeacherReply(env, booking, action, { updateDiscord: false });
+    return Response.json({ type: 7, data: bookingDiscordPayload(env, updated, actorId) });
+  }
+  return ephemeral('已收到。');
 }
 
 // ---------- 老師自建 LINE 官方帳號（Chuan 2026-12-27 核准實作） ----------
@@ -1729,14 +1959,26 @@ async function oaHandleEvent(env, oa, token, secret, ev) {
     return;
   }
   if (data === 'oa=my' || text === '我的登記') {
+    if (!acked) return needAck();
+    await ensureBookingReplyColumns(env);
     const rows = await qAll(env, `SELECT date,time,item,status FROM bookings
-      WHERE teacher_code=? AND guest_line_uid=? AND status<>'cancelled' AND date>=?
-      ORDER BY date,time LIMIT 10`, code, uid, addDays(todayTp(), -1));
-    const msg = rows.length
-      ? '您的登記：\n' + rows.map(b => `・${b.date} ${b.time} ${b.item}${b.status === 'pending' ? '（待老師確認）' : '（已確認）'}`).join('\n')
-        + '\n送出不代表預約成功，老師確認後會回覆您。'
-      : '您目前沒有登記紀錄。點下方「查詢' + code + '有空的時間」就能登記。';
-    if (ev.replyToken) await oaReply(token, ev.replyToken, [{ type: 'text', text: msg }]);
+      WHERE teacher_code=? AND guest_line_uid=? AND date>=?
+      ORDER BY date,time LIMIT 10`, code, uid, addDays(todayTp(), -7));
+    const upcoming = rows.filter(b => ['pending','handled','suggested'].includes(S(b.status))).length;
+    const link = 'https://app.massage122-tw.workers.dev/booking2.html?code=' + code
+      + '&view=mine&oaGuest=' + encodeURIComponent(await oaGuestToken(secret, code, uid));
+    // 只送一則 Flex，登記內容/建議時間在 LIFF 看（Flex 送出後不能修改）
+    const flex = { type: 'flex', altText: '我的登記，點開查看',
+      contents: { type: 'bubble', body: { type: 'box', layout: 'vertical', spacing: 'sm', paddingAll: 'lg', contents: [
+        { type: 'text', text: '📋 我的登記', weight: 'bold', size: 'lg', wrap: true },
+        { type: 'text', text: `${code} 號老師（老師自建帳號，非公司官方帳號）`, size: 'sm', color: '#888888', wrap: true },
+        { type: 'text', text: upcoming ? `目前有 ${upcoming} 筆進行中的登記，點下方查看狀態與老師回覆。`
+          : '目前沒有進行中的登記，點下方可查看過去紀錄。', size: 'md', wrap: true },
+      ] }, footer: { type: 'box', layout: 'vertical', paddingAll: 'lg', contents: [
+        { type: 'button', style: 'primary', color: '#0077d6', height: 'sm',
+          action: { type: 'uri', label: '查看我的登記', uri: link } },
+      ] } } };
+    if (ev.replyToken) await oaReply(token, ev.replyToken, [flex]);
     return;
   }
   if (text && ev.replyToken) {
@@ -2027,8 +2269,11 @@ export async function handleBooking(req, env, ctx, url) {
       { source: 'guest', status: 'pending', guestUid: uid, ipHash });
     const notifyText = `🔴 新預約需求\n${v.name} 想約 ${info.code} 號老師\n📅 ${v.date} ${v.time}\n💆 ${v.item}\n📱 ${v.phone}`
       + (v.note ? `\n📝 ${v.note}` : '');
+    await ensureBookingReplyColumns(env);
+    const bookingRow = await q1(env, 'SELECT * FROM bookings WHERE id=?', id);
     const notify = Promise.all([notifyTeacherTg(env, info.code, notifyText),
-      notifyTeacherDiscord(env, info.code, notifyText)]);
+      notifyTeacherDiscordBooking(env, bookingRow)
+        .then(sent => sent || notifyTeacherDiscord(env, info.code, notifyText))]);
     if (ctx && ctx.waitUntil) ctx.waitUntil(notify); else await notify;
     return json(req, { ok: true, id, teacher: { code: info.code, store: info.store },
       date: v.date, time: v.time, item: v.item, message: '已送出，老師會與您確認，不代表已訂位成功' });
@@ -2085,8 +2330,11 @@ export async function handleBooking(req, env, ctx, url) {
     }
     return json(req, { ok: true, teachers });
   }
-  if (path === '/api/booking/guest/my') {
-    // 自建帳號 oaGuest／配對裝置 token 也能查自己的登記（p68-v5 我的登記）
+  if (path === '/api/booking/guest/my' || path === '/api/booking/guest/cancel'
+      || path === '/api/booking/guest/accept-suggestion'
+      || path === '/api/booking/guest/decline-suggestion') {
+    // 自建帳號 oaGuest／配對裝置 token 也能查與回覆自己的登記（p69）
+    await ensureBookingReplyColumns(env);
     let uid = await guestUid(env, body);
     const myInfo = (body.code || body.teacherCode) ? await teacherInfo(env, body.code || body.teacherCode) : null;
     if (myInfo) {
@@ -2094,15 +2342,75 @@ export async function handleBooking(req, env, ctx, url) {
       if (gp.paired && gp.uid) uid = gp.uid;
     }
     if (!uid) return err(req, 'login_required', '請先用 LINE 登入', 401);
-    const rows = myInfo
-      ? await qAll(env,
-        `SELECT * FROM bookings WHERE teacher_code=? AND guest_line_uid=? AND status<>'cancelled' AND date>=?
-         ORDER BY date, time LIMIT 50`, myInfo.code, uid, addDays(todayTp(), -7))
-      : await qAll(env,
-        `SELECT * FROM bookings WHERE guest_line_uid=? AND status<>'cancelled' AND date>=?
-         ORDER BY date, time LIMIT 50`, uid, addDays(todayTp(), -7));
-    return json(req, { ok: true, bookings: rows.map(b => ({ id: S(b.id), teacherCode: S(b.teacher_code),
-      date: S(b.date), time: S(b.time), item: S(b.item), status: S(b.status), createdAt: Number(b.created_at) })) });
+    if (path === '/api/booking/guest/my') {
+      const rows = myInfo
+        ? await qAll(env,
+          `SELECT * FROM bookings WHERE teacher_code=? AND guest_line_uid=? AND date>=?
+           ORDER BY date, time LIMIT 50`, myInfo.code, uid, addDays(todayTp(), -30))
+        : await qAll(env,
+          `SELECT * FROM bookings WHERE guest_line_uid=? AND date>=?
+           ORDER BY date, time LIMIT 50`, uid, addDays(todayTp(), -30));
+      const work = myInfo ? await workHours(env, myInfo.code) : { gender: '' };
+      return json(req, { ok: true,
+        teacher: myInfo ? { code: myInfo.code, store: myInfo.store, gender: work.gender || '' } : null,
+        status: myInfo ? await readStatus(env, myInfo.code) : null,
+        bookings: rows.map(bookingOut) });
+    }
+    if (!myInfo) return err(req, 'unknown_teacher', '查無此老師', 404);
+    const id = S(body.id).trim();
+    const booking = id ? await q1(env,
+      'SELECT * FROM bookings WHERE id=? AND teacher_code=? AND guest_line_uid=?',
+      id, myInfo.code, uid) : null;
+    if (!booking) return err(req, 'not_found', '查無這筆登記', 404);
+    if (path === '/api/booking/guest/cancel') {
+      if (booking.status === 'cancelled')
+        return json(req, { ok: true, booking: bookingOut(booking), already: true });
+      if (!['pending','handled','suggested'].includes(S(booking.status)))
+        return err(req, 'not_cancellable', '這筆登記目前不能取消', 409);
+      await env.DB.prepare(`UPDATE bookings SET status='cancelled', guest_reply='cancelled',
+        handled_at=? WHERE id=?`).bind(now(), id).run();
+      const updated = await q1(env, 'SELECT * FROM bookings WHERE id=?', id);
+      const text = `⚪ 客人取消登記\n${S(updated.guest_name)} 取消 ${myInfo.code} 號老師\n📅 ${updated.date} ${updated.time}\n💆 ${updated.item}`;
+      await Promise.all([notifyTeacherTg(env, myInfo.code, text),
+        discordEditBookingMessage(env, updated).catch(() => false)]);
+      return json(req, { ok: true, booking: bookingOut(updated),
+        message: '已取消這筆登記，老師會收到通知，時段已釋出' });
+    }
+    if (booking.status !== 'suggested')
+      return err(req, 'not_suggested', '這筆登記目前沒有待確認的建議時間', 409);
+    if (path === '/api/booking/guest/decline-suggestion') {
+      await env.DB.prepare(`UPDATE bookings SET status='rejected',
+        guest_reply='declined_suggestions', handled_at=? WHERE id=?`).bind(now(), id).run();
+      const updated = await q1(env, 'SELECT * FROM bookings WHERE id=?', id);
+      const text = `❌ 客人表示建議時間都不行\n${S(updated.guest_name)}・${myInfo.code} 號老師\n原登記 ${updated.date} ${updated.time}・${updated.item}`;
+      await Promise.all([notifyTeacherTg(env, myInfo.code, text),
+        discordEditBookingMessage(env, updated).catch(() => false)]);
+      return json(req, { ok: true, booking: bookingOut(updated),
+        message: '已回覆老師這些時間都不行' });
+    }
+    // accept-suggestion：只能選老師建議的其中一個時間，重新檢查排休/上下工/撞期
+    const date = S(body.date).trim(), time = S(body.time).trim();
+    if (!parseSuggested(booking).some(o => o.date === date && o.time === time))
+      return err(req, 'bad_suggestion', '請選擇老師建議的時間', 400);
+    if ((await restDates(env, myInfo.code, date, date)).has(date))
+      return err(req, 'rest_day', '老師該日排休，請選其他建議時間', 409);
+    const work2 = await workHours(env, myInfo.code);
+    if (!slotTimesFor(work2.workStart, work2.workEnd).some(sd => sd.time === time))
+      return err(req, 'bad_time', '該時間不在老師上下工時段內，請選其他建議時間');
+    if (absMin(date, time, work2) <= nowAbsMinTp())
+      return err(req, 'past_time', '該時段已過，請選其他建議時間', 409);
+    const conflicts2 = await findConflicts(env, myInfo.code, date, time,
+      Number(booking.duration_min) || durationOf(booking.item), work2);
+    if (conflicts2.length)
+      return err(req, 'conflict', '該時段剛被預約，請選其他建議時間', 409, { conflicts: conflicts2 });
+    await env.DB.prepare(`UPDATE bookings SET date=?, time=?, status='handled',
+      guest_reply='accepted', handled_at=? WHERE id=?`).bind(date, time, now(), id).run();
+    const updated = await q1(env, 'SELECT * FROM bookings WHERE id=?', id);
+    const text = `✅ 客人確認建議時間，登記成立\n${S(updated.guest_name)}・${myInfo.code} 號老師\n📅 ${date} ${time}\n💆 ${updated.item}\n📱 ${S(updated.phone)}`;
+    await Promise.all([notifyTeacherTg(env, myInfo.code, text),
+      discordEditBookingMessage(env, updated).catch(() => false)]);
+    return json(req, { ok: true, booking: bookingOut(updated),
+      message: '已成立預約，老師會收到通知' });
   }
 
   // ----- 老師狀態（編號即可切換，未綁定設備也能用；狀態以編號存 D1，綁定後延續） -----
@@ -2403,8 +2711,8 @@ export async function handleBooking(req, env, ctx, url) {
     const from = isDate(body.from) ? S(body.from) : todayTp();
     const to = isDate(body.to) ? S(body.to) : addDays(from, 14);
     const [rows, locks, rest, work] = await Promise.all([
-      qAll(env, `SELECT * FROM bookings WHERE teacher_code=? AND status<>'cancelled'
-                 AND ((date>=? AND date<=?) OR (status='pending' AND date>=?))
+      qAll(env, `SELECT * FROM bookings WHERE teacher_code=? AND status IN ('pending','handled','suggested')
+                 AND ((date>=? AND date<=?) OR (status IN ('pending','suggested') AND date>=?))
                  ORDER BY date, time`, code, from, to, todayTp()),
       qAll(env, 'SELECT date, time FROM slot_locks WHERE teacher_code=? AND date>=? AND date<=? ORDER BY date, time', code, from, to),
       restDates(env, code, from, to),
@@ -2450,12 +2758,13 @@ export async function handleBooking(req, env, ctx, url) {
   if (path === '/api/booking/teacher/handle' || path === '/api/booking/teacher/cancel') {
     const id = S(body.id).trim();
     if (!id) return err(req, 'bad_params', '缺少預約 id');
+    await ensureBookingReplyColumns(env);
+    const booking = await q1(env,
+      `SELECT * FROM bookings WHERE id=? AND teacher_code=? AND status<>'cancelled'`, id, code);
+    if (!booking) return err(req, 'not_found', '查無此預約', 404);
     const cancel = path.endsWith('/cancel');
-    const r = await env.DB.prepare(
-      `UPDATE bookings SET status=?, handled_at=? WHERE id=? AND teacher_code=? AND status<>'cancelled'`)
-      .bind(cancel ? 'cancelled' : 'handled', now(), id, code).run();
-    if (!r.meta || r.meta.changes !== 1) return err(req, 'not_found', '查無此預約', 404);
-    return json(req, { ok: true, id, status: cancel ? 'cancelled' : 'handled',
+    const updated = await applyTeacherReply(env, booking, cancel ? 'cancelled' : 'ok');
+    return json(req, { ok: true, id, status: updated.status, booking: bookingOut(updated),
       unhandledCount: await unhandledCount(env, code) });
   }
   return json(req, { ok: false, error: 'not_found' }, 404);

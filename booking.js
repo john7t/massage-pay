@@ -1,4 +1,4 @@
-/* booking.js v1.0-083 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
+/* booking.js v1.0-084 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
    功能：頂部工作狀態滑動開關（沒做事藍 #0077D6 圓鈕左／做事中紅 #E53935 圓鈕右）、自約按鈕小紅點、
          右側自約改老點預約頁（未綁設備前進頁面都是綁自己設備頁；綁自己完成後
          頁面改預約頁，原設定頁收到預約頁最下面，老師端 Discord：1綁Discord 2認領此設備（既有通知APP綁定保留）；
@@ -1494,7 +1494,7 @@
           '<div class="tm">' + esc(b.time) + '<span class="sep">|</span>' + esc(endT) + '</div>' +
           '<div class="who"><div class="r1"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5"/></svg>' + esc(b.name) + (b.phone ? '<span class="ph">' + esc(bkFmtPhone(b.phone)) + '</span>' : '') + '</div>' +
           '<div class="r2"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.8 2.8 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>' + esc(itemTx(b.item)) + '</div>' +
-          (pend ? '<div class="pend" style="margin-top:6px">' + tx('待你確認後通知客人', 'Chờ bạn xác nhận rồi thông báo cho khách') + '</div>' : '') +
+          (pend ? '<div class="pend" style="margin-top:6px">' + tx('待你確認後通知客人', 'Chờ bạn xác nhận rồi thông báo cho khách') + '</div>' : b.status === 'suggested' ? '<div class="pend" style="margin-top:6px;color:#7c3aed">' + tx('已建議其他時間，等待客人回覆', 'Đã đề xuất giờ khác, chờ khách trả lời') + '</div>' : '') +
           '<div class="r3"><span class="tag">' + (b.source === 'guest' ? tx('客人送出', 'Khách gửi') : tx('自行輸入', 'Tự nhập')) + '</span>' +
           '<span class="acts2">' + (pend ? '<button type="button" class="tag" data-bkhandle="' + esc(b.id) + '" style="background:#06c755;color:#fff">' + tx('已確認', 'Đã xác nhận') + '</button>' : '') +
           '<button type="button" class="tag" data-bkcancel="' + esc(b.id) + '" style="background:#e8edf1;color:#7d8b96">' + tx('取消', 'Hủy') + '</button></span></div></div></div>';
