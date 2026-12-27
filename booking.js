@@ -1,4 +1,4 @@
-/* booking.js v1.0-080 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
+/* booking.js v1.0-081 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
    功能：頂部工作狀態滑動開關（沒做事藍 #0077D6 圓鈕左／做事中紅 #E53935 圓鈕右）、自約按鈕小紅點、
          右側自約改老點預約頁（未綁設備前進頁面都是綁自己設備頁；綁自己完成後
          頁面改預約頁，原設定頁收到預約頁最下面，老師端 Discord：1綁Discord 2認領此設備（既有通知APP綁定保留）；
@@ -1722,7 +1722,7 @@
     try { localStorage.setItem('onboard-active-auth-v1', JSON.stringify(
       { token: j.onboardToken, uid: j.uid || '', lang: lang || 'zh', expiresAt: Date.now() + 30 * 60000 })); } catch (e) {}
     try { var M = window.MP || {}; M.clearLineLogoutFlag && M.clearLineLogoutFlag();
-      if (j.uid && M.setMyLineUserId) M.setMyLineUserId(j.uid); } catch (e) {}
+      if (j.uid) { try { localStorage.setItem('my-line-userid', j.uid); } catch (e2) {} if (M.setMyLineUserId) M.setMyLineUserId(j.uid); } } catch (e) {}
   }
   function obLoadAuth() {
     try { var a = JSON.parse(localStorage.getItem('onboard-active-auth-v1') || 'null');
@@ -1763,7 +1763,7 @@
       if (j.ok) {
         obClearAuth(); obClearPending();
         if (j.syncToken) { try { localStorage.setItem('d1-sync-token', j.syncToken); } catch (e) {} }
-        try { var M = window.MP || {}; if (j.uid && M.setMyLineUserId) M.setMyLineUserId(j.uid); } catch (e) {}
+        try { var M = window.MP || {}; if (j.uid) { try { localStorage.setItem('my-line-userid', j.uid); } catch (e2) {} if (M.setMyLineUserId) M.setMyLineUserId(j.uid); } } catch (e) {}
         claimDevice(j.uid);
         return j;
       }
@@ -1870,8 +1870,11 @@
       '</div>';
     document.body.appendChild(wrap);
     var msg = wrap.querySelector('#obMsg'), pending = null, obClaim = '', checking = false, finished = false, regenerated = false, pendingRetries = 0;
-    /* 已綁定就直接完成、不產新碼（13 切回碼變新碼）：彈窗/設定入口（mode=index）
-       本機編號已知，產碼/重產前與 claim 異常時先以 D1 backupBound 校正。 */
+    /* 已綁定就直接完成、不產新碼（13 切回碼變新碼）：搬家彈窗（mode=index）
+       本機編號已知，產碼/重產前與 claim 異常時先以 D1 backupBound 校正。
+       設定頁入口（mode=settings）不可只憑編號已綁就關面板：本機尚無 uid 時
+       bind/status 不回 uid，面板會閃一下自動關閉、設定頁仍顯示未綁定（Chuan
+       2026-12-27）。設定頁必須產碼貼碼證明 LINE 身分，claim 才回 uid/syncToken。 */
     function statusBound() {
       if (mode !== 'index' || !code() || MOCK) return Promise.resolve(false);
       return api('/api/booking/bind/status', {}).then(function (j) {
@@ -1919,15 +1922,15 @@
           obClearPending();
           if (j.syncToken) { try { localStorage.setItem('d1-sync-token', j.syncToken); } catch (e) {} }
           try { var M = window.MP || {}; M.clearLineLogoutFlag && M.clearLineLogoutFlag();
-            if (j.uid && M.setMyLineUserId) M.setMyLineUserId(j.uid); } catch (e) {}
+            if (j.uid) { try { localStorage.setItem('my-line-userid', j.uid); } catch (e2) {} if (M.setMyLineUserId) M.setMyLineUserId(j.uid); } } catch (e) {}
           finish(j.code || '', T.okBound);
         } else if (j.ok && j.state === 'unbound') {
           obClearPending();
           obSaveAuth(j, lang);
-          finish('', mode === 'index' ? T.okNewIndex : T.okNew);
+          finish('', (mode === 'index' || mode === 'settings') ? T.okNewIndex : T.okNew);
         } else if (!j.ok && (j.error === 'claim_expired' || j.error === 'claim_not_found' || j.error === 'claim_used')) {
           /* claim 已被領取且本機已有驗證暫存：續下一步，不清暫存不重產 */
-          if (obLoadAuth()) { finish('', mode === 'index' ? T.okNewIndex : T.okNew); return; }
+          if (obLoadAuth()) { finish('', (mode === 'index' || mode === 'settings') ? T.okNewIndex : T.okNew); return; }
           /* 後端其實已綁定（webhook 已完成、claim 列異常）直接第3/4步，不重產新碼 */
           finishIfBound(function () {
             obClearPending();
@@ -2439,7 +2442,7 @@
     if (deviceSuperseded()) { obClearPending(); return; }
     obResumed = true;
     obFallback(p.lang || lbLang(), function (boundCode) {
-      if (p.mode === 'index') {
+      if (p.mode === 'index' || p.mode === 'settings') {
         if (boundCode && String(boundCode) === code()) { lbDone = true; lbUpload().then(function () { location.reload(); }); return; }
         if (boundCode) { obConflictPanel(code(), p.lang); return; }
         window.__onboardActiveBind(code(), settings().store || settings().storeSel || '', p.lang)
@@ -2469,13 +2472,13 @@
       if (boundCode && String(boundCode) !== code()) { finish(false, '', lbTexts(lg).conflict); return; }
       window.__onboardActiveBind(code(), settings().store || settings().storeSel || '', lg).then(function (j) {
         if (j && (j.ok || j.skipped)) {
-          var uid = ''; try { uid = localStorage.getItem('my-line-userid') || ''; } catch (e) {}
+          var uid = (j && j.uid) || ''; try { uid = uid || localStorage.getItem('my-line-userid') || ''; if (uid) localStorage.setItem('my-line-userid', uid); } catch (e) {}
           lbNoteWrite(code());
           bpStep('popup', { step: 'done', done: true, navStep: 4 });
           lbUpload().then(function () { finish(true, uid); });
         } else finish(false, '', (j && j.message) || lbTexts(lg).fail);
       });
-    }, 'index');
+    }, 'settings');
   };
   window.__syncLineBoundFromD1 = function () {
     /* 開設定頁校正：已被其他環境換綁/主動登出時不自動綁回，等使用者主動登入 */
