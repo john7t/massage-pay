@@ -419,6 +419,7 @@ function Onboarding({
   var [codeCheck, setCodeCheck] = useState(null);
   var [gender, setGender] = useState(() => pending && pending.gender || '');
   var [shift, setShift] = useState(() => pending && pending.shift || '');
+  var [nation, setNation] = useState(() => pending && pending.nation || '');
   var [workStart, setWorkStart] = useState(() => pending && pending.workStart || nextHalfHour());
   var [workEnd, setWorkEnd] = useState(() => pending && pending.workEnd || addHalfHourTime(nextHalfHour(), 12));
   var [workEndTouched, setWorkEndTouched] = useState(false);
@@ -447,7 +448,7 @@ function Onboarding({
   useEffect(() => {
     if (mode !== 'new') return;
     savePending({
-      mode: 'new', step: 'form', code, lang, store, gender, shift, workStart, workEnd, agreed, email,
+      mode: 'new', step: 'form', code, lang, store, gender, shift, nation, workStart, workEnd, agreed, email,
       updatedAt: Date.now()
     });
     try {
@@ -455,7 +456,7 @@ function Onboarding({
         step: 'form', formCode: code, store, agreed
       });
     } catch (_e) {}
-  }, [mode, code, lang, store, gender, shift, workStart, workEnd, agreed, email]);
+  }, [mode, code, lang, store, gender, shift, nation, workStart, workEnd, agreed, email]);
   useEffect(() => {
     loadStores().then(s => {
       setStores(s);
@@ -587,6 +588,7 @@ function Onboarding({
     workStart,
     workEnd,
     shift,
+    nation,
     lockPwd: pwd
   }, extra || {});
   var autoBackupIfLineBound = settings => {
@@ -598,6 +600,7 @@ function Onboarding({
           store: settings.store || '',
           gender: settings.gender || '',
           shift: settings.shift || '',
+          nation: settings.nation || '',
           workStart: settings.workStart || '',
           workEnd: settings.workEnd || ''
         });
@@ -635,7 +638,7 @@ function Onboarding({
     doActivate(baseSettings());
   };
   var pinOk = isValidPin(pwd);
-  var canSubmitNew = HIDE_COMPANY_FEATURES ? codeCheck === 'new' && code.trim() && agreed : codeCheck === 'new' && code.trim() && gender && shift && workStart && workEnd && pinOk && pwd === pwd2 && agreed;
+  var canSubmitNew = HIDE_COMPANY_FEATURES ? codeCheck === 'new' && code.trim() && gender && shift && nation && workStart && workEnd && agreed : codeCheck === 'new' && code.trim() && gender && shift && workStart && workEnd && pinOk && pwd === pwd2 && agreed;
   var toggleField = f => setActiveField(a => a === f ? '' : f);
   var goChoice = () => {
     clearPending();
@@ -1124,7 +1127,7 @@ function Onboarding({
     className: "w-full py-2.5 rounded-xl bg-white/[0.05] text-gray-400 text-sm font-semibold"
   }, t.backToChoice));
   var OB_CSS = `.ob-line{background:#fff !important;color:#111}.ob-line .text-gray-100,.ob-line .text-gray-200{color:#111 !important}.ob-line .text-gray-300{color:#333 !important}.ob-line .text-gray-400{color:#6b6b70 !important}.ob-line .text-gray-500{color:#8e8e93 !important}.ob-line .text-gray-600{color:#a8a8ae !important}.ob-line [class*="bg-white/["]{background-color:#f5f6f7 !important}.ob-line [class*="border-white"]{border-color:#e5e5e5 !important}.ob-line [class*="bg-amber-600"]{background-color:#06c755 !important;color:#fff !important}.ob-line .text-amber-300,.ob-line .text-amber-400{color:#06a847 !important}.ob-line .text-amber-300\\/90{color:#06a847 !important}.ob-line .text-red-400,.ob-line [class*="text-red-400"]{color:#e5352b !important}.ob-line .text-emerald-500{color:#06a847 !important}.ob-line input,.ob-line select{color:#111 !important;background:#fff !important;border-color:#e5e5e5 !important}.ob-line [class*="bg-gray-900"]{background:#fff !important}.ob-line [class*="border-white/[0.2]"]{border-color:#c4c4c8 !important}.ob-line .text-white{color:#fff !important}.ob-line button[disabled]{background:#e9e9ec !important;color:#a8a8ae !important}.ob-line .ob-card{background:#f5f6f7 !important}.ob-line .ob-green{color:#06c755 !important}.ob-line [class*="bg-emerald-600"]{background-color:#06c755 !important}`;
-  var obReason = !canSubmitNew && !checking ? !code.trim() || code.length < 3 ? lang === 'zh' ? '請先輸入 3 碼老師編號' : 'Hãy nhập mã 3 chữ số' : !agreed ? lang === 'zh' ? '還差:勾選「我已閱讀以上說明」' : 'Còn thiếu: tích "Tôi đã đọc các hướng dẫn trên"' : '' : '';
+  var obReason = !canSubmitNew && !checking ? !code.trim() || code.length < 3 ? lang === 'zh' ? '請先輸入 3 碼老師編號' : 'Hãy nhập mã 3 chữ số' : !(gender && shift && nation && workStart && workEnd) ? lang === 'zh' ? '還差:班別／性別／國籍／上牌／下牌時間' : 'Còn thiếu: ca làm / giới tính / quốc tịch / giờ lên / giờ xuống' : !agreed ? lang === 'zh' ? '還差:勾選「我已閱讀以上說明」' : 'Còn thiếu: tích "Tôi đã đọc các hướng dẫn trên"' : '' : '';
   return React.createElement("div", {
     className: "ob-line min-h-screen flex items-center justify-center p-6 bg-gray-950"
   }, React.createElement("style", null, OB_CSS), React.createElement("div", {
@@ -1222,7 +1225,7 @@ function Onboarding({
     }, stores.map(s => React.createElement("option", {
       key: s,
       value: s
-    }, s)))), !HIDE_COMPANY_FEATURES && React.createElement("div", null, React.createElement("label", {
+    }, s)))), React.createElement("div", null, React.createElement("label", {
       className: "text-sm text-gray-400 mb-1.5 block"
     }, t.gender), React.createElement("div", {
       className: "grid grid-cols-2 gap-2"
@@ -1230,19 +1233,27 @@ function Onboarding({
       key: g,
       onClick: () => setGender(g),
       className: `py-3 rounded-xl text-sm font-semibold transition-all ${gender === g ? 'bg-amber-600 text-white' : 'bg-white/[0.04] text-gray-500'}`
-    }, l)))), !HIDE_COMPANY_FEATURES && React.createElement("div", null, React.createElement("label", {
+    }, l)))), React.createElement("div", null, React.createElement("label", {
       className: "text-sm text-gray-400 mb-1.5 block"
-    }, t.shiftLabel), React.createElement("div", {
+    }, lang === 'zh' ? '國籍' : 'Quốc tịch'), React.createElement("div", {
+      className: "grid grid-cols-3 gap-2"
+    }, [['TW', lang === 'zh' ? '台灣' : 'Đài Loan'], ['CN', lang === 'zh' ? '中國' : 'Trung Quốc'], ['VN', lang === 'zh' ? '越南' : 'Việt Nam']].map(([nv, l]) => React.createElement("button", {
+      key: nv,
+      onClick: () => setNation(nv),
+      className: `py-3 rounded-xl text-sm font-semibold transition-all ${nation === nv ? 'bg-amber-600 text-white' : 'bg-white/[0.04] text-gray-500'}`
+    }, l)))), React.createElement("div", null, React.createElement("label", {
+      className: "text-sm text-gray-400 mb-1.5 block"
+    }, t.shiftLabel || t.shift), React.createElement("div", {
       className: "grid grid-cols-2 gap-2"
     }, [['day', t.shiftDay], ['night', t.shiftNight]].map(([sv, l]) => React.createElement("button", {
       key: sv,
       onClick: () => setShift(sv),
       className: `py-3 rounded-xl text-sm font-semibold transition-all ${shift === sv ? 'bg-amber-600 text-white' : 'bg-white/[0.04] text-gray-500'}`
-    }, l)))), !HIDE_COMPANY_FEATURES && React.createElement("div", {
+    }, l)))), React.createElement("div", {
       className: "grid grid-cols-2 gap-2"
     }, React.createElement("div", null, React.createElement("label", {
       className: "text-sm text-gray-400 mb-1.5 block"
-    }, t.workStart), React.createElement("select", {
+    }, lang === 'zh' ? '上牌時間' : 'Giờ lên ca'), React.createElement("select", {
       value: workStart,
       onChange: e => onWorkStartChange(e.target.value),
       className: "w-full bg-white/[0.06] border border-white/[0.08] rounded-xl px-2 py-3.5 text-base text-center text-gray-100 focus:outline-none focus:border-amber-500 appearance-none"
@@ -1251,7 +1262,7 @@ function Onboarding({
       value: o
     }, o)))), React.createElement("div", null, React.createElement("label", {
       className: "text-sm text-gray-400 mb-1.5 block"
-    }, t.workEnd), React.createElement("select", {
+    }, lang === 'zh' ? '下牌時間' : 'Giờ xuống ca'), React.createElement("select", {
       value: workEnd,
       onChange: e => onWorkEndChange(e.target.value),
       className: "w-full bg-white/[0.06] border border-white/[0.08] rounded-xl px-2 py-3.5 text-base text-center text-gray-100 focus:outline-none focus:border-amber-500 appearance-none"
