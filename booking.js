@@ -1,4 +1,4 @@
-/* booking.js v1.0-065 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
+/* booking.js v1.0-066 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
    功能：頂部工作狀態滑動開關（沒做事藍 #0077D6 圓鈕左／做事中紅 #E53935 圓鈕右）、自約按鈕小紅點、
          右側自約改老點預約頁（未綁設備前進頁面都是綁自己設備頁；綁自己完成後
          頁面改預約頁，原設定頁收到預約頁最下面，老師端 TG-only：1綁TG 2認領此設備；
@@ -663,8 +663,8 @@
         '<h1 style="font-size:21px;margin-top:10px">' + tx('老點預約官方帳號', 'Tài khoản chính thức đặt lịch khách quen') + '</h1>' +
         '<div class="sub">' + tx('客人透過 LINE 官方帳號預約，不用加老師私人 LINE。', 'Khách đặt lịch qua tài khoản LINE chính thức, không cần thêm LINE riêng của giáo viên.') + '</div>' +
         '<div class="oaSec">' + tx('目前使用的官方帳號', 'Tài khoản đang dùng') + '</div>' +
-        '<div class="oaBox"><div class="oaRow"><div class="oaGrow"><div class="oaT">' + tx('雲心閣官方帳號', 'Tài khoản chính thức Yun Xin Ge') + '</div>' +
-        '<div class="sub">' + tx('客人加雲心閣官方帳號，要輸入配對碼才知道預約哪位老師。', 'Khách thêm tài khoản Yun Xin Ge và nhập mã ghép cặp để biết đặt giáo viên nào.') + '</div></div>' +
+        '<div class="oaBox"><div class="oaRow"><div class="oaGrow"><div class="oaT">' + tx('122自建官方帳號', 'Tài khoản chính thức tự tạo của 122') + '</div>' +
+        '<div class="sub">' + tx('客人加122自建官方帳號，要輸入配對碼才知道預約哪位老師。', 'Khách thêm tài khoản tự tạo của 122 và nhập mã ghép cặp để biết đặt giáo viên nào.') + '</div></div>' +
         '<span class="oaBadge">' + tx('使用中', 'Đang dùng') + '</span></div></div>' +
         '<div class="oaSec">' + tx('改用我自己的官方帳號', 'Dùng tài khoản chính thức của tôi') + '</div>' +
         '<div class="oaBox sel"><div class="oaRow"><div class="oaGrow"><div class="oaT">' + tx('老師自建官方帳號', 'Tài khoản chính thức của giáo viên') + '</div>' +
@@ -678,10 +678,10 @@
         '<div class="step"><div class="num">3</div><div><span>' + tx('在 App 內建立個人的 LINE 官方帳號，填帳號名稱等資料完成建立', 'Tạo tài khoản LINE chính thức cá nhân trong App, điền tên tài khoản và hoàn tất') + '</span></div></div>' +
         '<div class="warn" style="margin:12px 0;max-width:none">' + tx('注意：LINE Developers 網頁無法建立新的官方帳號，一定要先在官方帳號 App 內建立好，下一步才去開 Messaging API。', 'Lưu ý: Trang LINE Developers không tạo được tài khoản chính thức mới, phải tạo trước trong App rồi mới bật Messaging API ở bước sau.') + '</div>' +
         '<button class="btn green" id="bkOaStart">' + tx('我已建立官方帳號，下一步開啟 Messaging API', 'Đã tạo tài khoản, bước sau bật Messaging API') + '</button>' +
-        '<div class="sub" style="margin-top:9px">' + tx('沒有申請也沒關係，維持雲心閣官方帳號＋配對碼，老點預約照常使用。', 'Không đăng ký cũng không sao, vẫn dùng tài khoản Yun Xin Ge + mã ghép cặp như cũ.') + '</div></div>' +
+        '<div class="sub" style="margin-top:9px">' + tx('沒有申請也沒關係，維持122自建官方帳號＋配對碼，老點預約照常使用。', 'Không đăng ký cũng không sao, vẫn dùng tài khoản tự tạo của 122 + mã ghép cặp như cũ.') + '</div></div>' +
         '<div class="warn" style="margin:12px 0 0;max-width:none">' + tx('免費即可。之後開啟 Messaging API 與 LINE Developers，都用同一個 LINE 帳號登入。', 'Miễn phí. Sau này bật Messaging API và vào LINE Developers đều đăng nhập bằng cùng tài khoản LINE.') + '</div>' +
         '<div class="oaSec">' + tx('客人要不要配對？', 'Khách có cần ghép cặp không?') + '</div>' +
-        '<div class="oaBox"><table class="oaTable"><tr><th></th><th>' + tx('雲心閣帳號', 'Tài khoản Yun Xin Ge') + '</th><th>' + tx('老師自建帳號', 'Tài khoản giáo viên') + '</th></tr>' +
+        '<div class="oaBox"><table class="oaTable"><tr><th></th><th>' + tx('122自建帳號', 'Tài khoản tự tạo của 122') + '</th><th>' + tx('老師自建帳號', 'Tài khoản giáo viên') + '</th></tr>' +
         '<tr><td><b>' + tx('識別老師', 'Nhận diện giáo viên') + '</b></td><td>' + tx('靠配對碼', 'Bằng mã ghép cặp') + '</td><td>' + tx('加好友就知道', 'Thêm bạn là biết') + '</td></tr>' +
         '<tr><td><b>' + tx('配對碼', 'Mã ghép cặp') + '</b></td><td>' + tx('需要', 'Cần') + '</td><td><b style="color:#15803d">' + tx('免配對碼', 'Không cần mã') + '</b></td></tr>' +
         '<tr><td><b>' + tx('擋陌生人', 'Chặn người lạ') + '</b></td><td>' + tx('沒碼不能預約', 'Không mã không đặt được') + '</td><td>' + tx('首次預約老師確認', 'Lần đầu giáo viên xác nhận') + '</td></tr></table></div>';
@@ -806,7 +806,7 @@
         '<tr><td><b>' + tx('討論', 'Thảo luận') + '</b></td><td>—</td><td>' + tx('共同討論頻道', 'Kênh thảo luận chung') + '</td></tr>' +
         '<tr><td><b>' + tx('綁定', 'Liên kết') + '</b></td><td>' + tx('邀請連結附參數', 'Liên kết mời kèm thông tin') + '</td><td>' + tx('邀請連結附參數', 'Liên kết mời kèm thông tin') + '</td></tr></table>' +
         '<div class="warn" style="margin:12px 0 0;max-width:none">' + tx('Discord 方案尚未開放，現在先用方案一通知APP；開放後這裡會出現你的專屬邀請連結。', 'Phương án Discord chưa mở, hiện dùng phương án 1 APP thông báo; khi mở sẽ hiện liên kết mời riêng của bạn tại đây.') + '</div></div>' +
-        '<div class="warn" style="margin:12px 0 0;max-width:none">' + tx('官方帳號後端介接尚未開放，完成頁仍是 UI 預覽；通知APP綁定是真的，綁好之後雲心閣官方帳號的老點預約通知也會送到你的通知APP。', 'Kết nối hệ thống tài khoản chính thức chưa mở, trang hoàn tất vẫn là xem trước UI; liên kết APP thông báo là thật.') + '</div>' +
+        '<div class="warn" style="margin:12px 0 0;max-width:none">' + tx('官方帳號後端介接尚未開放，完成頁仍是 UI 預覽；通知APP綁定是真的，綁好之後122自建官方帳號的老點預約通知也會送到你的通知APP。', 'Kết nối hệ thống tài khoản chính thức chưa mở, trang hoàn tất vẫn là xem trước UI; liên kết APP thông báo là thật.') + '</div>' +
         '<button class="btn" id="bkOaPreviewDone">' + tx('預覽完成頁（後端尚未介接）', 'Xem trước trang hoàn tất (hệ thống chưa kết nối)') + '</button>' +
         '<button class="btn ghost" id="bkOaBack">' + tx('返回', 'Quay lại') + '</button>';
     } else {
@@ -830,8 +830,8 @@
         '<div class="f">' + tx('老師通知APP<br>收到通知', 'APP giáo viên<br>nhận thông báo') + '</div></div>' +
         '<div class="sub" style="margin-top:9px">' + tx('送出不代表訂位成功，老師跟櫃台確認後再回覆客人。推播額度算老師自己官方帳號的免費額度；客人 Rich Menu 用老師帳號的選單。', 'Gửi đi không có nghĩa đặt thành công, giáo viên xác nhận với quầy rồi trả lời khách. Hạn mức thông báo tính theo tài khoản của giáo viên.') + '</div></div>' +
         '<button class="btn ghost" id="bkOaBack">' + tx('返回教學頁', 'Quay lại hướng dẫn') + '</button>' +
-        '<button class="btn ghost" id="bkOaReset">' + tx('停用，改回雲心閣官方帳號（恢復配對碼）', 'Tắt, quay lại tài khoản Yun Xin Ge (khôi phục mã ghép cặp)') + '</button>' +
-        '<div class="sub" style="text-align:center;margin-top:9px">' + tx('未申請自建帳號的老師，維持雲心閣官方帳號＋配對碼不變', 'Giáo viên chưa đăng ký vẫn dùng tài khoản Yun Xin Ge + mã ghép cặp') + '</div>';
+        '<button class="btn ghost" id="bkOaReset">' + tx('停用，改回122自建官方帳號（恢復配對碼）', 'Tắt, quay lại tài khoản tự tạo của 122 (khôi phục mã ghép cặp)') + '</button>' +
+        '<div class="sub" style="text-align:center;margin-top:9px">' + tx('未申請自建帳號的老師，維持122自建官方帳號＋配對碼不變', 'Giáo viên chưa đăng ký vẫn dùng tài khoản tự tạo của 122 + mã ghép cặp') + '</div>';
     }
     el.innerHTML = h;
     ['channelId','channelSecret','botBasicId','accessToken'].forEach(function (id) {
@@ -1421,7 +1421,7 @@
   function loadPair() {
     var el = document.getElementById('bkPair'); if (!el) return;
     el.innerHTML = '<div class="step"><div class="num">✓</div><div><b>' + tx('客人配對碼／QRcode', 'Mã ghép cặp khách / QRcode') + '</b><span>' + tx('客人掃 QR 加官方帳號，再輸入配對碼配對 ', 'Khách quét QR thêm tài khoản chính thức, rồi nhập mã ghép cặp với giáo viên ') + esc(code()) + tx(' 老師', '') + '</span></div></div>' +
-      qrHtml(OA_QR, tx('雲心閣 LINE 官方帳號 QRcode<br>客人掃描加入官方帳號<br>（QR 由加好友連結產生，待確認官方 QR 真圖）', 'QRcode tài khoản LINE chính thức Yun Xin Ge<br>Khách quét để thêm tài khoản chính thức<br>(QR tạo từ liên kết thêm bạn, chờ xác nhận ảnh QR chính thức)')) +
+      qrHtml(OA_QR, tx('122自建 LINE 官方帳號 QRcode<br>客人掃描加入官方帳號<br>（QR 由加好友連結產生，待確認官方 QR 真圖）', 'QRcode tài khoản LINE chính thức tự tạo của 122<br>Khách quét để thêm tài khoản chính thức<br>(QR tạo từ liên kết thêm bạn, chờ xác nhận ảnh QR chính thức)')) +
       '<button class="btn ghost" id="bkGenPair">' + tx('顯示客人配對碼', 'Hiển thị mã ghép cặp khách') + '</button><div id="bkPairBox"></div><div id="bkGuestCount"></div>';
     renderGuestCount();
     var savedPair = bpGet('pair');
