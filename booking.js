@@ -1,4 +1,4 @@
-/* booking.js v1.0-068 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
+/* booking.js v1.0-069 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
    功能：頂部工作狀態滑動開關（沒做事藍 #0077D6 圓鈕左／做事中紅 #E53935 圓鈕右）、自約按鈕小紅點、
          右側自約改老點預約頁（未綁設備前進頁面都是綁自己設備頁；綁自己完成後
          頁面改預約頁，原設定頁收到預約頁最下面，老師端 TG-only：1綁TG 2認領此設備；
@@ -192,7 +192,7 @@
         reclaim: confirm, expiresAt: Date.now() + 582000, ttlSec: 600 };
     }
     if (path === '/api/booking/teacher/booking-enabled') { mockState.bookingEnabled = body.enabled !== false; return { ok: true, code: code() || '122', bookingEnabled: mockState.bookingEnabled }; }
-    if (path === '/api/booking/bind/status') return { ok: true, code: code() || '122', lineBound: mockState.lineBound, tgBound: mockState.tgBound, deviceBound: mockState.deviceBound, everDeviceBound: mockState.everDeviceBound, deviceLabel: mockState.deviceBound ? '已綁定設備' : '未綁定設備', guestCount: mockState.pairedGuests, pairCode: '01224839', status: st, unhandledCount: mockState.pending, bookingEnabled: mockState.bookingEnabled !== false, discordBound: !!mockState.discordBound, discordConfigured: true, discordChannel: mockState.discordBound ? (code() || '122') + '-預約通知' : '' };
+    if (path === '/api/booking/bind/status') return { ok: true, code: code() || '122', lineBound: mockState.lineBound, tgBound: mockState.tgBound, deviceBound: mockState.deviceBound, everDeviceBound: mockState.everDeviceBound, deviceLabel: mockState.deviceBound ? '已綁定設備' : '未綁定設備', guestCount: mockState.pairedGuests, pairCode: '01224839', status: st, unhandledCount: mockState.pending, bookingEnabled: mockState.bookingEnabled !== false, discordBound: !!mockState.discordBound, discordConfigured: true, discordChannel: mockState.discordBound ? (code() || '122') + '-通知頻道' : '' };
     if (path === '/api/booking/bind/tg-invite') return { ok: true, code: code() || '122', param: 'bind_122_7K2P9xQwEr', manualCode: 'TG-7K2P9X', url: 'https://t.me/messaget_tw_bot?start=bind_122_7K2P9xQwEr', expiresAt: Date.now() + 582000, ttlSec: 600 };
     if (path === '/api/booking/bind/discord-invite') return { ok: true, code: code() || '122', url: 'https://discord.com/oauth2/authorize?client_id=mock&response_type=code&scope=identify%20guilds.join&state=dc_mock', expiresAt: Date.now() + 582000, ttlSec: 600 };
     if (path === '/api/booking/bind/tg-device-code') return { ok: true, code: code() || '122', sent: true, expiresAt: Date.now() + 582000, ttlSec: 600 };
@@ -813,7 +813,7 @@
         '</div>' +
         '<div class="oaSec">' + tx('方案二：改用 Discord 收通知', 'Phương án 2: Dùng Discord nhận thông báo') + '</div>' +
         '<div class="oaBox dc"><div class="oaRow"><div class="oaGrow"><div class="oaT">' + tx('用 Discord 收預約通知', 'Dùng Discord nhận thông báo đặt lịch') + '</div>' +
-        '<div class="sub">' + tx('每位老師有自己的私人頻道，客人預約只發到你那一頁；另有共同討論頻道，可以跟有用自己官方帳號的老師一起討論需求、新功能與問題。', 'Mỗi giáo viên có kênh riêng, đặt lịch của khách chỉ gửi vào kênh của bạn; còn có kênh thảo luận chung để bàn nhu cầu, tính năng mới và vấn đề với các giáo viên dùng tài khoản chính thức riêng.') + '</div></div>' +
+        '<div class="sub">' + tx('每位老師有自己的私人頻道（如 122-通知頻道），客人預約只發到你那一頁；討論區依店家分 4 個（如龍山寺討論區），依你的店別加入，跟同店有用自己官方帳號的老師一起討論需求、新功能與問題。', 'Mỗi giáo viên có kênh riêng (ví dụ 122-通知頻道), đặt lịch của khách chỉ gửi vào kênh của bạn; khu thảo luận chia theo 4 cửa hàng (ví dụ 龍山寺討論區), bạn tham gia theo cửa hàng của mình.') + '</div></div>' +
         (bind.discordBound ? '<span class="oaBadge y">' + tx('已綁定', 'Đã liên kết') + '</span>'
           : '<span class="oaBadge y">' + tx('已開放', 'Đã mở') + '</span>') + '</div>' +
         '<div class="step"><div class="num">1</div><div><span>' + tx('下載 Discord，註冊一個帳號登入；已安裝可跳過', 'Tải Discord, đăng ký tài khoản và đăng nhập; đã cài thì bỏ qua') + '</span></div></div>' +
@@ -821,7 +821,7 @@
         '<a class="btn ghostDc" target="_blank" rel="noopener" href="https://play.google.com/store/apps/details?id=com.discord">' + tx('Android 下載 Discord', 'Tải Discord Android') + '</a></div>' +
         '<div class="step"><div class="num">2</div><div><span>' + tx('開啟你的專屬邀請連結：連結附你的個人參數，授權加入的同時完成綁定編號，系統自動幫你開好私人頻道，不用自己建', 'Mở liên kết mời riêng: liên kết kèm thông tin cá nhân, ủy quyền tham gia đồng thời liên kết mã, hệ thống tự mở kênh riêng cho bạn') + '</span></div></div>' +
         (bind.discordBound
-          ? '<div class="oaGood">✅ ' + tx('Discord 已綁定，你的私人頻道：', 'Discord đã liên kết, kênh riêng của bạn: ') + '<b>🔒 #' + esc(bind.discordChannel || (c + '-預約通知')) + '</b><br>' +
+          ? '<div class="oaGood">✅ ' + tx('Discord 已綁定，你的私人頻道：', 'Discord đã liên kết, kênh riêng của bạn: ') + '<b>🔒 #' + esc(bind.discordChannel || (c + '-通知頻道')) + '</b><br>' +
             tx('客人送預約會通知到這個頻道並 @ 你。', 'Khách gửi đặt lịch sẽ thông báo vào kênh này và @ bạn.') + '</div>'
           : bind.discordInviteUrl
           ? '<div class="linkbox">' + esc(bind.discordInviteUrl) + '</div>' +
@@ -835,12 +835,12 @@
         '<div class="oaSec">' + tx('加入後你會看到', 'Sau khi tham gia bạn sẽ thấy') + '</div>' +
         '<table class="oaTable">' +
         '<tr><td><b>🔒 ' + tx('你的私人頻道', 'Kênh riêng của bạn') + '</b></td><td>' + tx('只有你和管理者看得到；客人預約、確認老點都發在這裡，不會發到討論頻道', 'Chỉ bạn và quản lý thấy; đặt lịch của khách và xác nhận khách quen đều gửi tại đây, không gửi vào kênh thảo luận') + '</td></tr>' +
-        '<tr><td><b># ' + tx('討論頻道', 'Kênh thảo luận') + '</b></td><td>' + tx('跟其他自建官方帳號的老師一起討論需求、新功能、問題', 'Thảo luận nhu cầu, tính năng mới, vấn đề với các giáo viên khác') + '</td></tr>' +
+        '<tr><td><b># ' + tx('店別討論區', 'Khu thảo luận cửa hàng') + '</b></td><td>' + tx('依店家分 4 個（龍山寺討論區／東門討論區／古亭討論區／公館討論區），你只進自己店的，跟同店自建官方帳號的老師討論需求、新功能、問題', 'Chia theo 4 cửa hàng, bạn chỉ vào khu của cửa hàng mình') + '</td></tr>' +
         '<tr><td><b># ' + tx('公告', 'Thông báo') + '</b></td><td>' + tx('系統更新與重要通知', 'Cập nhật hệ thống và thông báo quan trọng') + '</td></tr></table>' +
         '<div class="oaSec">' + tx('跟通知APP的差別', 'Khác với APP thông báo') + '</div>' +
         '<table class="oaTable"><tr><th></th><th>' + tx('通知APP', 'APP thông báo') + '</th><th>Discord</th></tr>' +
         '<tr><td><b>' + tx('預約通知', 'Thông báo đặt lịch') + '</b></td><td>' + tx('私人對話', 'Trò chuyện riêng') + '</td><td>' + tx('私人頻道', 'Kênh riêng') + '</td></tr>' +
-        '<tr><td><b>' + tx('討論', 'Thảo luận') + '</b></td><td>—</td><td>' + tx('共同討論頻道', 'Kênh thảo luận chung') + '</td></tr>' +
+        '<tr><td><b>' + tx('討論', 'Thảo luận') + '</b></td><td>—</td><td>' + tx('店別討論區', 'Khu thảo luận cửa hàng') + '</td></tr>' +
         '<tr><td><b>' + tx('綁定', 'Liên kết') + '</b></td><td>' + tx('邀請連結附參數', 'Liên kết mời kèm thông tin') + '</td><td>' + tx('邀請連結附參數', 'Liên kết mời kèm thông tin') + '</td></tr></table>' +
         '<div class="note">' + tx('Discord 與通知APP可以同時綁，客人預約兩個都會通知；只想用一個也可以。', 'Discord và APP thông báo có thể liên kết cùng lúc, đặt lịch sẽ thông báo cả hai; chỉ dùng một cũng được.') + '</div></div>' +
         '<div class="warn" style="margin:12px 0 0;max-width:none">' + tx('官方帳號後端介接尚未開放，完成頁仍是 UI 預覽；通知APP綁定是真的，綁好之後122自建官方帳號的老點預約通知也會送到你的通知APP。', 'Kết nối hệ thống tài khoản chính thức chưa mở, trang hoàn tất vẫn là xem trước UI; liên kết APP thông báo là thật.') + '</div>' +

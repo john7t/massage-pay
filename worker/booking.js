@@ -968,7 +968,12 @@ async function discordApi(env, path, opts = {}) {
 async function ensurePrivateChannel(env, code, userId, existingId) {
   if (existingId) {
     const cur = await discordApi(env, '/channels/' + existingId);
-    if (cur.ok && cur.data && cur.data.id) return existingId;
+    if (cur.ok && cur.data && cur.data.id) {
+      if (S(cur.data.name) !== `${code}-通知頻道`)
+        await discordApi(env, '/channels/' + existingId,
+          { method: 'PATCH', body: { name: `${code}-通知頻道` } });
+      return existingId;
+    }
   }
   const allow = String(DC_VIEW | DC_SEND | DC_HISTORY | DC_EMBED);
   const overwrites = [
@@ -979,19 +984,66 @@ async function ensurePrivateChannel(env, code, userId, existingId) {
     overwrites.push({ id: S(env.DISCORD_APPLICATION_ID), type: 1, allow: String(DC_VIEW | DC_SEND | DC_HISTORY | DC_EMBED | 16) });
   const r = await discordApi(env, `/guilds/${env.DISCORD_GUILD_ID}/channels`, {
     method: 'POST',
-    body: { name: `${code}-預約通知`, type: 0,
+    body: { name: `${code}-通知頻道`, type: 0,
       topic: `${code} 號老師私人預約通知（老師自建通知，非店家官方帳號）`,
       permission_overwrites: overwrites } });
   return r.ok && r.data && r.data.id ? S(r.data.id) : '';
 }
-async function ensureCommonChannels(env) {
-  const list = await discordApi(env, `/guilds/${env.DISCORD_GUILD_ID}/channels`);
-  if (!list.ok || !Array.isArray(list.data)) return;
-  const names = new Set(list.data.map(c => S(c.name)));
-  for (const name of ['公告', '討論-需求與新功能', '問題回報'])
-    if (!names.has(name))
+const DC_STORES = ['龍山寺店', '東門店', '古亭店', '公館店'];
+const dcStoreChannel = store => S(store).replace(/店$/, '') + '討論區';
+// 討論區依店家 4 個（Chuan 2026-12-27）：每店一個身分組＋討論頻道（龍山寺討論區…），
+// 頻道只給該店身分組看，不同身分進不同店；公告/問題回報全員共同。
+async function ensureStoreDiscussions(env) {
+  const out = {};
+  const [rolesR, chansR] = await Promise.all([
+    discordApi(env, `/guilds/${env.DISCORD_GUILD_ID}/roles`),
+    discordApi(env, `/guilds/${env.DISCORD_GUILD_ID}/channels`)]);
+  const roles = rolesR.ok && Array.isArray(rolesR.data) ? rolesR.data : [];
+  const chans = chansR.ok && Array.isArray(chansR.data) ? chansR.data : [];
+  const chanNames = new Set(chans.map(c => S(c.name)));
+  for (const name of ['公告', '問題回報'])
+    if (!chanNames.has(name))
       await discordApi(env, `/guilds/${env.DISCORD_GUILD_ID}/channels`,
         { method: 'POST', body: { name, type: 0 } });
+  for (const store of DC_STORES) {
+    let role = roles.find(r => S(r.name) === store);
+    if (!role) {
+      const rr = await discordApi(env, `/guilds/${env.DISCORD_GUILD_ID}/roles`,
+        { method: 'POST', body: { name: store, mentionable: false } });
+      role = rr.ok ? rr.data : null;
+    }
+    if (!role || !role.id) continue;
+    out[store] = S(role.id);
+    const chName = dcStoreChannel(store);
+    if (!chanNames.has(chName)) {
+      const allow = String(DC_VIEW | DC_SEND | DC_HISTORY | DC_EMBED);
+      const overwrites = [
+        { id: S(env.DISCORD_GUILD_ID), type: 0, deny: String(DC_VIEW) },
+        { id: S(role.id), type: 0, allow }];
+      if (env.DISCORD_APPLICATION_ID)
+        overwrites.push({ id: S(env.DISCORD_APPLICATION_ID), type: 1, allow });
+      await discordApi(env, `/guilds/${env.DISCORD_GUILD_ID}/channels`, {
+        method: 'POST',
+        body: { name: chName, type: 0,
+          topic: `${store}老師討論區：需求、新功能與問題（老師自建通知，非店家官方帳號）`,
+          permission_overwrites: overwrites } });
+    }
+  }
+  return out;
+}
+// 老師可進的店：本店；區經理以上/管理者全店（以已綁 LINE uid 查 s2_mgrs）
+async function discordStoresFor(env, code, store) {
+  const mine = DC_STORES.includes(S(store)) ? [S(store)] : [];
+  try {
+    const uid = await boundUidByCode(env, code);
+    if (uid) {
+      const admins = S(env.S2_ADMIN_IDS).split(',').map(x => x.trim()).filter(Boolean);
+      const mgr = await q1(env, 'SELECT level FROM s2_mgrs WHERE lineUserId=?', uid);
+      const idx = mgr ? BP_LEVELS.indexOf(mgr.level) : -1;
+      if (admins.includes(uid) || idx >= 4) return [...DC_STORES];
+    }
+  } catch (_e) {}
+  return mine;
 }
 async function discordSend(env, channelId, content, userId) {
   const r = await discordApi(env, `/channels/${channelId}/messages`, {
@@ -1077,15 +1129,25 @@ async function discordCallback(req, env, url) {
     ON CONFLICT(code) DO UPDATE SET discord_user_id=excluded.discord_user_id,
       username=excluded.username, channel_id=excluded.channel_id, updated_at=excluded.updated_at`)
     .bind(teacherCode, userId, username, channelId, t, t).run();
-  await ensureCommonChannels(env);
+  const roleByStore = await ensureStoreDiscussions(env);
+  const info = await teacherInfo(env, teacherCode);
+  const myStores = await discordStoresFor(env, teacherCode, info ? info.store : '');
+  for (const store of myStores)
+    if (roleByStore[store])
+      await discordApi(env,
+        `/guilds/${env.DISCORD_GUILD_ID}/members/${userId}/roles/${roleByStore[store]}`,
+        { method: 'PUT' });
+  const myDiscussions = myStores.map(st => '#' + dcStoreChannel(st)).join('、');
   await discordSend(env, channelId,
     `<@${userId}> 🎉 ${teacherCode} 號老師 Discord 綁定完成！\n` +
     '客人送預約時會通知到這個私人頻道（只有你和管理者看得到）。\n' +
-    '共同頻道 #討論-需求與新功能 可以跟其他自建官方帳號的老師一起討論需求、新功能與問題。', userId);
+    (myDiscussions
+      ? `你的店別討論區：${myDiscussions}，可以跟同店自建官方帳號的老師一起討論需求、新功能與問題。`
+      : '店別討論區開通後會依你的店別加入。'), userId);
   await notifyAdminEvent(env, teacherCode, 'bind-discord', 'Discord 綁定完成',
     envExtra(await latestBindEnv(env, teacherCode)));
   return dcHtml('✅ Discord 綁定完成',
-    `<p>${teacherCode} 號老師，你的私人頻道 <b>#${teacherCode}-預約通知</b> 已開好。</p>` +
+    `<p>${teacherCode} 號老師，你的私人頻道 <b>#${teacherCode}-通知頻道</b> 已開好。</p>` +
     '<p>客人送預約會通知到該頻道。請回預約設定頁按「檢查綁定情形」確認。</p>');
 }
 // Interactions endpoint（按鈕/指令回呼；先支援 PING 驗證，之後確認老點按鈕走這裡）
@@ -1520,7 +1582,7 @@ export async function handleBooking(req, env, ctx, url) {
       return json(req, { ok: true, code, store, lineBound, backupBound, s2LineKnown, uid: boundUid, tgBound: !!tgRow,
         discordBound: !!dcRow, discordConfigured: discordConfigured(env),
         discordUsername: devBound && dcRow ? S(dcRow.username) : '',
-        discordChannel: dcRow ? code + '-預約通知' : '',
+        discordChannel: dcRow ? code + '-通知頻道' : '',
         deviceBound: devBound, everDeviceBound: !!everRow,
         bookingReady: !!tgRow && !!everRow, bookingEnabled: await bookingEnabled(env, code),
         deviceLabel: devBound ? '已綁定設備' : '未綁定設備',

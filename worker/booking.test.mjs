@@ -56,7 +56,7 @@ const env = { DB: fakeDB(), DISCORD_APPLICATION_ID: 'app123', DISCORD_PUBLIC_KEY
   LINE_CHANNEL_ACCESS_TOKEN: 'line-token', TG_MINIAPP_URL: 'https://app.massage122-tw.workers.dev/tg-booking' };
 
 // ---------- fetch mock（LINE profile/reply/richmenu、TG sendMessage） ----------
-const sent = { line: [], tg: [], menu: [], order: [], dc: [], dcChannels: [] };
+const sent = { line: [], tg: [], menu: [], order: [], dc: [], dcChannels: [], dcRoles: [], dcRoleAssign: [] };
 globalThis.fetch = async (url, opts = {}) => {
   const u = String(url);
   if (u === 'https://api.line.me/v2/profile') {
@@ -72,7 +72,14 @@ globalThis.fetch = async (url, opts = {}) => {
   if (u.endsWith('/users/@me') && (opts.headers.Authorization || '').includes('Bearer'))
     return Response.json({ id: 'dcuser122', username: 'teacher122', global_name: '老師122' });
   if (u.endsWith('/users/@me')) return Response.json({ id: 'app123', username: 'laodian-bot' });
+  if (u.match(/\/members\/[^/]+\/roles\/[^/]+$/) && opts.method === 'PUT') {
+    sent.dcRoleAssign.push(u); return new Response(null, { status: 204 }); }
   if (u.includes('/members/') && opts.method === 'PUT') return new Response(null, { status: 201 });
+  if (u.match(/\/guilds\/guild123\/roles$/) && opts.method === 'POST') {
+    const b = JSON.parse(opts.body); const role = { id: 'role-' + b.name, name: b.name };
+    sent.dcRoles.push(role); return Response.json(role); }
+  if (u.match(/\/guilds\/guild123\/roles$/) && (!opts.method || opts.method === 'GET'))
+    return Response.json(sent.dcRoles);
   if (u.match(/\/guilds\/guild123\/channels$/) && opts.method === 'POST') {
     const b = JSON.parse(opts.body); sent.dcChannels.push(b);
     return Response.json({ id: 'ch-' + b.name, name: b.name }); }
@@ -692,14 +699,22 @@ const dcState = decodeURIComponent(r.data.url.split('state=')[1]);
   const req = new Request('https://app.massage122-tw.workers.dev/api/discord/callback?code=authcode&state=' + encodeURIComponent(dcState));
   const resp = await handleBooking(req, env, { waitUntil: p => p }, new URL(req.url));
   const html = await resp.text();
-  ok('callback 綁定完成頁', resp.status === 200 && html.includes('Discord 綁定完成') && html.includes('122-預約通知'), html.slice(0, 200));
+  ok('callback 綁定完成頁', resp.status === 200 && html.includes('Discord 綁定完成') && html.includes('122-通知頻道'), html.slice(0, 200));
 }
-ok('私人頻道建立且 @everyone 不可見', sent.dcChannels.some(c => c.name === '122-預約通知'
+ok('私人頻道建立且 @everyone 不可見', sent.dcChannels.some(c => c.name === '122-通知頻道'
   && c.permission_overwrites.some(o => o.id === 'guild123' && o.deny === '1024')
   && c.permission_overwrites.some(o => o.id === 'dcuser122')), JSON.stringify(sent.dcChannels));
-ok('共同頻道建立', ['公告', '討論-需求與新功能', '問題回報']
+ok('共同頻道建立', ['公告', '問題回報']
   .every(n => sent.dcChannels.some(c => c.name === n)), JSON.stringify(sent.dcChannels.map(c => c.name)));
-ok('歡迎訊息發私人頻道', sent.dc.some(m => m.url.includes('ch-122-預約通知')
+ok('4 店討論區建立且只給該店身分組看', ['龍山寺討論區', '東門討論區', '古亭討論區', '公館討論區']
+  .every(n => sent.dcChannels.some(c => c.name === n
+    && c.permission_overwrites.some(o => o.id === 'guild123' && o.deny === '1024')
+    && c.permission_overwrites.some(o => o.id.startsWith('role-') && o.type === 0))),
+  JSON.stringify(sent.dcChannels));
+ok('老師只給本店身分組', sent.dcRoleAssign.length === 1
+  && sent.dcRoleAssign[0].includes(encodeURIComponent('role-龍山寺店')) === false
+  && sent.dcRoleAssign[0].includes('role-'), JSON.stringify(sent.dcRoleAssign));
+ok('歡迎訊息發私人頻道', sent.dc.some(m => m.url.includes('ch-122-通知頻道')
   && m.body.content.includes('綁定完成')), JSON.stringify(sent.dc));
 {
   const req = new Request('https://app.massage122-tw.workers.dev/api/discord/callback?code=authcode&state=' + encodeURIComponent(dcState));
@@ -707,7 +722,7 @@ ok('歡迎訊息發私人頻道', sent.dc.some(m => m.url.includes('ch-122-預�
   ok('state 一次性重用被擋', (await resp.text()).includes('已使用過'));
 }
 r = await call('/api/booking/bind/status', { code: '122', accessToken: 'tok-teacher' });
-ok('status 帶 discordBound', r.data.discordBound === true && r.data.discordChannel === '122-預約通知', JSON.stringify(r.data));
+ok('status 帶 discordBound', r.data.discordBound === true && r.data.discordChannel === '122-通知頻道', JSON.stringify(r.data));
 const dcBefore = sent.dc.length;
 r = await call('/api/booking/guest/submit', { code: '122', date: addDays(today, 13), time: '18:00',
   item: '腳底按摩 40分鐘', name: '已配對客人', phone: '0966000444', accessToken: 'tok-guest' });
