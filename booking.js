@@ -1,4 +1,4 @@
-/* booking.js v1.0-063 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
+/* booking.js v1.0-064 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
    功能：頂部工作狀態滑動開關（沒做事藍 #0077D6 圓鈕左／做事中紅 #E53935 圓鈕右）、自約按鈕小紅點、
          右側自約改老點預約頁（未綁設備前進頁面都是綁自己設備頁；綁自己完成後
          頁面改預約頁，原設定頁收到預約頁最下面，老師端 TG-only：1綁TG 2認領此設備；
@@ -631,9 +631,9 @@
   var oaForm = { channelId: '', channelSecret: '', botBasicId: '', accessToken: '' };
   function oaNav(cur) {
     var labs = [tx('下載 App<br>建立帳號','Tải App<br>tạo tài khoản'), tx('開啟<br>Messaging API','Bật<br>Messaging API'),
-      'Basic<br>settings', 'Messaging API<br>settings'];
+      'Basic<br>settings', 'Messaging API<br>settings', tx('綁定<br>通知APP','Liên kết<br>APP thông báo')];
     var h = '<div class="nav oaNav">';
-    for (var i = 1; i <= 4; i++) {
+    for (var i = 1; i <= 5; i++) {
       var cls = i < cur ? 'done' : i === cur ? 'cur' : '';
       h += '<div class="n ' + cls + '"><div class="dot">' + (i < cur ? '✓' : i) + '</div><div class="lab">' + labs[i - 1] + '</div></div>';
     }
@@ -752,6 +752,38 @@
           ['Greeting messages', tx('加好友歡迎訊息，想寫就開', 'Tin chào khi thêm bạn, muốn viết thì bật'), tx('可開可關', 'Bật/tắt đều được'), 'opt']
         ]) + '</div>' +
         '<div class="warn" style="margin:12px 0 0;max-width:none">' + tx('目前先開放頁面 UI，後端介接尚未開放；你填的 Secret／Token 不會送出，也不會保存。', 'Hiện mới mở giao diện trang, kết nối hệ thống chưa mở; Secret/Token bạn điền sẽ không gửi đi và không lưu lại.') + '</div>' +
+        '<button class="btn green" id="bkOaNext">' + tx('下一頁：綁定通知APP', 'Trang sau: Liên kết APP thông báo') + '</button>' +
+        '<button class="btn ghost" id="bkOaBack">' + tx('返回', 'Quay lại') + '</button>';
+    } else if (oaStep === 4) {
+      var tgDone = !!(bind.tgBound && bind.deviceBound);
+      if (!bind.tgBound) ensureTgInvite();
+      h = '<span class="tag">' + tx('教學頁三', 'Hướng dẫn 3') + '</span>' +
+        '<h1 style="font-size:21px;margin-top:10px">' + tx('綁定通知APP', 'Liên kết APP thông báo') + '</h1>' +
+        '<div class="sub">' + tx('客人用 LINE 官方帳號預約；你用通知APP收預約通知、確認老點。沒綁通知APP，客人送出預約你不會即時收到。', 'Khách đặt lịch bằng tài khoản LINE chính thức; bạn dùng APP thông báo để nhận thông báo và xác nhận khách quen. Chưa liên kết APP, khách gửi đặt lịch bạn sẽ không nhận được ngay.') + '</div>' + oaNav(5) +
+        '<div class="oaBox">' +
+        (tgDone
+          ? '<div class="oaT">✅ ' + tx('通知APP已綁定，設備已認領', 'APP thông báo đã liên kết, thiết bị đã nhận') + '</div>' +
+            '<div class="sub">' + tx('客人送預約、第一次預約待確認老點，都會通知你的通知APP。', 'Khách gửi đặt lịch và lần đầu chờ xác nhận khách quen đều thông báo qua APP của bạn.') + '</div>'
+          : bind.tgBound
+          ? '<div class="oaT">✅ ' + tx('通知APP已綁定，還差認領此設備', 'APP thông báo đã liên kết, còn nhận thiết bị này') + '</div>' +
+            '<div class="sub">' + tx('請到下方「綁定自己」完成步驟 2 認領此設備，之後才能完整使用老點預約。', 'Vui lòng xuống mục “Liên kết của tôi” hoàn tất bước 2 nhận thiết bị này.') + '</div>' +
+            '<button class="btn" id="bkOaGoBind">' + tx('前往認領此設備', 'Đi nhận thiết bị này') + '</button>'
+          : '<div class="step"><div class="num">1</div><div><span>' + tx('還沒有通知APP，先下載並用手機號碼註冊／登入', 'Chưa có APP thông báo, tải trước và đăng ký / đăng nhập bằng số điện thoại') + '</span></div></div>' +
+            tgDownloadHtml() +
+            '<div class="step"><div class="num">2</div><div><span>' + tx('點下方「開啟通知APP加入」，會自動帶入你的個人參數；在通知APP按開始，看到「綁定完成」就好', 'Bấm “Mở APP thông báo để tham gia” bên dưới, hệ thống tự điền thông tin cá nhân; trong APP bấm bắt đầu, thấy “liên kết hoàn tất” là xong') + '</span></div></div>' +
+            (bind.tgInviteUrl ? '<div class="linkbox">' + esc(bind.tgInviteUrl) + '</div>' +
+              '<a class="btn" id="bkOaOpenTg" target="_blank" rel="noopener" href="' + esc(bind.tgInviteUrl) + '">' + tx('開啟通知APP加入', 'Mở APP thông báo để tham gia') + '</a>' +
+              '<button class="btn ghost" id="bkOaCopyTg">' + tx('複製邀請連結', 'Sao chép liên kết mời') + '</button>' +
+              (bind.tgManualCode ? '<div class="sub" style="text-align:center;margin-top:8px">' + tx('或加入 bot 後輸入個人唯一碼：', 'Hoặc sau khi tham gia bot, nhập mã cá nhân duy nhất: ') + '<b>' + esc(bind.tgManualCode) + '</b></div>' : '')
+              : bind.tgManualCode ? '<div class="sub" style="text-align:center;margin-top:10px">' + tx('加入通知APP後輸入個人唯一碼：', 'Sau khi tham gia APP thông báo, nhập mã cá nhân duy nhất:') + '</div><div class="code" style="font-size:34px">' + esc(bind.tgManualCode) + '</div>'
+              : '<div class="sub">' + tx('通知APP邀請連結產生中…', 'Đang tạo liên kết mời APP thông báo…') + '</div>') +
+            '<div class="note">' + tx('連結含你的個人參數，一次性、10 分鐘有效，不要轉給別人。', 'Liên kết chứa thông tin cá nhân của bạn, dùng một lần, hiệu lực 10 phút, không chuyển cho người khác.') + '</div>' +
+            '<button class="btn ghost" id="bkOaCheckTg">' + tx('我已加入，檢查綁定情形', 'Đã tham gia, kiểm tra trạng thái liên kết') + '</button>' +
+            (tgCheckMsg ? '<div class="sub" style="text-align:center;margin-top:8px">' + esc(tgCheckMsg) + '</div>' : '') +
+            '<div class="step"><div class="num">3</div><div><span>' + tx('綁定後到下方「綁定自己」完成認領此設備', 'Liên kết xong xuống mục “Liên kết của tôi” nhận thiết bị này') + '</span></div></div>' +
+            '<button class="btn ghost" id="bkOaGoBind">' + tx('前往綁定自己', 'Đi tới Liên kết của tôi') + '</button>') +
+        '</div>' +
+        '<div class="warn" style="margin:12px 0 0;max-width:none">' + tx('官方帳號後端介接尚未開放，完成頁仍是 UI 預覽；通知APP綁定是真的，綁好之後雲心閣官方帳號的老點預約通知也會送到你的通知APP。', 'Kết nối hệ thống tài khoản chính thức chưa mở, trang hoàn tất vẫn là xem trước UI; liên kết APP thông báo là thật.') + '</div>' +
         '<button class="btn" id="bkOaPreviewDone">' + tx('預覽完成頁（後端尚未介接）', 'Xem trước trang hoàn tất (hệ thống chưa kết nối)') + '</button>' +
         '<button class="btn ghost" id="bkOaBack">' + tx('返回', 'Quay lại') + '</button>';
     } else {
@@ -798,13 +830,28 @@
     var start = document.getElementById('bkOaStart');
     if (start) start.addEventListener('click', function () { oaStep = 1; renderOwnOa(); el.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
     var next = document.getElementById('bkOaNext');
-    if (next) next.addEventListener('click', function () { oaStep = Math.min(3, oaStep + 1); renderOwnOa(); el.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
+    if (next) next.addEventListener('click', function () { oaStep = Math.min(4, oaStep + 1); renderOwnOa(); el.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
     var back = document.getElementById('bkOaBack');
     if (back) back.addEventListener('click', function () { oaStep = Math.max(0, oaStep - 1); renderOwnOa(); el.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
     var doneBtn = document.getElementById('bkOaPreviewDone');
-    if (doneBtn) doneBtn.addEventListener('click', function () { oaStep = 4; renderOwnOa(); el.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
+    if (doneBtn) doneBtn.addEventListener('click', function () { oaStep = 5; renderOwnOa(); el.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
     var reset = document.getElementById('bkOaReset');
     if (reset) reset.addEventListener('click', function () { oaStep = 0; renderOwnOa(); el.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
+    var oaOpenTg = document.getElementById('bkOaOpenTg');
+    if (oaOpenTg) oaOpenTg.addEventListener('click', function () { tgJoinClicked = true; });
+    var oaCopyTg = document.getElementById('bkOaCopyTg');
+    if (oaCopyTg) oaCopyTg.addEventListener('click', function () { copyText(bind.tgInviteUrl, oaCopyTg); });
+    var oaCheckTg = document.getElementById('bkOaCheckTg');
+    if (oaCheckTg) oaCheckTg.addEventListener('click', function () {
+      tgJoinClicked = true; tgCheckUntil = 0; checkTgBind(false);
+      setTimeout(function () { if (oaStep === 4) renderOwnOa(); }, 1200);
+    });
+    var oaGoBind = document.getElementById('bkOaGoBind');
+    if (oaGoBind) oaGoBind.addEventListener('click', function () {
+      selfStarted = true; selfExpanded = true; renderSelf(true);
+      var card = document.getElementById('bkSelfCard');
+      if (card) card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
     var copyHook = document.getElementById('bkOaCopyHook');
     if (copyHook) copyHook.addEventListener('click', function () { copyText(webhook, copyHook); });
     var copyMgr = document.getElementById('bkOaCopyMgr');
@@ -871,7 +918,7 @@
       if (j.lineBound) lbNoteWrite(code());
       if (j.tgBound) bpStep('tg', { done: true, joinClicked: tgJoinClicked });
       if (j.deviceBound) bpStep('device', { done: true, codeSent: false });
-      renderSelf(); renderGuestCount(); renderLineBackup(); applyPageMode(); renderBookingToggle();
+      renderSelf(); renderGuestCount(); renderLineBackup(); applyPageMode(); renderBookingToggle(); if (oaStep === 4) renderOwnOa();
       if (tgJoinClicked && !bind.tgBound && Date.now() >= tgCheckUntil) checkTgBind(true);
     }).catch(function (e) { setErr(tx('綁定狀態暫時無法顯示：', 'Tạm thời không hiển thị được trạng thái liên kết: ') + errTx(e, '連不上預約後端', 'Không kết nối được hệ thống đặt lịch')); renderSelf(); });
   }
@@ -884,7 +931,7 @@
       bind.tgInviteUrl = j.url || ''; bind.tgManualCode = j.manualCode || ''; bind.tgInviteExpiresAt = j.expiresAt || 0;
       bpStep('tg', { step: 'invite', inviteUrl: bind.tgInviteUrl, manualCode: bind.tgManualCode,
         inviteExpiresAt: bind.tgInviteExpiresAt, joinClicked: tgJoinClicked });
-    }).catch(function () { bind.tgManualCode = ''; }).then(function () { tgInviteFetching = false; renderSelf(true); });
+    }).catch(function () { bind.tgManualCode = ''; }).then(function () { tgInviteFetching = false; renderSelf(true); if (oaStep === 4) renderOwnOa(); });
   }
   function selfDone() { return !!(bind.deviceBound && bind.tgBound); } /* TG-only：綁 TG＋認領設備完成 */
   function selfHasProgress() {
