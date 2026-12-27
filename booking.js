@@ -1,4 +1,4 @@
-/* booking.js v1.0-070 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
+/* booking.js v1.0-071 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
    功能：頂部工作狀態滑動開關（沒做事藍 #0077D6 圓鈕左／做事中紅 #E53935 圓鈕右）、自約按鈕小紅點、
          右側自約改老點預約頁（未綁設備前進頁面都是綁自己設備頁；綁自己完成後
          頁面改預約頁，原設定頁收到預約頁最下面，老師端 TG-only：1綁TG 2認領此設備；
@@ -778,15 +778,15 @@
           ['Greeting messages', tx('加好友歡迎訊息，想寫就開', 'Tin chào khi thêm bạn, muốn viết thì bật'), tx('可開可關', 'Bật/tắt đều được'), 'opt']
         ]) + '</div>' +
         '<div class="warn" style="margin:12px 0 0;max-width:none">' + tx('目前先開放頁面 UI，後端介接尚未開放；你填的 Secret／Token 不會送出，也不會保存。', 'Hiện mới mở giao diện trang, kết nối hệ thống chưa mở; Secret/Token bạn điền sẽ không gửi đi và không lưu lại.') + '</div>' +
-        '<button class="btn green" id="bkOaNext">' + tx('下一頁：綁定通知APP', 'Trang sau: Liên kết APP thông báo') + '</button>' +
+        '<button class="btn green" id="bkOaNext">' + tx('下一頁：綁定通知（通知APP／Discord）', 'Trang sau: Liên kết thông báo (APP/Discord)') + '</button>' +
         '<button class="btn ghost" id="bkOaBack">' + tx('返回', 'Quay lại') + '</button>';
     } else if (oaStep === 5) {
       var tgDone = !!(bind.tgBound && bind.deviceBound);
       if (!bind.tgBound) ensureTgInvite();
       if (!bind.discordBound) ensureDiscordInvite();
       h = '<span class="tag">' + tx('教學頁三', 'Hướng dẫn 3') + '</span>' +
-        '<h1 style="font-size:21px;margin-top:10px">' + tx('綁定通知APP', 'Liên kết APP thông báo') + '</h1>' +
-        '<div class="sub">' + tx('客人用 LINE 官方帳號預約；你用通知APP收預約通知、確認老點。沒綁通知APP，客人送出預約你不會即時收到。', 'Khách đặt lịch bằng tài khoản LINE chính thức; bạn dùng APP thông báo để nhận thông báo và xác nhận khách quen. Chưa liên kết APP, khách gửi đặt lịch bạn sẽ không nhận được ngay.') + '</div>' + oaNav(5) +
+        '<h1 style="font-size:21px;margin-top:10px">' + tx('綁定通知（通知APP／Discord）', 'Liên kết thông báo (APP/Discord)') + '</h1>' +
+        '<div class="sub">' + tx('客人用 LINE 官方帳號預約；你可用通知APP或 Discord 收預約通知、確認老點，兩個也可以同時綁。都沒綁，客人送出預約你不會即時收到。', 'Khách đặt lịch bằng tài khoản LINE chính thức; bạn có thể dùng APP thông báo hoặc Discord để nhận thông báo và xác nhận khách quen, hoặc liên kết cả hai. Chưa liên kết cách nào, khách gửi đặt lịch bạn sẽ không nhận được ngay.') + '</div>' + oaNav(5) +
         '<div class="oaBox">' +
         (tgDone
           ? '<div class="oaT">✅ ' + tx('通知APP已綁定，設備已認領', 'APP thông báo đã liên kết, thiết bị đã nhận') + '</div>' +
@@ -813,21 +813,21 @@
         '</div>' +
         '<div class="oaSec">' + tx('方案二：改用 Discord 收通知', 'Phương án 2: Dùng Discord nhận thông báo') + '</div>' +
         '<div class="oaBox dc"><div class="oaRow"><div class="oaGrow"><div class="oaT">' + tx('用 Discord 收預約通知', 'Dùng Discord nhận thông báo đặt lịch') + '</div>' +
-        '<div class="sub">' + tx('每位老師有自己的私人頻道（如 122-通知頻道），客人預約只發到你那一頁；討論區依店家分 4 個（如龍山寺討論區），依你的店別加入，跟同店有用自己官方帳號的老師一起討論需求、新功能與問題。', 'Mỗi giáo viên có kênh riêng (ví dụ 122-通知頻道), đặt lịch của khách chỉ gửi vào kênh của bạn; khu thảo luận chia theo 4 cửa hàng (ví dụ 龍山寺討論區), bạn tham gia theo cửa hàng của mình.') + '</div></div>' +
+        '<div class="sub">' + tx('每位老師有自己的私人頻道（編號＋通知頻道，如 122-通知頻道），客人預約只發到你那一頁；討論區依店家分 4 個，依你的店別加入。相關頻道不是先建好等你：有人完成綁定時，系統才自動建立私人頻道與共同／店別頻道；你的 Discord 暱稱也會自動改成「編號號老師」（如 122號老師）。', 'Mỗi giáo viên có kênh riêng (mã + 通知頻道, ví dụ 122-通知頻道), đặt lịch của khách chỉ gửi vào kênh của bạn; khu thảo luận chia theo 4 cửa hàng và bạn tham gia theo cửa hàng của mình. Kênh liên quan không tạo sẵn: khi có người hoàn tất liên kết, hệ thống mới tự tạo kênh riêng cùng kênh chung/kênh cửa hàng; biệt danh Discord của bạn cũng tự đổi thành “mã號老師” (ví dụ 122號老師).') + '</div></div>' +
         (bind.discordBound ? '<span class="oaBadge y">' + tx('已綁定', 'Đã liên kết') + '</span>'
           : '<span class="oaBadge y">' + tx('已開放', 'Đã mở') + '</span>') + '</div>' +
         '<div class="step"><div class="num">1</div><div><span>' + tx('下載 Discord，註冊一個帳號登入；已安裝可跳過', 'Tải Discord, đăng ký tài khoản và đăng nhập; đã cài thì bỏ qua') + '</span></div></div>' +
         '<div class="dlrow"><a class="btn ghostDc" target="_blank" rel="noopener" href="https://apps.apple.com/tw/app/discord-talk-play-hang-out/id985746746">' + tx('iOS 下載 Discord', 'Tải Discord iOS') + '</a>' +
         '<a class="btn ghostDc" target="_blank" rel="noopener" href="https://play.google.com/store/apps/details?id=com.discord">' + tx('Android 下載 Discord', 'Tải Discord Android') + '</a></div>' +
-        '<div class="step"><div class="num">2</div><div><span>' + tx('開啟你的專屬邀請連結：連結附你的個人參數，授權加入的同時完成綁定編號，系統自動幫你開好私人頻道，不用自己建', 'Mở liên kết mời riêng: liên kết kèm thông tin cá nhân, ủy quyền tham gia đồng thời liên kết mã, hệ thống tự mở kênh riêng cho bạn') + '</span></div></div>' +
+        '<div class="step"><div class="num">2</div><div><span>' + tx('開啟你的專屬邀請連結：連結附你的個人參數，授權加入的同時完成綁定編號；系統這時才自動建立你的私人頻道、共同頻道與店別討論區，並把暱稱改成你的老師編號，不用自己建', 'Mở liên kết mời riêng: liên kết kèm thông tin cá nhân, ủy quyền tham gia đồng thời liên kết mã; lúc này hệ thống mới tự tạo kênh riêng, kênh chung và khu thảo luận cửa hàng, đồng thời đổi biệt danh thành mã giáo viên của bạn') + '</span></div></div>' +
         (bind.discordBound
           ? '<div class="oaGood">✅ ' + tx('Discord 已綁定，你的私人頻道：', 'Discord đã liên kết, kênh riêng của bạn: ') + '<b>🔒 #' + esc(bind.discordChannel || (c + '-通知頻道')) + '</b><br>' +
-            tx('客人送預約會通知到這個頻道並 @ 你。', 'Khách gửi đặt lịch sẽ thông báo vào kênh này và @ bạn.') + '</div>'
+            tx('客人送預約會通知到這個頻道並 @ 你；你的暱稱應顯示為「' + c + '號老師」。', 'Khách gửi đặt lịch sẽ thông báo vào kênh này và @ bạn; biệt danh của bạn sẽ hiện là “' + c + '號老師”.') + '</div>'
           : bind.discordInviteUrl
           ? '<div class="linkbox">' + esc(bind.discordInviteUrl) + '</div>' +
             '<a class="btn dc" id="bkOaOpenDc" target="_blank" rel="noopener" href="' + esc(bind.discordInviteUrl) + '">' + tx('開啟邀請連結加入', 'Mở liên kết mời để tham gia') + '</a>' +
             '<button class="btn ghost" id="bkOaCopyDc">' + tx('複製邀請連結', 'Sao chép liên kết mời') + '</button>' +
-            '<div class="step"><div class="num">3</div><div><span>' + tx('授權完成後回來檢查綁定情形，看到私人頻道就完成', 'Ủy quyền xong quay lại kiểm tra trạng thái liên kết, thấy kênh riêng là hoàn tất') + '</span></div></div>' +
+            '<div class="step"><div class="num">3</div><div><span>' + tx('授權完成後回來檢查綁定情形；看到私人頻道、店別討論區與編號暱稱就完成', 'Ủy quyền xong quay lại kiểm tra; thấy kênh riêng, khu thảo luận cửa hàng và biệt danh theo mã là hoàn tất') + '</span></div></div>' +
             '<button class="btn ghost" id="bkOaCheckDc">' + tx('檢查綁定情形', 'Kiểm tra trạng thái liên kết') + '</button>'
           : '<div class="warn" style="margin:10px 0;max-width:none">' + esc(bind.discordErr || tx('Discord 專屬邀請連結產生中…', 'Đang tạo liên kết mời riêng Discord…')) + '</div>' +
             (bind.discordErr ? '<button class="btn ghost" id="bkOaGoBind2">' + tx('前往綁定自己認領設備', 'Đi nhận thiết bị này') + '</button>' : '')) +
@@ -835,8 +835,9 @@
         '<div class="oaSec">' + tx('加入後你會看到', 'Sau khi tham gia bạn sẽ thấy') + '</div>' +
         '<table class="oaTable">' +
         '<tr><td><b>🔒 ' + tx('你的私人頻道', 'Kênh riêng của bạn') + '</b></td><td>' + tx('只有你和管理者看得到；客人預約、確認老點都發在這裡，不會發到討論頻道', 'Chỉ bạn và quản lý thấy; đặt lịch của khách và xác nhận khách quen đều gửi tại đây, không gửi vào kênh thảo luận') + '</td></tr>' +
-        '<tr><td><b># ' + tx('店別討論區', 'Khu thảo luận cửa hàng') + '</b></td><td>' + tx('依店家分 4 個（龍山寺討論區／東門討論區／古亭討論區／公館討論區），你只進自己店的，跟同店自建官方帳號的老師討論需求、新功能、問題', 'Chia theo 4 cửa hàng, bạn chỉ vào khu của cửa hàng mình') + '</td></tr>' +
+        '<tr><td><b># ' + tx('店別討論區', 'Khu thảo luận cửa hàng') + '</b></td><td>' + tx('依店家分 4 個（龍山寺討論區／東門討論區／古亭討論區／公館討論區），不同身分進不同店：一般老師只進自己店的，區經理以上／管理者可進 4 店；跟同店自建官方帳號的老師討論需求、新功能、問題', 'Chia theo 4 cửa hàng (龍山寺討論區／東門討論區／古亭討論區／公館討論區), mỗi người vào theo cửa hàng của mình; quản lý khu vực trở lên/quản trị viên vào được cả 4 cửa hàng') + '</td></tr>' +
         '<tr><td><b># ' + tx('公告', 'Thông báo') + '</b></td><td>' + tx('系統更新與重要通知', 'Cập nhật hệ thống và thông báo quan trọng') + '</td></tr>' +
+        '<tr><td><b># ' + tx('問題回報', 'Báo cáo vấn đề') + '</b></td><td>' + tx('全員可見可討論，回報使用問題', 'Mọi người xem và thảo luận, báo cáo vấn đề sử dụng') + '</td></tr>' +
         '<tr><td><b># ' + tx('更新記錄', 'Lịch sử cập nhật') + '</b></td><td>' + tx('全員可見、不可討論，看系統改了什麼', 'Mọi người xem được, không thảo luận') + '</td></tr>' +
         '<tr><td><b># ' + tx('我有問題', 'Tôi có câu hỏi') + '</b></td><td>' + tx('有問題在這裡問，全員可討論', 'Có câu hỏi hỏi tại đây, mọi người thảo luận') + '</td></tr>' +
         '<tr><td><b># ' + tx('綜合大廳', 'Sảnh chung') + '</b></td><td>' + tx('全員綜合討論大廳', 'Sảnh thảo luận chung cho mọi người') + '</td></tr></table>' +
@@ -846,7 +847,7 @@
         '<tr><td><b>' + tx('討論', 'Thảo luận') + '</b></td><td>—</td><td>' + tx('店別討論區', 'Khu thảo luận cửa hàng') + '</td></tr>' +
         '<tr><td><b>' + tx('綁定', 'Liên kết') + '</b></td><td>' + tx('邀請連結附參數', 'Liên kết mời kèm thông tin') + '</td><td>' + tx('邀請連結附參數', 'Liên kết mời kèm thông tin') + '</td></tr></table>' +
         '<div class="note">' + tx('Discord 與通知APP可以同時綁，客人預約兩個都會通知；只想用一個也可以。', 'Discord và APP thông báo có thể liên kết cùng lúc, đặt lịch sẽ thông báo cả hai; chỉ dùng một cũng được.') + '</div></div>' +
-        '<div class="warn" style="margin:12px 0 0;max-width:none">' + tx('官方帳號後端介接尚未開放，完成頁仍是 UI 預覽；通知APP綁定是真的，綁好之後122自建官方帳號的老點預約通知也會送到你的通知APP。', 'Kết nối hệ thống tài khoản chính thức chưa mở, trang hoàn tất vẫn là xem trước UI; liên kết APP thông báo là thật.') + '</div>' +
+        '<div class="warn" style="margin:12px 0 0;max-width:none">' + tx('老師自建官方帳號後端介接尚未開放，完成頁仍是 UI 預覽；通知APP與 Discord 綁定都是真的，綁好之後122自建官方帳號的老點預約通知也會送到你綁定的通知方式。Discord 是老師自建通知用途，非店家官方帳號。', 'Kết nối hệ thống tài khoản tự tạo của giáo viên chưa mở, trang hoàn tất vẫn là xem trước UI; liên kết APP thông báo và Discord đều là thật. Discord dùng cho thông báo tự tạo của giáo viên, không phải tài khoản chính thức của cửa hàng.') + '</div>' +
         '<button class="btn" id="bkOaPreviewDone">' + tx('預覽完成頁（後端尚未介接）', 'Xem trước trang hoàn tất (hệ thống chưa kết nối)') + '</button>' +
         '<button class="btn ghost" id="bkOaBack">' + tx('返回', 'Quay lại') + '</button>';
     } else {
