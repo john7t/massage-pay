@@ -528,6 +528,10 @@ async function guestPaired(env, code, body) {
     const r = await q1(env, 'SELECT created_at FROM guest_pairs WHERE guest_line_uid=? AND teacher_code=?', uid, code);
     if (r) return { paired: true, uid, via: 'line' };
   }
+  if (body && body.oaGuest) {
+    const v = await oaVerifyGuestToken(env, code, body.oaGuest);
+    if (v) return { paired: true, uid: v.uid, via: 'oa' };
+  }
   if (body && body.guestToken) {
     const devUid = 'dev:' + await sha256Hex(S(body.guestToken));
     const r = await q1(env, 'SELECT created_at FROM guest_pairs WHERE guest_line_uid=? AND teacher_code=?', devUid, code);
@@ -1365,6 +1369,318 @@ async function discordInteractions(req, env) {
   return Response.json({ type: 4, data: { content: '已收到。', flags: 64 } });
 }
 
+// ---------- 老師自建 LINE 官方帳號（Chuan 2026-12-27 核准實作） ----------
+// Rich Menu p66-v4（店名條各店色系＋查詢編號有空的時間/我的登記/電話/地址）、
+// 歡迎詞 p67-v5（5 泡泡＋quick reply「我閱讀完了且我了解」記錄，點了只回一次）。
+// Channel secret/access token 以 AES-GCM 加密存 D1（金鑰 OA_ENC_KEY 秘密，
+// 未設時退 ADMIN_TOKEN；兩者皆無拒絕保存，不明文落庫）。
+const OA_STORES = {
+  '龍山寺店': { name: '雲心閣養生會館', color: '#0a3a6b', phone: '(02)2338-0193', addr: '台北市西園路一段218號', addrShort: '西園路一段218號', mapUrl: 'https://maps.app.goo.gl/mco4AX52NrL7HaP9A?g_st=ic' },
+  '東門店': { name: '映禪養生館', color: '#0f766e', phone: '02 3322 6176', addr: '106臺北市大安區信義路二段176號', addrShort: '信義路二段176號', mapUrl: 'https://maps.app.goo.gl/pVDzhGJsT2UAJjrH6?g_st=ic' },
+  '古亭店': { name: '禪云心養生會館', color: '#9a3412', phone: '02 2356 7017', addr: '100臺北市中正區和平西路一段19號', addrShort: '和平西路一段19號', mapUrl: 'https://maps.app.goo.gl/8HkE2QFALZDY2vfj8?g_st=ic' },
+  '公館店': { name: '雲禪居養生會館', color: '#6d28d9', phone: '02 2362 0393', addr: '100臺北市中正區汀州路三段199號', addrShort: '汀州路三段199號', mapUrl: 'https://maps.app.goo.gl/J6UjtaBCbUdpPyCm7?g_st=ic' },
+};
+export const OA_ACK_TEXT = '我閱讀完了且我了解';
+let oaReady = false;
+async function ensureOaTables(env) {
+  if (oaReady) return true;
+  try {
+    await env.DB.prepare(`CREATE TABLE IF NOT EXISTS teacher_oa (
+      code TEXT PRIMARY KEY, channel_id TEXT, bot_basic_id TEXT, bot_user_id TEXT,
+      display_name TEXT, store TEXT, secret_enc TEXT, token_enc TEXT,
+      richmenu_id TEXT, status TEXT NOT NULL DEFAULT 'active',
+      webhook_ok INTEGER, last_error TEXT, created_at INTEGER, updated_at INTEGER)`).run();
+    await env.DB.prepare(`CREATE TABLE IF NOT EXISTS oa_guests (
+      teacher_code TEXT NOT NULL, guest_uid TEXT NOT NULL, display_name TEXT,
+      followed_at INTEGER, ack_at INTEGER, unfollowed_at INTEGER, updated_at INTEGER,
+      PRIMARY KEY (teacher_code, guest_uid))`).run();
+    oaReady = true; return true;
+  } catch (_e) { return false; }
+}
+const b64 = bytes => btoa(String.fromCharCode(...new Uint8Array(bytes)));
+const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+async function oaKey(env) {
+  const material = S(env.OA_ENC_KEY || env.ADMIN_TOKEN || '');
+  if (!material) return null;
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('oa-enc:' + material));
+  return crypto.subtle.importKey('raw', digest, 'AES-GCM', false, ['encrypt', 'decrypt']);
+}
+async function oaEncrypt(env, plain) {
+  const key = await oaKey(env); if (!key) return null;
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(plain));
+  return b64(iv) + '.' + b64(ct);
+}
+async function oaDecrypt(env, enc) {
+  const key = await oaKey(env); if (!key || !enc) return '';
+  try {
+    const [iv, ct] = S(enc).split('.');
+    const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(iv) }, key, unb64(ct));
+    return new TextDecoder().decode(pt);
+  } catch (_e) { return ''; }
+}
+async function oaLine(token, path, opts = {}) {
+  try {
+    const r = await fetch('https://api.line.me' + path, {
+      method: opts.method || 'GET',
+      headers: { Authorization: 'Bearer ' + token, ...(opts.json ? { 'Content-Type': 'application/json' } : {}) },
+      body: opts.json ? JSON.stringify(opts.json) : opts.body,
+    });
+    const data = await r.json().catch(() => ({}));
+    return { ok: r.ok, status: r.status, data };
+  } catch (e) { return { ok: false, status: 0, data: { message: String(e && e.message || e) } }; }
+}
+const oaReply = (token, replyToken, messages) =>
+  oaLine(token, '/v2/bot/message/reply', { method: 'POST', json: { replyToken, messages } });
+export function oaWelcomeMessages(name) {
+  const who = S(name).trim() || '○○○';
+  return [
+    { type: 'text', text: `👋 ${who}您好\n歡迎加入老師自建的 LINE 官方帳號。\n\n⚠️ 這裡不是公司的 LINE 官方帳號，所以無法透過櫃台來主動確認您的登記。請您留下想預約的時間後，老師會再跟櫃台確認，確認後回覆您，登記的時段是否有成立預約。\n\n🚫 如果你有登記但又等不及、進線公司時，請不要說你有 LINE 登記／LINE 預約，因為公司看不到，此為老師自建的。` },
+    { type: 'text', text: '📅 老師會在系統上主動更新這個月的休假時間，您可以透過系統查看老師今天有沒有上班。\n\n⏰ 在老師上班的時候，也會先跟櫃台查詢哪些時段確定不能接；在登記頁您會看到灰色時段，就是無法選擇。其他時段送出後，仍需等老師去做確認的動作，不代表預約成功。' },
+    { type: 'text', text: '💆 老師做事中可能無法立即回覆，急的話請直接打給櫃台最快。' },
+    { type: 'text', text: '🏠 老師下牌後／上牌前，人不在公司也無法幫您確認，急的話請直接打給櫃台最快。' },
+    { type: 'text', text: '🌴 老師休假時，人不在公司也無法幫您確認，急的話請直接打給櫃台最快。',
+      quickReply: { items: [{ type: 'action', action: { type: 'postback', label: OA_ACK_TEXT, data: 'oa=ack', displayText: OA_ACK_TEXT } }] } },
+  ];
+}
+const oaAckThanks = () => [{ type: 'text',
+  text: '✅ 謝謝您閱讀並了解此為非官方帳號。\n\n📞 再次強調，急的話，請進線公司櫃台預約。' }];
+async function oaGuestToken(secret, code, uid) {
+  const payload = btoa(JSON.stringify({ c: code, u: uid, exp: now() + 30 * 86400_000 }))
+    .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const sig = await hmacHex(new TextEncoder().encode(secret), 'oa-guest:' + payload);
+  return payload + '.' + sig;
+}
+async function oaVerifyGuestToken(env, code, token) {
+  const [payload, sig] = S(token).split('.');
+  if (!payload || !sig) return null;
+  await ensureOaTables(env);
+  const oa = await q1(env, `SELECT secret_enc FROM teacher_oa WHERE code=? AND status='active'`, code);
+  if (!oa) return null;
+  const secret = await oaDecrypt(env, oa.secret_enc);
+  if (!secret) return null;
+  const expected = await hmacHex(new TextEncoder().encode(secret), 'oa-guest:' + payload);
+  if (expected !== sig) return null;
+  let p = null;
+  try { p = JSON.parse(atob(payload.replace(/-/g, '+').replace(/_/g, '/'))); } catch (_e) { return null; }
+  if (!p || normCode(p.c) !== code || !p.u || Number(p.exp) < now()) return null;
+  const g = await q1(env, 'SELECT ack_at FROM oa_guests WHERE teacher_code=? AND guest_uid=?', code, S(p.u));
+  if (!g || !g.ack_at) return null;
+  return { uid: S(p.u) };
+}
+function oaRichMenuBody(code, store) {
+  const st = OA_STORES[store] || OA_STORES['龍山寺店'];
+  const cell = (i, action) => ({ bounds: { x: i * 625, y: 170, width: 625, height: 673 }, action });
+  return { size: { width: 2500, height: 843 }, selected: true,
+    name: `老點登記-${code}`, chatBarText: `查詢${code}有空的時間`,
+    areas: [
+      cell(0, { type: 'postback', label: `查詢${code}有空的時間`, data: 'oa=query', displayText: `查詢${code}有空的時間` }),
+      cell(1, { type: 'postback', label: '我的登記', data: 'oa=my', displayText: '我的登記' }),
+      cell(2, { type: 'uri', label: '電話', uri: 'tel:' + st.phone.replace(/[^\d+]/g, '') }),
+      cell(3, { type: 'uri', label: '地址', uri: st.mapUrl }),
+    ] };
+}
+async function oaConnect(req, env, body) {
+  const auth = await teacherAuth(env, body);
+  if (!auth) return err(req, 'login_required', '請先完成綁定自己（Discord＋認領設備）再介接官方帳號', 401);
+  const code = auth.code;
+  const info = await teacherInfo(env, code);
+  const store = (info && info.store) || auth.store || '龍山寺店';
+  const channelId = S(body.channelId).trim();
+  const channelSecret = S(body.channelSecret).trim();
+  const accessToken = S(body.oaAccessToken || body.accessToken).trim(); // oaAccessToken 避免與 LINE 登入 accessToken 撞名
+  let botBasicId = S(body.botBasicId).trim();
+  if (botBasicId && !botBasicId.startsWith('@')) botBasicId = '@' + botBasicId;
+  if (!/^\d+$/.test(channelId)) return err(req, 'bad_channel_id', 'Channel ID 應為數字，請回 Basic settings 複製');
+  if (channelSecret.length < 16) return err(req, 'bad_secret', 'Channel secret 不完整，請回 Basic settings 複製');
+  if (accessToken.length < 20) return err(req, 'bad_token', 'Channel access token 不完整，請回 Messaging API settings 複製');
+  if (!botBasicId) return err(req, 'bad_basic_id', '請填 Bot basic ID（@ 開頭）');
+  const imgB64 = S(body.richMenuImage).replace(/^data:image\/png;base64,/, '');
+  let imgBytes = null;
+  try { imgBytes = unb64(imgB64); } catch (_e) {}
+  if (!imgBytes || imgBytes.length < 100 || imgBytes[0] !== 0x89 || imgBytes[1] !== 0x50)
+    return err(req, 'bad_image', 'Rich Menu 圖片產生失敗，請重新整理後再試');
+  if (imgBytes.length > 1024 * 1024) return err(req, 'image_too_large', 'Rich Menu 圖片超過 1MB');
+  if (!(await oaKey(env)))
+    return err(req, 'oa_enc_not_configured', '系統尚未設定加密金鑰（OA_ENC_KEY），請聯絡管理者', 503);
+  await ensureOaTables(env);
+  const dup = await q1(env, `SELECT code FROM teacher_oa WHERE channel_id=? AND code<>? AND status='active'`, channelId, code);
+  if (dup) return err(req, 'channel_in_use', '這個官方帳號已介接給其他老師編號，如需更換請聯絡管理者', 409);
+  const bot = await oaLine(accessToken, '/v2/bot/info');
+  if (!bot.ok) return err(req, 'line_token_invalid', 'LINE 驗證失敗：access token 不正確或已失效，請確認後再試', 400);
+  const realBasicId = S(bot.data.basicId);
+  if (realBasicId && realBasicId.toLowerCase() !== botBasicId.toLowerCase())
+    return err(req, 'basic_id_mismatch', `Bot basic ID 與 token 不符（token 對應 ${realBasicId}），請確認填的是同一個帳號`);
+  const webhookUrl = 'https://app.massage122-tw.workers.dev/api/line/hook/' + code;
+  const whSet = await oaLine(accessToken, '/v2/bot/channel/webhook/endpoint',
+    { method: 'PUT', json: { endpoint: webhookUrl } });
+  // 先存加密資料，webhook Verify 才查得到 secret 驗簽
+  const prev = await q1(env, 'SELECT richmenu_id, created_at FROM teacher_oa WHERE code=?', code);
+  await env.DB.prepare(`INSERT INTO teacher_oa
+    (code,channel_id,bot_basic_id,bot_user_id,display_name,store,secret_enc,token_enc,richmenu_id,status,webhook_ok,last_error,created_at,updated_at)
+    VALUES (?,?,?,?,?,?,?,?,?,'active',?,NULL,?,?)
+    ON CONFLICT(code) DO UPDATE SET channel_id=excluded.channel_id,bot_basic_id=excluded.bot_basic_id,
+      bot_user_id=excluded.bot_user_id,display_name=excluded.display_name,store=excluded.store,
+      secret_enc=excluded.secret_enc,token_enc=excluded.token_enc,status='active',
+      webhook_ok=excluded.webhook_ok,last_error=NULL,updated_at=excluded.updated_at`)
+    .bind(code, channelId, realBasicId || botBasicId, S(bot.data.userId), S(bot.data.displayName), store,
+      await oaEncrypt(env, channelSecret), await oaEncrypt(env, accessToken),
+      prev ? S(prev.richmenu_id) : null, whSet.ok ? 1 : 0,
+      prev && prev.created_at ? prev.created_at : now(), now()).run();
+  const whTest = await oaLine(accessToken, '/v2/bot/channel/webhook/test',
+    { method: 'POST', json: { endpoint: webhookUrl } });
+  const webhookOk = !!(whTest.ok && whTest.data.success !== false);
+  // Rich Menu：建選單→上傳圖→設為預設→刪舊選單
+  const menu = await oaLine(accessToken, '/v2/bot/richmenu',
+    { method: 'POST', json: oaRichMenuBody(code, store) });
+  if (!menu.ok || !menu.data.richMenuId) {
+    await env.DB.prepare('UPDATE teacher_oa SET last_error=?,updated_at=? WHERE code=?')
+      .bind('richmenu_create_failed', now(), code).run().catch(() => null);
+    return err(req, 'richmenu_failed', 'Rich Menu 建立失敗，請確認 Messaging API 已啟用後再試', 502);
+  }
+  const richMenuId = S(menu.data.richMenuId);
+  let upOk = false;
+  try {
+    const up = await fetch(`https://api-data.line.me/v2/bot/richmenu/${richMenuId}/content`, {
+      method: 'POST', headers: { Authorization: 'Bearer ' + accessToken, 'Content-Type': 'image/png' },
+      body: imgBytes });
+    upOk = up.ok;
+  } catch (_e) {}
+  if (!upOk) {
+    await oaLine(accessToken, '/v2/bot/richmenu/' + richMenuId, { method: 'DELETE' });
+    return err(req, 'richmenu_image_failed', 'Rich Menu 圖片上傳失敗，請再試一次', 502);
+  }
+  const setDefault = await oaLine(accessToken, '/v2/bot/user/all/richmenu/' + richMenuId, { method: 'POST' });
+  if (prev && prev.richmenu_id && S(prev.richmenu_id) !== richMenuId)
+    await oaLine(accessToken, '/v2/bot/richmenu/' + S(prev.richmenu_id), { method: 'DELETE' });
+  await env.DB.prepare('UPDATE teacher_oa SET richmenu_id=?,webhook_ok=?,updated_at=? WHERE code=?')
+    .bind(richMenuId, webhookOk ? 1 : 0, now(), code).run();
+  return json(req, { ok: true, code, store, botBasicId: realBasicId || botBasicId,
+    displayName: S(bot.data.displayName), richMenuId, richMenuDefault: setDefault.ok,
+    webhookUrl, webhookOk,
+    addFriendUrl: 'https://line.me/R/ti/p/' + encodeURIComponent(realBasicId || botBasicId),
+    message: webhookOk ? '介接完成：Rich Menu 已套用，客人加好友會收到歡迎詞'
+      : '介接完成，Rich Menu 已套用；webhook Verify 未通過，請回 Messaging API settings 確認 Webhook URL 與 Use webhook 已開啟' });
+}
+async function oaStatus(req, env, body) {
+  const auth = await teacherAuth(env, body);
+  if (!auth) return err(req, 'login_required', '請先登入', 401);
+  await ensureOaTables(env);
+  const oa = await q1(env, `SELECT bot_basic_id,display_name,store,status,webhook_ok,updated_at
+    FROM teacher_oa WHERE code=?`, auth.code);
+  const ack = await q1(env, `SELECT COUNT(*) AS n FROM oa_guests
+    WHERE teacher_code=? AND ack_at IS NOT NULL`, auth.code);
+  const guests = await q1(env, 'SELECT COUNT(*) AS n FROM oa_guests WHERE teacher_code=?', auth.code);
+  return json(req, { ok: true, code: auth.code, connected: !!(oa && oa.status === 'active'),
+    botBasicId: oa ? S(oa.bot_basic_id) : '', displayName: oa ? S(oa.display_name) : '',
+    store: oa ? S(oa.store) : auth.store, webhookOk: !!(oa && oa.webhook_ok),
+    guestCount: guests ? Number(guests.n) || 0 : 0, ackCount: ack ? Number(ack.n) || 0 : 0,
+    addFriendUrl: oa && oa.bot_basic_id ? 'https://line.me/R/ti/p/' + encodeURIComponent(S(oa.bot_basic_id)) : '' });
+}
+async function oaDisconnect(req, env, body) {
+  const auth = await teacherAuth(env, body);
+  if (!auth) return err(req, 'login_required', '請先登入', 401);
+  await ensureOaTables(env);
+  const oa = await q1(env, 'SELECT token_enc,richmenu_id FROM teacher_oa WHERE code=?', auth.code);
+  if (oa) {
+    const token = await oaDecrypt(env, oa.token_enc);
+    if (token) {
+      await oaLine(token, '/v2/bot/user/all/richmenu', { method: 'DELETE' });
+      if (oa.richmenu_id) await oaLine(token, '/v2/bot/richmenu/' + S(oa.richmenu_id), { method: 'DELETE' });
+    }
+    await env.DB.prepare(`UPDATE teacher_oa SET status='disabled',richmenu_id=NULL,updated_at=? WHERE code=?`)
+      .bind(now(), auth.code).run();
+  }
+  return json(req, { ok: true, code: auth.code, connected: false,
+    message: '已停用自建官方帳號介接，Rich Menu 已移除；客人改回配對碼方式' });
+}
+export async function handleTeacherOaWebhook(req, env, codeRaw) {
+  const code = normCode(codeRaw);
+  await ensureOaTables(env);
+  const oa = code ? await q1(env, `SELECT * FROM teacher_oa WHERE code=? AND status='active'`, code) : null;
+  if (!oa) return json(req, { ok: false, error: 'oa_not_found' }, 404);
+  const raw = await req.text();
+  const secret = await oaDecrypt(env, oa.secret_enc);
+  const token = await oaDecrypt(env, oa.token_enc);
+  if (!secret || !token) return json(req, { ok: false, error: 'oa_decrypt_failed' }, 500);
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const mac = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(raw));
+  if (b64(mac) !== (req.headers.get('x-line-signature') || ''))
+    return json(req, { ok: false, error: 'bad_signature' }, 401);
+  let body = {}; try { body = JSON.parse(raw); } catch (_e) { return json(req, { ok: false, error: 'bad_json' }, 400); }
+  for (const ev of body.events || []) {
+    try { await oaHandleEvent(env, oa, token, secret, ev); } catch (_e) { /* 單一事件失敗不擋其他 */ }
+  }
+  return json(req, { ok: true });
+}
+async function oaHandleEvent(env, oa, token, secret, ev) {
+  const code = normCode(oa.code);
+  const uid = S(ev.source && ev.source.userId || '');
+  if (!uid) return;
+  if (ev.type === 'follow') {
+    let name = '';
+    const prof = await oaLine(token, '/v2/bot/profile/' + uid);
+    if (prof.ok) name = S(prof.data.displayName);
+    await env.DB.prepare(`INSERT INTO oa_guests (teacher_code,guest_uid,display_name,followed_at,unfollowed_at,updated_at)
+      VALUES (?,?,?,?,NULL,?) ON CONFLICT(teacher_code,guest_uid) DO UPDATE SET
+        display_name=excluded.display_name,followed_at=excluded.followed_at,unfollowed_at=NULL,updated_at=excluded.updated_at`)
+      .bind(code, uid, name, now(), now()).run();
+    if (ev.replyToken) await oaReply(token, ev.replyToken, oaWelcomeMessages(name));
+    return;
+  }
+  if (ev.type === 'unfollow') {
+    await env.DB.prepare('UPDATE oa_guests SET unfollowed_at=?,updated_at=? WHERE teacher_code=? AND guest_uid=?')
+      .bind(now(), now(), code, uid).run().catch(() => null);
+    return;
+  }
+  const data = ev.type === 'postback' ? S(ev.postback && ev.postback.data) : '';
+  const text = ev.type === 'message' && ev.message && ev.message.type === 'text' ? S(ev.message.text).trim() : '';
+  const guest = await q1(env, 'SELECT display_name,ack_at FROM oa_guests WHERE teacher_code=? AND guest_uid=?', code, uid);
+  if (data === 'oa=ack' || text === OA_ACK_TEXT) {
+    if (guest && guest.ack_at) return; // 已記錄，重複點不再重發
+    await env.DB.prepare(`INSERT INTO oa_guests (teacher_code,guest_uid,followed_at,ack_at,updated_at)
+      VALUES (?,?,?,?,?) ON CONFLICT(teacher_code,guest_uid) DO UPDATE SET ack_at=excluded.ack_at,updated_at=excluded.updated_at`)
+      .bind(code, uid, now(), now(), now()).run();
+    if (ev.replyToken) await oaReply(token, ev.replyToken, oaAckThanks());
+    return;
+  }
+  const acked = !!(guest && guest.ack_at);
+  const needAck = async () => {
+    if (ev.replyToken) await oaReply(token, ev.replyToken, [
+      { type: 'text', text: '登記前請先閱讀歡迎說明，並點下方「我閱讀完了且我了解」，留下您知道此為無法即時確認的紀錄後，就能查詢有空的時間。',
+        quickReply: { items: [{ type: 'action', action: { type: 'postback', label: OA_ACK_TEXT, data: 'oa=ack', displayText: OA_ACK_TEXT } }] } }]);
+  };
+  if (data === 'oa=query' || ['查詢有空的時間', `查詢${code}有空的時間`, '線上登記', '登記', '預約'].includes(text)) {
+    if (!acked) return needAck();
+    if (!(await bookingEnabled(env, code))) {
+      if (ev.replyToken) await oaReply(token, ev.replyToken, [{ type: 'text', text: BOOKING_CLOSED_MSG }]);
+      return;
+    }
+    const st = await readStatus(env, code);
+    const link = 'https://app.massage122-tw.workers.dev/booking2.html?code=' + code
+      + '&oaGuest=' + encodeURIComponent(await oaGuestToken(secret, code, uid));
+    if (ev.replyToken) await oaReply(token, ev.replyToken, [
+      { type: 'text', text: `${st.busy ? `🔴 ${code} 號老師做事中，自 ${st.sinceText} 開始，可能無法立即回覆。` : `⚪ ${code} 號老師目前沒做事。`}\n點下面查詢有空的時間並登記，送出後仍需老師跟櫃台確認，不代表預約成功：\n${link}` }]);
+    return;
+  }
+  if (data === 'oa=my' || text === '我的登記') {
+    const rows = await qAll(env, `SELECT date,time,item,status FROM bookings
+      WHERE teacher_code=? AND guest_line_uid=? AND status<>'cancelled' AND date>=?
+      ORDER BY date,time LIMIT 10`, code, uid, addDays(todayTp(), -1));
+    const msg = rows.length
+      ? '您的登記：\n' + rows.map(b => `・${b.date} ${b.time} ${b.item}${b.status === 'pending' ? '（待老師確認）' : '（已確認）'}`).join('\n')
+        + '\n送出不代表預約成功，老師確認後會回覆您。'
+      : '您目前沒有登記紀錄。點下方「查詢' + code + '有空的時間」就能登記。';
+    if (ev.replyToken) await oaReply(token, ev.replyToken, [{ type: 'text', text: msg }]);
+    return;
+  }
+  if (text && ev.replyToken) {
+    await oaReply(token, ev.replyToken, [
+      { type: 'text', text: `您好，這裡是 ${code} 號老師自建的官方帳號，非公司官方帳號，櫃台看不到這裡的訊息。\n查詢有空的時間請點下方選單；急的話請直接打給櫃台最快。` }]);
+  }
+}
+
 export async function handleBooking(req, env, ctx, url) {
   const path = url.pathname;
   if (path === '/api/discord/callback' && req.method === 'GET')
@@ -1440,6 +1756,9 @@ export async function handleBooking(req, env, ctx, url) {
   if (path === '/api/booking/bind-progress/summary') return bindProgressSummary(req, env, body);
   if (path === '/api/booking/usage/open') return usageOpen(req, env, body);
   if (path === '/api/booking/usage/stats') return usageStats(req, env, body);
+  if (path === '/api/booking/oa/connect') return oaConnect(req, env, body);
+  if (path === '/api/booking/oa/status') return oaStatus(req, env, body);
+  if (path === '/api/booking/oa/disconnect') return oaDisconnect(req, env, body);
 
   // ----- 歡迎頁 LINE 登入：accessToken 驗 userId 後查綁定編號分流 -----
   // Safari LIFF 快取可能靜默已登入，前端不可只憑 isLoggedIn/getMyLineUserId 進填表；
@@ -1809,10 +2128,16 @@ export async function handleBooking(req, env, ctx, url) {
         ? ((lineRow && S(lineRow.line_uid)) || (bkRow && S(bkRow.bound_line_user_id)) || '') : '';
       await ensureDiscordTable(env);
       const dcRow = await q1(env, 'SELECT username, channel_id FROM teacher_discord WHERE code=?', code);
+      await ensureOaTables(env);
+      const oaRow = await q1(env, `SELECT bot_basic_id,display_name,webhook_ok FROM teacher_oa WHERE code=? AND status='active'`, code);
+      const oaAckRow = await q1(env, `SELECT COUNT(*) AS n FROM oa_guests WHERE teacher_code=? AND ack_at IS NOT NULL`, code);
       return json(req, { ok: true, code, store, lineBound, backupBound, s2LineKnown, uid: boundUid, tgBound: !!tgRow,
         discordBound: !!dcRow, discordConfigured: discordConfigured(env),
         discordUsername: devBound && dcRow ? S(dcRow.username) : '',
         discordChannel: dcRow ? code + '-通知頻道' : '',
+        oaConnected: !!oaRow, oaBotBasicId: oaRow ? S(oaRow.bot_basic_id) : '',
+        oaDisplayName: oaRow ? S(oaRow.display_name) : '', oaWebhookOk: !!(oaRow && oaRow.webhook_ok),
+        oaAckCount: oaAckRow ? Number(oaAckRow.n) || 0 : 0,
         deviceBound: devBound, everDeviceBound: !!everRow,
         bookingReady: !!(tgRow || dcRow) && !!everRow, bookingEnabled: await bookingEnabled(env, code),
         deviceLabel: devBound ? '已綁定設備' : '未綁定設備',

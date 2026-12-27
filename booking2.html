@@ -175,6 +175,8 @@ input,select{flex:1;border:1.5px solid var(--line);border-radius:12px;padding:11
     var tk = accessToken(); if (tk) body.accessToken = tk;
     try { var st = localStorage.getItem('d1-sync-token'); if (st) body.syncToken = st; } catch (e) {}
     try { var gt = localStorage.getItem('bk-guest-token-' + code); if (gt) body.guestToken = gt; } catch (e) {}
+    try { var og = qs.get('oaGuest') || localStorage.getItem('bk-oa-guest-' + code);
+      if (og) { body.oaGuest = og; localStorage.setItem('bk-oa-guest-' + code, og); } } catch (e) {}
     if (tg) body.tgInitData = tg.initData;
     if (MOCK) return Promise.resolve(mockApi(path, body));
     return fetch(API + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
@@ -261,7 +263,9 @@ input,select{flex:1;border:1.5px solid var(--line);border-radius:12px;padding:11
   function guestBindPage() {
     app.innerHTML =
       '<div class="card"><h1>綁定 ' + esc(code) + ' 號老師</h1>' +
-      '<div class="sub">這支手機還沒跟 ' + esc(code) + ' 號老師綁定。請跟老師拿 <b>8 位配對碼</b>（例：0122 4839），輸入完成綁定後就能預約。</div></div>' +
+      '<div class="sub">' + (qs.get('oaGuest')
+        ? '請先回老師的 LINE 官方帳號閱讀歡迎說明，點「我閱讀完了且我了解」後，再點選單「查詢' + esc(code) + '有空的時間」進來登記。'
+        : '這支手機還沒跟 ' + esc(code) + ' 號老師綁定。請跟老師拿 <b>8 位配對碼</b>（例：0122 4839），輸入完成綁定後就能預約。') + '</div></div>' +
       '<div class="card"><label>輸入配對碼</label>' +
       '<input id="pairInput" inputmode="numeric" autocomplete="off" placeholder="0122 4839" style="text-align:center;font-size:22px;letter-spacing:3px;font-weight:700">' +
       '<button class="btn" id="pairBtn" style="margin-top:12px">完成綁定</button><div class="err" id="pairErr"></div></div>' +

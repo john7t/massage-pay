@@ -8,7 +8,7 @@ import { handleBatch2 } from './batch2.js';
 import { handleSafety2, handleLineWebhook, verifyLineSignature, syncMenus } from './safety2.js';
 import { handleLeaveFd, lv2AutoAdjustCron } from './leavefd.js';
 import { handleCounter2 } from './counter2.js';
-import { handleBooking, handleBookingLineEvent } from './booking.js';
+import { handleBooking, handleBookingLineEvent, handleTeacherOaWebhook } from './booking.js';
 import { notifyAdminEvent, bindEnvLabel, envExtra } from './tgnotify.js';
 // D1 binding：DB（database_name: yunxinge）
 
@@ -507,6 +507,8 @@ export default {
         const br = await handleBooking(req, env, ctx, url);
         if (br) return br;
       }
+      const oaHook = path.match(/^\/api\/line\/hook\/(\d+)$/);
+      if (oaHook && req.method === 'POST') return handleTeacherOaWebhook(req, env, oaHook[1]);
       if (path === '/api/health') return json(req, { ok: true, service: 'yunxinge-app', ts: now() });
       if (path === '/api/health/tg') {
         const out = { hasToken: !!env.TG_BOT_TOKEN, hasChat: !!env.TG_CHAT_ID, botOk: false };

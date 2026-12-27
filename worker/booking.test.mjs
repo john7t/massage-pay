@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { createHash as sha256CreateHash } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { handleBooking, handleBookingLineEvent, handleTgUpdate,
-  normPairCode, effectiveStatus, verifyTgInitData, parseLineCodeText, slotTimesFor, absMin, teacherBookingReady } from './booking.js';
+  normPairCode, effectiveStatus, verifyTgInitData, parseLineCodeText, slotTimesFor, absMin, teacherBookingReady, handleTeacherOaWebhook, oaWelcomeMessages } from './booking.js';
 import { notifyAdminEvent, notifyPendingReview, migrationProgressLines } from './tgnotify.js';
 
 let pass = 0, fail = 0;
@@ -56,7 +56,7 @@ const env = { DB: fakeDB(), DISCORD_APPLICATION_ID: 'app123', DISCORD_PUBLIC_KEY
   LINE_CHANNEL_ACCESS_TOKEN: 'line-token', TG_MINIAPP_URL: 'https://app.massage122-tw.workers.dev/tg-booking' };
 
 // ---------- fetch mock（LINE profile/reply/richmenu、TG sendMessage） ----------
-const sent = { line: [], tg: [], menu: [], order: [], dc: [], dcChannels: [], dcChannelPatch: [], dcRoles: [], dcRoleAssign: [], dcNick: [] };
+const sent = { line: [], tg: [], menu: [], order: [], dc: [], dcChannels: [], dcChannelPatch: [], dcRoles: [], dcRoleAssign: [], dcNick: [], oa: [] };
 globalThis.fetch = async (url, opts = {}) => {
   const u = String(url);
   if (u === 'https://api.line.me/v2/profile') {
@@ -64,8 +64,18 @@ globalThis.fetch = async (url, opts = {}) => {
     const map = { 'tok-teacher': 'Uteacher122', 'tok-196': 'Uteacher196', 'tok-guest': 'Uguest1', 'tok-guest2': 'Uguest2' };
     return map[tok] ? Response.json({ userId: map[tok] }) : new Response('{}', { status: 401 });
   }
+  if (u.includes('/bot/profile/UoaGuest')) return Response.json({ userId: 'UoaGuest', displayName: '老點小王' });
   if (u.includes('/bot/profile/')) return Response.json({ userId: u.split('/').at(-1), displayName: '申請人小明' });
-  if (u.includes('/bot/message/reply')) { sent.line.push(JSON.parse(opts.body)); sent.order.push('line'); return Response.json({}); }
+  if (u.includes('/bot/message/reply')) { const b = JSON.parse(opts.body); sent.line.push(b); sent.oa.push({ url: u, body: b, auth: opts.headers.Authorization }); sent.order.push('line'); return Response.json({}); }
+  if (u.endsWith('/v2/bot/info')) return (opts.headers.Authorization || '').includes('oa-token-122')
+    ? Response.json({ userId: 'Ubot122', basicId: '@122teacher', displayName: '122 老師' })
+    : new Response('{}', { status: 401 });
+  if (u.includes('/v2/bot/channel/webhook/')) { sent.oa.push({ url: u, body: JSON.parse(opts.body) }); return Response.json({ success: true }); }
+  if (u.endsWith('/v2/bot/richmenu') && opts.method === 'POST') { sent.oa.push({ url: u, body: JSON.parse(opts.body) }); return Response.json({ richMenuId: 'richmenu-oa122' }); }
+  if (u.includes('api-data.line.me') && u.includes('/richmenu/')) { sent.oa.push({ url: u, imgBytes: opts.body.length }); return Response.json({}); }
+  if (u.includes('/v2/bot/user/all/richmenu')) { sent.oa.push({ url: u, method: opts.method }); return Response.json({}); }
+  if (u.includes('/v2/bot/richmenu/') && opts.method === 'DELETE') return Response.json({});
+  if (u.includes('/v2/bot/profile/UoaGuest')) return Response.json({ userId: 'UoaGuest', displayName: '老點小王' });
   if (u.includes('/richmenu/')) { sent.menu.push(u); return Response.json({}); }
   if (u.includes('api.telegram.org')) { sent.tg.push(JSON.parse(opts.body)); sent.order.push('tg'); return Response.json({ ok: true }); }
   if (u.includes('discord.com/api/v10/oauth2/token')) return Response.json({ access_token: String(opts.body).includes('mgrcode') ? 'dc-access-196' : String(opts.body).includes('code124') ? 'dc-access-124' : 'dc-access' });
@@ -823,6 +833,79 @@ r = await call('/api/booking/bind/discord-device-verify', { code: '124', confirm
 ok('Discord 確認碼認領設備發 syncToken', r.data.ok && r.data.deviceBound === true && !!r.data.syncToken, JSON.stringify(r.data));
 r = await call('/api/booking/bind/status', { code: '124' });
 ok('124 Discord+設備 bookingReady=true', r.data.discordBound === true && r.data.bookingReady === true, JSON.stringify(r.data));
+
+// 老師自建官方帳號（Rich Menu p66-v4 / 歡迎詞 p67-v5 / ack 記錄）
+console.log('== 自建官方帳號介接 ==');
+ok('歡迎詞 5 泡泡＋quick reply', oaWelcomeMessages('小王').length === 5
+  && oaWelcomeMessages('小王')[0].text.includes('小王您好')
+  && oaWelcomeMessages('小王')[4].quickReply.items[0].action.label === '我閱讀完了且我了解');
+const png1 = Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a, ...Array(200).fill(0)]).toString('base64');
+r = await call('/api/booking/oa/connect', { code: '122', channelId: '1234567890',
+  channelSecret: 'oa-secret-122-abcdef', botBasicId: '@122teacher',
+  accessToken: 'oa-token-122-longenough', richMenuImage: 'data:image/png;base64,' + png1 });
+ok('無身分不能介接', r.status === 401, JSON.stringify(r.data));
+r = await call('/api/booking/oa/connect', { accessToken: 'tok-teacher', channelId: '1234567890',
+  channelSecret: 'oa-secret-122-abcdef', botBasicId: '@122teacher',
+  accessToken2: undefined, richMenuImage: 'data:image/png;base64,' + png1 });
+ok('token 欄位缺失被擋', r.data.ok === false, JSON.stringify(r.data));
+// teacherAuth 用 accessToken 認老師，OA token 另欄位同名衝突：前端送 accessToken 為 OA token 時
+// 身分靠 syncToken；測試比照前端已認領設備情境補 syncToken
+{
+  const { createHash } = await import('node:crypto');
+  const h = createHash('sha256').update('oa-sync-122').digest('hex');
+  db.prepare('INSERT INTO sync_tokens VALUES (?,?,?,?,?,?)').run(h, '122', 'Uteacher122', null, Date.now(), Date.now());
+}
+r = await call('/api/booking/oa/connect', { code: '122', syncToken: 'oa-sync-122', channelId: '1234567890',
+  channelSecret: 'oa-secret-122-abcdef', botBasicId: '@122teacher',
+  accessToken: 'oa-token-122-longenough', richMenuImage: 'data:image/png;base64,' + png1 });
+ok('介接成功套 Rich Menu', r.data.ok && r.data.richMenuId === 'richmenu-oa122' && r.data.webhookOk === true, JSON.stringify(r.data));
+const menuBody = sent.oa.find(x => x.url.endsWith('/v2/bot/richmenu'))?.body;
+ok('Rich Menu 2500x843 四區', menuBody?.size.width === 2500 && menuBody?.size.height === 843
+  && menuBody.areas.length === 4 && menuBody.areas[0].action.data === 'oa=query'
+  && menuBody.areas[2].action.uri.startsWith('tel:') && menuBody.areas[3].action.uri.includes('maps.app.goo.gl'));
+ok('Rich Menu 圖已上傳＋設預設', sent.oa.some(x => x.imgBytes > 100)
+  && sent.oa.some(x => x.url.includes('/user/all/richmenu/richmenu-oa122')));
+const oaRowDb = db.prepare('SELECT secret_enc, token_enc FROM teacher_oa WHERE code=?').get('122');
+ok('secret/token 加密保存不明文', oaRowDb && !oaRowDb.secret_enc.includes('oa-secret')
+  && !oaRowDb.token_enc.includes('oa-token'));
+r = await call('/api/booking/bind/status', { code: '122' });
+ok('bind/status 顯示已介接', r.data.oaConnected === true && r.data.oaBotBasicId === '@122teacher', JSON.stringify(r.data).slice(0,300));
+async function oaHook(events, secret = 'oa-secret-122-abcdef') {
+  const raw = JSON.stringify({ events });
+  const { createHmac } = await import('node:crypto');
+  const sig = createHmac('sha256', secret).update(raw).digest('base64');
+  const req = new Request('https://app.massage122-tw.workers.dev/api/line/hook/122',
+    { method: 'POST', headers: { 'x-line-signature': sig, 'Content-Type': 'application/json' }, body: raw });
+  const resp = await handleTeacherOaWebhook(req, env, '122');
+  return { status: resp.status, data: await resp.json() };
+}
+let wh = await oaHook([{ type: 'follow', replyToken: 'rt-follow', source: { userId: 'UoaGuest' } }], 'wrong-secret-xxxxxx');
+ok('webhook 簽章錯誤擋下', wh.status === 401);
+wh = await oaHook([{ type: 'follow', replyToken: 'rt-follow', source: { userId: 'UoaGuest' } }]);
+ok('follow 發 5 泡歡迎詞', wh.status === 200 && sent.line.at(-1).messages.length === 5
+  && sent.line.at(-1).messages[0].text.includes('老點小王您好')
+  && sent.line.at(-1).messages[4].quickReply.items[0].action.data === 'oa=ack');
+wh = await oaHook([{ type: 'postback', replyToken: 'rt-q1', source: { userId: 'UoaGuest' }, postback: { data: 'oa=query' } }]);
+ok('未 ack 查詢先要求閱讀了解', sent.line.at(-1).messages[0].text.includes('我閱讀完了且我了解'));
+wh = await oaHook([{ type: 'postback', replyToken: 'rt-ack', source: { userId: 'UoaGuest' }, postback: { data: 'oa=ack' } }]);
+ok('ack 記錄＋回感謝一次', sent.line.at(-1).messages[0].text.includes('謝謝您閱讀並了解此為非官方帳號')
+  && !!db.prepare('SELECT ack_at FROM oa_guests WHERE teacher_code=? AND guest_uid=?').get('122','UoaGuest').ack_at);
+const lineCountBefore = sent.line.length;
+wh = await oaHook([{ type: 'postback', replyToken: 'rt-ack2', source: { userId: 'UoaGuest' }, postback: { data: 'oa=ack' } }]);
+ok('重複 ack 不重發', sent.line.length === lineCountBefore);
+wh = await oaHook([{ type: 'postback', replyToken: 'rt-q2', source: { userId: 'UoaGuest' }, postback: { data: 'oa=query' } }]);
+const oaLink = sent.line.at(-1).messages[0].text;
+const oaGuestTok = decodeURIComponent((oaLink.match(/oaGuest=([^\s]+)/) || [])[1] || '');
+ok('ack 後查詢給登記連結', oaLink.includes('booking2.html?code=122') && !!oaGuestTok, oaLink);
+r = await call('/api/booking/guest/pair-check', { code: '122', oaGuest: oaGuestTok });
+ok('oaGuest 免配對碼已配對', r.data.paired === true && r.data.via === 'oa', JSON.stringify(r.data));
+r = await call('/api/booking/guest/pair-check', { code: '122', oaGuest: oaGuestTok + 'x' });
+ok('oaGuest 竄改擋下', r.data.paired === false);
+wh = await oaHook([{ type: 'postback', replyToken: 'rt-my', source: { userId: 'UoaGuest' }, postback: { data: 'oa=my' } }]);
+ok('我的登記回覆', sent.line.at(-1).messages[0].text.includes('登記'));
+r = await call('/api/booking/oa/status', { code: '122', syncToken: 'oa-sync-122' });
+ok('oa/status ack 人數', r.data.connected === true && r.data.ackCount === 1, JSON.stringify(r.data));
+
 
 console.log(`\n結果：${pass} 通過 / ${fail} 失敗`);
 process.exit(fail ? 1 : 0);

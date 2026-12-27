@@ -1,4 +1,4 @@
-/* booking.js v1.0-077 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
+/* booking.js v1.0-078 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
    功能：頂部工作狀態滑動開關（沒做事藍 #0077D6 圓鈕左／做事中紅 #E53935 圓鈕右）、自約按鈕小紅點、
          右側自約改老點預約頁（未綁設備前進頁面都是綁自己設備頁；綁自己完成後
          頁面改預約頁，原設定頁收到預約頁最下面，老師端 Discord：1綁Discord 2認領此設備（既有通知APP綁定保留）；
@@ -192,6 +192,9 @@
         reclaim: confirm, expiresAt: Date.now() + 582000, ttlSec: 600 };
     }
     if (path === '/api/booking/teacher/booking-enabled') { mockState.bookingEnabled = body.enabled !== false; return { ok: true, code: code() || '122', bookingEnabled: mockState.bookingEnabled }; }
+    if (path === '/api/booking/oa/connect') return { ok: true, code: code() || '122', store: '龍山寺店', botBasicId: body.botBasicId || '@mock122', displayName: '122 老師', richMenuId: 'richmenu-mock', richMenuDefault: true, webhookOk: true, addFriendUrl: 'https://line.me/R/ti/p/' + encodeURIComponent(body.botBasicId || '@mock122'), message: '介接完成：Rich Menu 已套用，客人加好友會收到歡迎詞' };
+    if (path === '/api/booking/oa/status') return { ok: true, code: code() || '122', connected: !!mockState.oaConnected, botBasicId: '@mock122', displayName: '122 老師', webhookOk: true, guestCount: 3, ackCount: 2, addFriendUrl: 'https://line.me/R/ti/p/%40mock122' };
+    if (path === '/api/booking/oa/disconnect') return { ok: true, code: code() || '122', connected: false, message: '已停用' };
     if (path === '/api/booking/bind/status') return { ok: true, code: code() || '122', lineBound: mockState.lineBound, tgBound: mockState.tgBound, deviceBound: mockState.deviceBound, everDeviceBound: mockState.everDeviceBound, deviceLabel: mockState.deviceBound ? '已綁定設備' : '未綁定設備', guestCount: mockState.pairedGuests, pairCode: '01224839', status: st, unhandledCount: mockState.pending, bookingEnabled: mockState.bookingEnabled !== false, discordBound: !!mockState.discordBound, discordConfigured: true, discordChannel: mockState.discordBound ? (code() || '122') + '-通知頻道' : '' };
     if (path === '/api/booking/bind/tg-invite') return { ok: true, code: code() || '122', param: 'bind_122_7K2P9xQwEr', manualCode: 'TG-7K2P9X', url: 'https://t.me/messaget_tw_bot?start=bind_122_7K2P9xQwEr', expiresAt: Date.now() + 582000, ttlSec: 600 };
     if (path === '/api/booking/bind/discord-invite') return { ok: true, code: code() || '122', url: 'https://discord.com/oauth2/authorize?client_id=mock&response_type=code&scope=identify%20guilds.join&state=dc_mock', expiresAt: Date.now() + 582000, ttlSec: 600 };
@@ -651,8 +654,8 @@
   }
 
 
-  /* 老師自建官方帳號頁面 UI（p64-v4，Chuan 2026-12-26）：先做頁面，後端介接之後。
-     輸入只留記憶體，不寫 localStorage、不送後端；完成頁明確標 UI 預覽，避免誤認已介接。 */
+  /* 老師自建官方帳號（p64-v4 教學＋2026-12-27 後端介接）：輸入只留記憶體，
+     按完成介接才加密送後端保存；Rich Menu p66-v4、歡迎詞 p67-v5。 */
   var oaStep = 0;
   var oaForm = { channelId: '', channelSecret: '', botBasicId: '', accessToken: '' };
   function oaNav(cur) {
@@ -678,6 +681,79 @@
       return '<tr><td><span class="oaFld">' + r[0] + '</span><div class="oaWhy">' + r[1] + '</div></td>' +
         '<td style="text-align:right"><span class="oaTgl ' + r[3] + '">' + r[2] + '</span></td></tr>';
     }).join('') + '</table>';
+  }
+  /* 老師自建官方帳號後端介接（Chuan 2026-12-27）：Rich Menu 圖在老師手機 canvas
+     產生 2500x843 PNG（p66-v4 版面），連同 Channel 資訊送後端加密保存並套用。 */
+  var OA_STORES = {
+    '龍山寺店': { name: '雲心閣養生會館', color: '#0a3a6b', phone: '(02)2338-0193', addrShort: '西園路一段218號' },
+    '東門店': { name: '映禪養生館', color: '#0f766e', phone: '02 3322 6176', addrShort: '信義路二段176號' },
+    '古亭店': { name: '禪云心養生會館', color: '#9a3412', phone: '02 2356 7017', addrShort: '和平西路一段19號' },
+    '公館店': { name: '雲禪居養生會館', color: '#6d28d9', phone: '02 2362 0393', addrShort: '汀州路三段199號' }
+  };
+  var oaBusy = false, oaMsg = '', oaResult = null;
+  function oaStoreName() {
+    var s = bind.store || '';
+    if (!OA_STORES[s]) { try { s = (JSON.parse(localStorage.getItem('app-settings') || '{}') || {}).store || s; } catch (e) {} }
+    return OA_STORES[s] ? s : '龍山寺店';
+  }
+  function oaRichMenuPng() {
+    var store = oaStoreName(), st = OA_STORES[store], c = code() || '122';
+    var cv = document.createElement('canvas'); cv.width = 2500; cv.height = 843;
+    var x = cv.getContext('2d');
+    x.fillStyle = st.color; x.fillRect(0, 0, 2500, 170);
+    x.fillStyle = 'rgba(255,255,255,.55)';
+    for (var i = 0; i < 90; i++) { x.beginPath(); x.arc((i * 137) % 2500, (i * 53) % 170, i % 3 + 2, 0, 7); x.fill(); }
+    x.textAlign = 'center'; x.textBaseline = 'middle';
+    x.fillStyle = '#fff'; x.font = '800 76px "PingFang TC","Noto Sans TC",sans-serif';
+    x.fillText(st.name, 1080, 88);
+    x.font = '500 52px "PingFang TC","Noto Sans TC",sans-serif'; x.fillStyle = 'rgba(255,255,255,.85)';
+    x.fillText(store, 1750, 90);
+    var cells = [
+      { bg: '#e8f2fd', t: ['查詢' + c, '有空的時間'], s: '', tc: '#173a5e' },
+      { bg: '#ffffff', t: ['我的登記'], s: '登記紀錄', tc: '#173a5e' },
+      { bg: '#eaf7f0', t: ['電話'], s: st.phone, tc: '#173a5e' },
+      { bg: '#fff7e8', t: ['地址'], s: st.addrShort, tc: '#173a5e' }
+    ];
+    cells.forEach(function (cell, i) {
+      var bx = i * 625;
+      x.fillStyle = cell.bg; x.fillRect(bx, 170, 625, 673);
+      x.strokeStyle = '#d7e4f0'; x.lineWidth = 2; x.strokeRect(bx + 1, 171, 623, 671);
+      x.fillStyle = cell.tc;
+      if (cell.t.length === 2) {
+        x.font = '800 92px "PingFang TC","Noto Sans TC",sans-serif';
+        x.fillText(cell.t[0], bx + 312, 430); x.fillText(cell.t[1], bx + 312, 560);
+      } else {
+        x.font = '800 104px "PingFang TC","Noto Sans TC",sans-serif';
+        x.fillText(cell.t[0], bx + 312, 450);
+        x.font = '500 56px "PingFang TC","Noto Sans TC",sans-serif'; x.fillStyle = '#5b7694';
+        x.fillText(cell.s, bx + 312, 600);
+      }
+    });
+    return cv.toDataURL('image/png');
+  }
+  function oaConnect() {
+    if (oaBusy) return;
+    ['channelId','channelSecret','botBasicId','accessToken'].forEach(function (id) {
+      var inp = document.getElementById(id); if (inp) oaForm[id] = inp.value.trim();
+    });
+    if (!oaForm.channelId || !oaForm.channelSecret || !oaForm.botBasicId || !oaForm.accessToken) {
+      oaMsg = tx('請先回第 3、5 步填齊 Channel ID、Channel secret、Bot basic ID、Channel access token。',
+        'Vui lòng quay lại bước 3, 5 điền đủ Channel ID, Channel secret, Bot basic ID, Channel access token.');
+      renderOwnOa(); return;
+    }
+    oaBusy = true; oaMsg = tx('介接中：驗證帳號、套用 Rich Menu、設定歡迎詞…', 'Đang kết nối…'); renderOwnOa();
+    var img = '';
+    try { img = oaRichMenuPng(); } catch (e) {}
+    api('/api/booking/oa/connect', { channelId: oaForm.channelId, channelSecret: oaForm.channelSecret,
+      botBasicId: oaForm.botBasicId, oaAccessToken: oaForm.accessToken, richMenuImage: img })
+      .then(function (j) {
+        oaResult = j; oaMsg = j.message || '';
+        oaForm.channelSecret = ''; oaForm.accessToken = '';
+        bind.oaConnected = true; bind.oaBotBasicId = j.botBasicId; bind.oaDisplayName = j.displayName;
+        bind.oaWebhookOk = j.webhookOk;
+        oaStep = 7;
+      }).catch(function (e) { oaMsg = (e && e.message) || tx('介接失敗，請確認欄位後再試', 'Kết nối thất bại'); })
+      .then(function () { oaBusy = false; renderOwnOa(); });
   }
   function renderOwnOa() {
     var el = document.getElementById('bkOa'); if (!el) return;
@@ -792,9 +868,9 @@
         '<div class="oaBox">' + oaTable([
           ['Allow bot to join group chats', tx('預約是一對一，不用進群組', 'Đặt lịch là một-một, không cần vào nhóm'), tx('關閉', 'Tắt'), 'off'],
           ['Auto-reply messages', tx('會跟預約系統的回覆打架', 'Sẽ xung đột với trả lời của hệ thống'), tx('關閉', 'Tắt'), 'off'],
-          ['Greeting messages', tx('加好友歡迎訊息，想寫就開', 'Tin chào khi thêm bạn, muốn viết thì bật'), tx('可開可關', 'Bật/tắt đều được'), 'opt']
+          ['Greeting messages', tx('系統會自動發歡迎詞，請關閉避免重複兩份', 'Hệ thống tự gửi tin chào, hãy tắt để tránh trùng'), tx('關閉', 'Tắt'), 'off']
         ]) + '</div>' +
-        '<div class="warn" style="margin:12px 0 0;max-width:none">' + tx('目前先開放頁面 UI，後端介接尚未開放；你填的 Secret／Token 不會送出，也不會保存。', 'Hiện mới mở giao diện trang, kết nối hệ thống chưa mở; Secret/Token bạn điền sẽ không gửi đi và không lưu lại.') + '</div>' +
+        '<div class="warn" style="margin:12px 0 0;max-width:none">' + tx('完成介接時，Secret／Token 會加密送到系統保存（不明文），用來收客人訊息、套用 Rich Menu 與發歡迎詞；不要把這兩個值傳給其他人。', 'Khi hoàn tất kết nối, Secret/Token sẽ được mã hóa gửi lên hệ thống lưu trữ.') + '</div>' +
         '<button class="btn green" id="bkOaNext">' + tx('下一頁：綁定通知（通知APP／Discord）', 'Trang sau: Liên kết thông báo (APP/Discord)') + '</button>' +
         '<button class="btn ghost" id="bkOaBack">' + tx('返回', 'Quay lại') + '</button>';
     } else if (oaStep === 6) {
@@ -865,22 +941,26 @@
         '<tr><td><b>' + tx('討論', 'Thảo luận') + '</b></td><td>—</td><td>' + tx('店別討論區', 'Khu thảo luận cửa hàng') + '</td></tr>' +
         '<tr><td><b>' + tx('綁定', 'Liên kết') + '</b></td><td>' + tx('邀請連結附參數', 'Liên kết mời kèm thông tin') + '</td><td>' + tx('邀請連結附參數', 'Liên kết mời kèm thông tin') + '</td></tr></table>' +
         '<div class="note">' + tx('Discord 與通知APP可以同時綁，客人預約兩個都會通知；只想用一個也可以。', 'Discord và APP thông báo có thể liên kết cùng lúc, đặt lịch sẽ thông báo cả hai; chỉ dùng một cũng được.') + '</div></div>' +
-        '<div class="warn" style="margin:12px 0 0;max-width:none">' + tx('老師自建官方帳號後端介接尚未開放，完成頁仍是 UI 預覽；通知APP與 Discord 綁定都是真的，綁好之後122自建官方帳號的老點預約通知也會送到你綁定的通知方式。Discord 是老師自建通知用途，非店家官方帳號。', 'Kết nối hệ thống tài khoản tự tạo của giáo viên chưa mở, trang hoàn tất vẫn là xem trước UI; liên kết APP thông báo và Discord đều là thật. Discord dùng cho thông báo tự tạo của giáo viên, không phải tài khoản chính thức của cửa hàng.') + '</div>' +
-        '<button class="btn" id="bkOaPreviewDone">' + tx('預覽完成頁（後端尚未介接）', 'Xem trước trang hoàn tất (hệ thống chưa kết nối)') + '</button>' +
+        '<div class="warn" style="margin:12px 0 0;max-width:none">' + tx('按下完成介接後，系統會驗證你的官方帳號、自動套用 Rich Menu（查詢有空的時間／我的登記／電話／地址），客人加好友會收到歡迎詞並留下已閱讀了解的紀錄。Discord 是老師自建通知用途，非店家官方帳號。', 'Bấm hoàn tất, hệ thống sẽ xác thực tài khoản, tự áp dụng Rich Menu và gửi tin chào khi khách thêm bạn.') + '</div>' +
+        (oaMsg ? '<div class="warn" style="margin:12px 0 0;max-width:none">' + esc(oaMsg) + '</div>' : '') +
+        '<button class="btn green" id="bkOaConnect">' + (oaBusy ? tx('介接中…', 'Đang kết nối…') : tx('完成介接：套用 Rich Menu＋歡迎詞', 'Hoàn tất kết nối: áp dụng Rich Menu + tin chào')) + '</button>' +
         '<button class="btn ghost" id="bkOaBack">' + tx('返回', 'Quay lại') + '</button>';
     } else {
-      var botId = oaForm.botBasicId || tx('你的 Bot basic ID', 'Bot basic ID của bạn');
-      h = '<span class="tag">' + tx('介接完成頁預覽', 'Xem trước trang hoàn tất') + '</span>' +
+      var botId = (oaResult && oaResult.botBasicId) || bind.oaBotBasicId || oaForm.botBasicId || tx('你的 Bot basic ID', 'Bot basic ID của bạn');
+      var oaDone = !!(oaResult || bind.oaConnected);
+      var oaAckN = (oaResult && oaResult.ackCount) || bind.oaAckCount || 0;
+      var oaAddUrl = (oaResult && oaResult.addFriendUrl) || (botId ? 'https://line.me/R/ti/p/' + encodeURIComponent(botId) : '');
+      h = '<span class="tag">' + tx('介接完成', 'Kết nối hoàn tất') + '</span>' +
         '<h1 style="font-size:21px;margin-top:10px">' + tx('老點預約設定（測試版）', 'Cài đặt đặt lịch khách quen (bản thử)') + '</h1>' +
         '<div class="sub">#' + esc(c) + tx(' 老師', ' giáo viên') + '</div>' +
         '<div class="oaBox on"><div class="oaRow"><div class="oaGrow"><div class="oaT">✅ ' + tx('已介接我的官方帳號', 'Đã kết nối tài khoản của tôi') + '</div>' +
         '<div class="sub">' + esc(botId) + '<br>' + tx('客人預約與推播都走這個帳號', 'Đặt lịch và thông báo của khách đều qua tài khoản này') + '</div></div>' +
-        '<span class="oaBadge y">' + tx('UI 預覽', 'Xem trước UI') + '</span></div>' +
-        '<div class="oaQr">' + tx('介接完成後<br>顯示你的官方帳號 QRcode', 'Sau khi kết nối xong<br>hiện QRcode tài khoản của bạn') + '</div>' +
+        '<span class="oaBadge y">' + (oaDone ? tx('已介接', 'Đã kết nối') : tx('尚未介接', 'Chưa kết nối')) + '</span></div>' +
+        (oaAddUrl ? '<div style="text-align:center"><img alt="QRcode" style="width:180px;height:180px" src="https://api.qrserver.com/v1/create-qr-code/?size=360x360&data=' + encodeURIComponent(oaAddUrl) + '"></div>' : '<div class="oaQr">' + tx('介接完成後<br>顯示你的官方帳號 QRcode', 'Sau khi kết nối xong<br>hiện QRcode tài khoản của bạn') + '</div>') +
         '<div class="sub" style="text-align:center">' + tx('客人掃描加入，不用輸入配對碼', 'Khách quét để thêm, không cần nhập mã ghép cặp') + '</div>' +
         '<div class="oaGood"><b>' + tx('免配對碼：', 'Không cần mã ghép cặp: ') + '</b>' +
-        tx('客人加的是你的帳號，系統由帳號就知道預約你；客人第一次預約時，你在通知APP按「確認是老點」後，之後直接預約。陌生人沒經你確認，送不出預約。', 'Khách thêm tài khoản của bạn, hệ thống biết khách đặt bạn; lần đầu đặt, bạn bấm “xác nhận khách quen” trong APP thông báo, sau đó đặt trực tiếp. Người lạ chưa được xác nhận sẽ không gửi được.') + '</div>' +
-        '<div class="sub" style="text-align:center;margin-top:10px">' + tx('已確認老點客人 ', 'Khách quen đã xác nhận ') + '<b style="color:#0284c7;font-size:18px">0</b>' + tx(' 人', ' người') + '</div></div>' +
+        tx('客人加的是你的帳號，系統由帳號就知道預約你，不用配對碼。客人加好友先收到歡迎詞，點「我閱讀完了且我了解」留下知道無法即時確認的紀錄後，才能查詢有空的時間並登記；送出後你會在 Discord／通知APP收到通知，跟櫃台確認後再回覆客人。', 'Khách thêm tài khoản của bạn, không cần mã ghép cặp. Khách nhận tin chào và bấm xác nhận đã đọc rồi mới đăng ký được.') + '</div>' +
+        '<div class="sub" style="text-align:center;margin-top:10px">' + tx('已閱讀了解的客人 ', 'Khách đã đọc và hiểu ') + '<b style="color:#0284c7;font-size:18px">' + oaAckN + '</b>' + tx(' 人', ' người') + '</div></div>' +
         '<div class="oaSec">' + tx('客人怎麼預約', 'Khách đặt lịch thế nào') + '</div>' +
         '<div class="oaBox"><div class="oaFlow">' +
         '<div class="f">' + tx('掃 QR 加<br>老師官方帳號', 'Quét QR thêm<br>tài khoản giáo viên') + '</div><div class="arr">→</div>' +
@@ -916,10 +996,15 @@
     if (next) next.addEventListener('click', function () { oaStep = Math.min(6, oaStep + 1); renderOwnOa(); el.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
     var back = document.getElementById('bkOaBack');
     if (back) back.addEventListener('click', function () { oaStep = Math.max(0, oaStep - 1); renderOwnOa(); el.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
-    var doneBtn = document.getElementById('bkOaPreviewDone');
-    if (doneBtn) doneBtn.addEventListener('click', function () { oaStep = 7; renderOwnOa(); el.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
+    var connectBtn = document.getElementById('bkOaConnect');
+    if (connectBtn) connectBtn.addEventListener('click', oaConnect);
     var reset = document.getElementById('bkOaReset');
-    if (reset) reset.addEventListener('click', function () { oaStep = 0; renderOwnOa(); el.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
+    if (reset) reset.addEventListener('click', function () {
+      if (!confirm(tx('停用自建官方帳號介接？Rich Menu 會移除，客人改回配對碼方式。', 'Tắt kết nối tài khoản tự tạo?'))) return;
+      api('/api/booking/oa/disconnect', {}).then(function () {
+        bind.oaConnected = false; oaResult = null; oaStep = 0; renderOwnOa();
+      }).catch(function (e) { oaMsg = (e && e.message) || ''; renderOwnOa(); });
+    });
     var oaOpenTg = document.getElementById('bkOaOpenTg');
     if (oaOpenTg) oaOpenTg.addEventListener('click', function () { tgJoinClicked = true; });
     var oaCopyTg = document.getElementById('bkOaCopyTg');
