@@ -994,13 +994,14 @@ const dcStoreChannel = store => S(store).replace(/店$/, '') + '討論區';
 // 討論區依店家 4 個（Chuan 2026-12-27）：每店一個身分組＋討論頻道（龍山寺討論區…），
 // 頻道只給該店身分組看，不同身分進不同店；公告/問題回報全員共同。
 async function ensureStoreDiscussions(env) {
-  const out = {};
+  const out = {}, chanByName = {}, created = [];
   const [rolesR, chansR] = await Promise.all([
     discordApi(env, `/guilds/${env.DISCORD_GUILD_ID}/roles`),
     discordApi(env, `/guilds/${env.DISCORD_GUILD_ID}/channels`)]);
   const roles = rolesR.ok && Array.isArray(rolesR.data) ? rolesR.data : [];
   const chans = chansR.ok && Array.isArray(chansR.data) ? chansR.data : [];
   const chanNames = new Set(chans.map(c => S(c.name)));
+  for (const c of chans) if (c.id) chanByName[S(c.name)] = S(c.id);
   // 全員頻道（Chuan 2026-12-27）：更新記錄全員可見不可討論（唯讀），
   // 我有問題/綜合大廳全員可討論；公告/問題回報維持共同。
   const readOnlyOverwrites = [{ id: S(env.DISCORD_GUILD_ID), type: 0,
@@ -1019,10 +1020,12 @@ async function ensureStoreDiscussions(env) {
     ['我有問題', '有問題在這裡問，全員可討論', null],
     ['綜合大廳', '全員綜合討論大廳', null],
   ])
-    if (!chanNames.has(name))
-      await discordApi(env, `/guilds/${env.DISCORD_GUILD_ID}/channels`,
+    if (!chanNames.has(name)) {
+      const cr = await discordApi(env, `/guilds/${env.DISCORD_GUILD_ID}/channels`,
         { method: 'POST', body: { name, type: 0, topic,
           ...(overwrites ? { permission_overwrites: overwrites } : {}) } });
+      if (cr.ok && cr.data && cr.data.id) { chanByName[name] = S(cr.data.id); created.push(name); }
+    }
   for (const store of DC_STORES) {
     let role = roles.find(r => S(r.name) === store);
     if (!role) {
@@ -1040,14 +1043,15 @@ async function ensureStoreDiscussions(env) {
         { id: S(role.id), type: 0, allow }];
       if (env.DISCORD_APPLICATION_ID)
         overwrites.push({ id: S(env.DISCORD_APPLICATION_ID), type: 1, allow });
-      await discordApi(env, `/guilds/${env.DISCORD_GUILD_ID}/channels`, {
+      const cr = await discordApi(env, `/guilds/${env.DISCORD_GUILD_ID}/channels`, {
         method: 'POST',
         body: { name: chName, type: 0,
           topic: `${store}老師討論區：需求、新功能與問題（老師自建通知，非店家官方帳號）`,
           permission_overwrites: overwrites } });
+      if (cr.ok && cr.data && cr.data.id) { chanByName[chName] = S(cr.data.id); created.push(chName); }
     }
   }
-  return out;
+  return { roles: out, channels: chanByName, created };
 }
 // 老師可進的店：本店；區經理以上/管理者全店（以已綁 LINE uid 查 s2_mgrs）
 async function discordStoresFor(env, code, store) {
@@ -1062,6 +1066,51 @@ async function discordStoresFor(env, code, store) {
     }
   } catch (_e) {}
   return mine;
+}
+
+// 先建共同頻道＋發伺服器建立通知（Chuan 2026-12-27：不等第一位老師綁定，
+// 先建更新記錄等頻道並在更新記錄新增一筆，驗證 bot 能運作）。
+// 管理者可 POST /api/discord/setup-channels 手動觸發；另外首次 health 檢查
+// 自動做一次（D1 標記防重複發），之後 health 只回狀態不重發。
+let dcSetupReady = false;
+async function ensureDiscordSetupTable(env) {
+  if (dcSetupReady) return true;
+  try {
+    await env.DB.prepare(`CREATE TABLE IF NOT EXISTS discord_setup_state (
+      key TEXT PRIMARY KEY, value TEXT, updated_at INTEGER)`).run();
+    dcSetupReady = true; return true;
+  } catch (_e) { return false; }
+}
+const DC_SETUP_TEXT = '📣 伺服器建立通知\n' +
+  '老點預約討論區已建立（老師自建通知用途，非店家官方帳號）。\n' +
+  '頻道：#公告、#更新記錄（全員可見、不可討論）、#我有問題、#綜合大廳、#問題回報，' +
+  '以及各店討論區（龍山寺／東門／古亭／公館，依店別加入）。\n' +
+  '老師完成 Discord 綁定後，系統會自動開你的「編號-通知頻道」私人頻道，客人預約會通知到那裡。';
+async function discordSetupChannels(env, announce) {
+  if (!discordConfigured(env)) return { ok: false, error: 'discord_not_configured' };
+  const { channels, created } = await ensureStoreDiscussions(env);
+  const updateId = channels['更新記錄'] || '';
+  let posted = false;
+  if (updateId)
+    posted = await discordSend(env, updateId, S(announce).trim() || DC_SETUP_TEXT);
+  return { ok: !!updateId && posted, created,
+    channels: Object.keys(channels).filter(n =>
+      ['公告', '問題回報', '更新記錄', '我有問題', '綜合大廳'].includes(n)
+      || n.endsWith('討論區')),
+    postedTo: posted ? '更新記錄' : '' };
+}
+async function discordSetupOnce(env) {
+  if (!(await ensureDiscordSetupTable(env))) return null;
+  const row = await q1(env,
+    "SELECT value FROM discord_setup_state WHERE key='channels_setup'").catch(() => null);
+  if (row) return { done: true, at: Number(row.value) || null };
+  const r = await discordSetupChannels(env);
+  if (r.ok)
+    await env.DB.prepare(`INSERT INTO discord_setup_state (key,value,updated_at)
+      VALUES ('channels_setup',?,?) ON CONFLICT(key) DO UPDATE SET
+      value=excluded.value, updated_at=excluded.updated_at`)
+      .bind(String(now()), now()).run().catch(() => null);
+  return { done: r.ok, ...r };
 }
 async function discordSend(env, channelId, content, userId) {
   const r = await discordApi(env, `/channels/${channelId}/messages`, {
@@ -1150,7 +1199,7 @@ async function discordCallback(req, env, url) {
   // 暱稱改老師編號（Chuan 2026-12-27）；需 bot 有「管理暱稱」權限，伺服器擁有者改不了
   await discordApi(env, `/guilds/${env.DISCORD_GUILD_ID}/members/${userId}`,
     { method: 'PATCH', body: { nick: `${teacherCode}號老師` } });
-  const roleByStore = await ensureStoreDiscussions(env);
+  const { roles: roleByStore } = await ensureStoreDiscussions(env);
   const info = await teacherInfo(env, teacherCode);
   const myStores = await discordStoresFor(env, teacherCode, info ? info.store : '');
   for (const store of myStores)
@@ -1196,6 +1245,36 @@ export async function handleBooking(req, env, ctx, url) {
     return discordCallback(req, env, url);
   if (path === '/api/discord/interactions' && req.method === 'POST')
     return discordInteractions(req, env);
+  if (path === '/api/discord/setup-channels' && req.method === 'POST') {
+    // 管理者觸發：建共同/店別頻道並在更新記錄發通知（可帶 announce 自訂文案）
+    const body = await req.json().catch(() => ({}));
+    let isAdmin = !!(env.ADMIN_TOKEN
+      && (req.headers.get('Authorization') === 'Bearer ' + env.ADMIN_TOKEN
+        || body.adminToken === env.ADMIN_TOKEN));
+    if (!isAdmin) {
+      let uid = await who(env, body);
+      if (!uid) {
+        const auth = await teacherAuth(env, body);
+        if (auth && auth.code) uid = auth.uid || await boundUidByCode(env, auth.code);
+      }
+      if (uid) {
+        const admins = S(env.S2_ADMIN_IDS).split(',').map(x => x.trim()).filter(Boolean);
+        const mgr = await q1(env, 'SELECT level FROM s2_mgrs WHERE lineUserId=?', uid)
+          .catch(() => null);
+        if (admins.includes(uid) || (mgr && mgr.level === '網頁管理者')) isAdmin = true;
+      }
+    }
+    if (!isAdmin) return err(req, 'forbidden', '僅管理者可建立 Discord 頻道', 403);
+    if (!discordConfigured(env))
+      return err(req, 'discord_not_configured', 'Discord 通知尚未設定完成', 503);
+    const r = await discordSetupChannels(env, body.announce);
+    if (r.ok && await ensureDiscordSetupTable(env))
+      await env.DB.prepare(`INSERT INTO discord_setup_state (key,value,updated_at)
+        VALUES ('channels_setup',?,?) ON CONFLICT(key) DO UPDATE SET
+        value=excluded.value, updated_at=excluded.updated_at`)
+        .bind(String(now()), now()).run().catch(() => null);
+    return json(req, r, r.ok ? 200 : 502);
+  }
   if (path === '/api/health/discord') {
     const out = { configured: discordConfigured(env),
       hasAppId: !!env.DISCORD_APPLICATION_ID, hasPublicKey: !!env.DISCORD_PUBLIC_KEY,
@@ -1209,6 +1288,9 @@ export async function handleBooking(req, env, ctx, url) {
         out.guildOk = g.ok; out.guild = g.data ? S(g.data.name) : null;
       }
     }
+    // 首次檢查自動先建頻道＋發伺服器建立通知（只一次，標記防重複）
+    if (out.configured && out.botOk && out.guildOk)
+      out.setup = await discordSetupOnce(env);
     return json(req, out);
   }
   if (path === '/api/tg/webhook') {

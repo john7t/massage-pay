@@ -737,6 +737,23 @@ ok('客人預約送出並通知 Discord 私人頻道', r.data.ok && sent.dc.leng
   && sent.dc.at(-1).body.content.includes('<@dcuser122>'), JSON.stringify(sent.dc.at(-1)));
 r = await call('/api/health/discord', null, 'GET');
 ok('health/discord 設定齊全', r.data.configured === true && r.data.botOk === true && r.data.guildOk === true, JSON.stringify(r.data));
+ok('首次 health 先建頻道並在更新記錄發伺服器建立通知', r.data.setup && r.data.setup.done === true
+  && r.data.setup.postedTo === '更新記錄'
+  && sent.dc.some(m => m.url.includes('ch-更新記錄') && m.body.content.includes('伺服器建立通知')),
+  JSON.stringify(r.data.setup));
+{
+  const dcN = sent.dc.length;
+  r = await call('/api/health/discord', null, 'GET');
+  ok('第二次 health 不重複發通知', r.data.setup.done === true && sent.dc.length === dcN,
+    JSON.stringify(r.data.setup));
+}
+r = await call('/api/discord/setup-channels', {});
+ok('非管理者不能觸發建頻道', r.status === 403, JSON.stringify(r.data));
+env.ADMIN_TOKEN = 'adm-test';
+r = await call('/api/discord/setup-channels', { adminToken: 'adm-test', announce: '測試更新一筆' });
+ok('管理者觸發建頻道並發更新記錄', r.data.ok === true && r.data.postedTo === '更新記錄'
+  && r.data.channels.includes('更新記錄') && r.data.channels.includes('龍山寺討論區')
+  && sent.dc.at(-1).body.content === '測試更新一筆', JSON.stringify(r.data));
 
 console.log(`\n結果：${pass} 通過 / ${fail} 失敗`);
 process.exit(fail ? 1 : 0);
