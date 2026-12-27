@@ -991,6 +991,8 @@ async function ensurePrivateChannel(env, code, userId, existingId) {
 }
 const DC_STORES = ['龍山寺店', '東門店', '古亭店', '公館店'];
 const dcStoreChannel = store => S(store).replace(/店$/, '') + '討論區';
+const dcStoreMgrChannel = store => S(store).replace(/店$/, '') + '主管討論區';
+const dcStoreMgrRole = store => S(store).replace(/店$/, '') + '主管';
 // 討論區依店家 4 個（Chuan 2026-12-27）：每店一個身分組＋討論頻道（龍山寺討論區…），
 // 頻道只給該店身分組看，不同身分進不同店；公告/問題回報全員共同。
 async function ensureStoreDiscussions(env) {
@@ -1002,6 +1004,33 @@ async function ensureStoreDiscussions(env) {
   const chans = chansR.ok && Array.isArray(chansR.data) ? chansR.data : [];
   const chanNames = new Set(chans.map(c => S(c.name)));
   for (const c of chans) if (c.id) chanByName[S(c.name)] = S(c.id);
+  // 類別整理（Chuan 2026-12-27）：分店討論區移「分店」類別、主管頻道移「主管」類別
+  const ensureCategory = async name => {
+    const ex = chans.find(c => S(c.name) === name && Number(c.type) === 4);
+    if (ex) return S(ex.id);
+    const cr = await discordApi(env, `/guilds/${env.DISCORD_GUILD_ID}/channels`,
+      { method: 'POST', body: { name, type: 4 } });
+    if (cr.ok && cr.data && cr.data.id) { created.push(name + '類別'); return S(cr.data.id); }
+    return '';
+  };
+  const storeCatId = await ensureCategory('分店');
+  const mgrCatId = await ensureCategory('主管');
+  const ensureChannel = async (name, topic, overwrites, parentId) => {
+    const ex = chans.find(c => S(c.name) === name && Number(c.type) !== 4);
+    if (ex) {
+      await discordApi(env, '/channels/' + ex.id, { method: 'PATCH',
+        body: { name, permission_overwrites: overwrites,
+          ...(parentId ? { parent_id: parentId } : {}) } });
+      chanByName[name] = S(ex.id); return S(ex.id);
+    }
+    const cr = await discordApi(env, `/guilds/${env.DISCORD_GUILD_ID}/channels`, {
+      method: 'POST', body: { name, type: 0, topic, permission_overwrites: overwrites,
+        ...(parentId ? { parent_id: parentId } : {}) } });
+    if (cr.ok && cr.data && cr.data.id) {
+      chanByName[name] = S(cr.data.id); created.push(name); return S(cr.data.id);
+    }
+    return '';
+  };
   // 全員頻道（Chuan 2026-12-27）：更新記錄全員可見不可討論（唯讀），
   // 我有問題/綜合大廳全員可討論；公告/問題回報維持共同。
   const readOnlyOverwrites = [{ id: S(env.DISCORD_GUILD_ID), type: 0,
@@ -1042,20 +1071,12 @@ async function ensureStoreDiscussions(env) {
     if (env.DISCORD_APPLICATION_ID)
       overwrites.push({ id: S(env.DISCORD_APPLICATION_ID), type: 1, allow });
     const existingMgr = chans.find(c => ['主管人員提供意見討論區', '主管討論區', '管理討論群'].includes(S(c.name)));
-    if (existingMgr) {
-      await discordApi(env, '/channels/' + existingMgr.id,
-        { method: 'PATCH', body: { name: '主管人員提供意見討論區', permission_overwrites: overwrites } });
-      chanByName['主管人員提供意見討論區'] = S(existingMgr.id);
-    }
-    else {
-      const cr = await discordApi(env, `/guilds/${env.DISCORD_GUILD_ID}/channels`, {
-        method: 'POST',
-        body: { name: '主管人員提供意見討論區', type: 0,
-          topic: '各分店主管人員提供意見討論區（老師自建通知，非店家官方帳號）',
-          permission_overwrites: overwrites } });
-      if (cr.ok && cr.data && cr.data.id) { chanByName['主管人員提供意見討論區'] = S(cr.data.id); created.push('主管人員提供意見討論區'); }
-    }
+    if (existingMgr && S(existingMgr.name) !== '主管人員提供意見討論區')
+      chans.push({ ...existingMgr, name: '主管人員提供意見討論區' });
+    await ensureChannel('主管人員提供意見討論區',
+      '各分店主管人員提供意見討論區（老師自建通知，非店家官方帳號）', overwrites, mgrCatId);
   }
+  const mgrRoles = {};
   for (const store of DC_STORES) {
     let role = roles.find(r => S(r.name) === store);
     if (!role) {
@@ -1065,23 +1086,49 @@ async function ensureStoreDiscussions(env) {
     }
     if (!role || !role.id) continue;
     out[store] = S(role.id);
-    const chName = dcStoreChannel(store);
-    if (!chanNames.has(chName)) {
-      const allow = String(DC_VIEW | DC_SEND | DC_HISTORY | DC_EMBED);
-      const overwrites = [
+    const allow = String(DC_VIEW | DC_SEND | DC_HISTORY | DC_EMBED);
+    const overwritesFor = roleId => {
+      const ow = [
         { id: S(env.DISCORD_GUILD_ID), type: 0, deny: String(DC_VIEW) },
-        { id: S(role.id), type: 0, allow }];
+        { id: S(roleId), type: 0, allow }];
       if (env.DISCORD_APPLICATION_ID)
-        overwrites.push({ id: S(env.DISCORD_APPLICATION_ID), type: 1, allow });
-      const cr = await discordApi(env, `/guilds/${env.DISCORD_GUILD_ID}/channels`, {
-        method: 'POST',
-        body: { name: chName, type: 0,
-          topic: `${store}老師討論區：需求、新功能與問題（老師自建通知，非店家官方帳號）`,
-          permission_overwrites: overwrites } });
-      if (cr.ok && cr.data && cr.data.id) { chanByName[chName] = S(cr.data.id); created.push(chName); }
+        ow.push({ id: S(env.DISCORD_APPLICATION_ID), type: 1, allow });
+      return ow;
+    };
+    await ensureChannel(dcStoreChannel(store),
+      `${store}老師討論區：需求、新功能與問題（老師自建通知，非店家官方帳號）`,
+      overwritesFor(role.id), storeCatId);
+    // 各店主管討論區（Chuan 2026-12-27，如龍山寺主管討論區）：該店主管專屬身分組才看得到
+    let mgrRole2 = roles.find(r => S(r.name) === dcStoreMgrRole(store));
+    if (!mgrRole2) {
+      const rr = await discordApi(env, `/guilds/${env.DISCORD_GUILD_ID}/roles`,
+        { method: 'POST', body: { name: dcStoreMgrRole(store), mentionable: false } });
+      mgrRole2 = rr.ok ? rr.data : null;
+    }
+    if (mgrRole2 && mgrRole2.id) {
+      mgrRoles[store] = S(mgrRole2.id);
+      await ensureChannel(dcStoreMgrChannel(store),
+        `${store}主管討論區（老師自建通知，非店家官方帳號）`,
+        overwritesFor(mgrRole2.id), mgrCatId);
     }
   }
-  return { roles: out, managerRoleId, channels: chanByName, created };
+  // 類別本身權限：分店類別給各店身分組、主管類別給主管身分組，一般人看不到空類別
+  const catOverwrites = roleIds => {
+    const ow = [{ id: S(env.DISCORD_GUILD_ID), type: 0, deny: String(DC_VIEW) },
+      ...roleIds.filter(Boolean).map(id => ({ id: S(id), type: 0, allow: String(DC_VIEW) }))];
+    if (env.DISCORD_APPLICATION_ID)
+      ow.push({ id: S(env.DISCORD_APPLICATION_ID), type: 1, allow: String(DC_VIEW | DC_SEND) });
+    return ow;
+  };
+  if (storeCatId)
+    await discordApi(env, '/channels/' + storeCatId, { method: 'PATCH',
+      body: { permission_overwrites: catOverwrites(Object.values(out)) } });
+  if (mgrCatId && managerRoleId)
+    await discordApi(env, '/channels/' + mgrCatId, { method: 'PATCH',
+      body: { permission_overwrites: catOverwrites([managerRoleId]) } });
+  return { roles: out, managerRoleId, managerRolesByStore: mgrRoles,
+    categories: { store: storeCatId, manager: mgrCatId },
+    channels: chanByName, created };
 }
 // 主管身分（以已綁 LINE uid 查 s2_mgrs）：level 為職稱（副理/經理…），
 // S2_ADMIN_IDS 管理者視為主管（無職稱時暱稱不加）。
@@ -1124,11 +1171,34 @@ async function ensureDiscordSetupTable(env) {
 const DC_SETUP_TEXT = '📣 伺服器建立通知\n' +
   '老點預約討論區已建立（老師自建通知用途，非店家官方帳號）。\n' +
   '頻道：#公告、#更新記錄（全員可見、不可討論）、#我有問題、#綜合大廳、#問題回報，' +
-  '以及各店討論區（龍山寺／東門／古亭／公館，依店別加入）、#主管人員提供意見討論區（各分店主管可進）。\n' +
+  '以及「分店」類別下的各店討論區（龍山寺／東門／古亭／公館，依店別加入）、' +
+  '「主管」類別下的 #主管人員提供意見討論區與各店主管討論區（如 #龍山寺主管討論區，該店主管可進）。\n' +
   '老師完成 Discord 綁定後，系統會自動開你的「編號-通知頻道」私人頻道，客人預約會通知到那裡。';
 async function discordSetupChannels(env, announce) {
   if (!discordConfigured(env)) return { ok: false, error: 'discord_not_configured' };
-  const { channels, created } = await ensureStoreDiscussions(env);
+  const setup = await ensureStoreDiscussions(env);
+  const { channels, created } = setup;
+  // 既有已綁定老師同步身分組（新類別/各店主管討論區不用重新綁定）
+  await ensureDiscordTable(env);
+  const bound = await qAll(env,
+    'SELECT code, discord_user_id FROM teacher_discord WHERE discord_user_id IS NOT NULL');
+  for (const row of bound) {
+    const code = normCode(row.code), userId = S(row.discord_user_id);
+    if (!code || !userId) continue;
+    const mgrInfo = await discordManagerInfo(env, code);
+    const info = await teacherInfo(env, code);
+    const myStore = (info && info.store) || mgrInfo.store;
+    const myStores = await discordStoresFor(env, code, myStore, mgrInfo);
+    const setRole = (roleId, on) => roleId && discordApi(env,
+      `/guilds/${env.DISCORD_GUILD_ID}/members/${userId}/roles/${roleId}`,
+      { method: on ? 'PUT' : 'DELETE' });
+    for (const store of DC_STORES) {
+      await setRole(setup.roles[store], myStores.includes(store));
+      await setRole(setup.managerRolesByStore[store],
+        mgrInfo.isManager && myStores.includes(store));
+    }
+    await setRole(setup.managerRoleId, mgrInfo.isManager);
+  }
   const updateId = channels['更新記錄'] || '';
   let posted = false;
   if (updateId)
@@ -1142,12 +1212,12 @@ async function discordSetupChannels(env, announce) {
 async function discordSetupOnce(env) {
   if (!(await ensureDiscordSetupTable(env))) return null;
   const row = await q1(env,
-    "SELECT value FROM discord_setup_state WHERE key='channels_setup_v2'").catch(() => null);
+    "SELECT value FROM discord_setup_state WHERE key='channels_setup_v3'").catch(() => null);
   if (row) return { done: true, at: Number(row.value) || null };
   const r = await discordSetupChannels(env);
   if (r.ok)
     await env.DB.prepare(`INSERT INTO discord_setup_state (key,value,updated_at)
-      VALUES ('channels_setup_v2',?,?) ON CONFLICT(key) DO UPDATE SET
+      VALUES ('channels_setup_v3',?,?) ON CONFLICT(key) DO UPDATE SET
       value=excluded.value, updated_at=excluded.updated_at`)
       .bind(String(now()), now()).run().catch(() => null);
   return { done: r.ok, ...r };
@@ -1236,7 +1306,8 @@ async function discordCallback(req, env, url) {
     ON CONFLICT(code) DO UPDATE SET discord_user_id=excluded.discord_user_id,
       username=excluded.username, channel_id=excluded.channel_id, updated_at=excluded.updated_at`)
     .bind(teacherCode, userId, username, channelId, t, t).run();
-  const { roles: roleByStore, managerRoleId } = await ensureStoreDiscussions(env);
+  const { roles: roleByStore, managerRoleId, managerRolesByStore } =
+    await ensureStoreDiscussions(env);
   const info = await teacherInfo(env, teacherCode);
   const mgrInfo = await discordManagerInfo(env, teacherCode);
   const myStore = (info && info.store) || mgrInfo.store;
@@ -1254,8 +1325,16 @@ async function discordCallback(req, env, url) {
     await discordApi(env,
       `/guilds/${env.DISCORD_GUILD_ID}/members/${userId}/roles/${managerRoleId}`,
       { method: mgrInfo.isManager ? 'PUT' : 'DELETE' });
+  // 各店主管討論區：主管給本店（區經理以上/管理者全店）主管身分組，非主管移除
+  for (const store of DC_STORES)
+    if (managerRolesByStore && managerRolesByStore[store])
+      await discordApi(env,
+        `/guilds/${env.DISCORD_GUILD_ID}/members/${userId}/roles/${managerRolesByStore[store]}`,
+        { method: mgrInfo.isManager && myStores.includes(store) ? 'PUT' : 'DELETE' });
   const myDiscussions = myStores.map(st => '#' + dcStoreChannel(st)).join('、')
-    + (mgrInfo.isManager ? '、#主管人員提供意見討論區' : '');
+    + (mgrInfo.isManager
+      ? '、#主管人員提供意見討論區、'
+        + myStores.map(st => '#' + dcStoreMgrChannel(st)).join('、') : '');
   await discordSend(env, channelId,
     `<@${userId}> 🎉 ${teacherCode} 號老師 Discord 綁定完成！\n` +
     '客人送預約時會通知到這個私人頻道（只有你和管理者看得到）。\n' +
@@ -1318,7 +1397,7 @@ export async function handleBooking(req, env, ctx, url) {
     const r = await discordSetupChannels(env, body.announce);
     if (r.ok && await ensureDiscordSetupTable(env))
       await env.DB.prepare(`INSERT INTO discord_setup_state (key,value,updated_at)
-        VALUES ('channels_setup_v2',?,?) ON CONFLICT(key) DO UPDATE SET
+        VALUES ('channels_setup_v3',?,?) ON CONFLICT(key) DO UPDATE SET
         value=excluded.value, updated_at=excluded.updated_at`)
         .bind(String(now()), now()).run().catch(() => null);
     return json(req, r, r.ok ? 200 : 502);

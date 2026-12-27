@@ -56,7 +56,7 @@ const env = { DB: fakeDB(), DISCORD_APPLICATION_ID: 'app123', DISCORD_PUBLIC_KEY
   LINE_CHANNEL_ACCESS_TOKEN: 'line-token', TG_MINIAPP_URL: 'https://app.massage122-tw.workers.dev/tg-booking' };
 
 // ---------- fetch mock（LINE profile/reply/richmenu、TG sendMessage） ----------
-const sent = { line: [], tg: [], menu: [], order: [], dc: [], dcChannels: [], dcRoles: [], dcRoleAssign: [], dcNick: [] };
+const sent = { line: [], tg: [], menu: [], order: [], dc: [], dcChannels: [], dcChannelPatch: [], dcRoles: [], dcRoleAssign: [], dcNick: [] };
 globalThis.fetch = async (url, opts = {}) => {
   const u = String(url);
   if (u === 'https://api.line.me/v2/profile') {
@@ -88,7 +88,13 @@ globalThis.fetch = async (url, opts = {}) => {
     const b = JSON.parse(opts.body); sent.dcChannels.push(b);
     return Response.json({ id: 'ch-' + b.name, name: b.name }); }
   if (u.match(/\/guilds\/guild123\/channels$/) && (!opts.method || opts.method === 'GET'))
-    return Response.json(sent.dcChannels.map(c => ({ id: 'ch-' + c.name, name: c.name })));
+    return Response.json(sent.dcChannels.map(c => ({ id: 'ch-' + c.name, name: c.name,
+      type: c.type || 0, parent_id: c.parent_id || null })));
+  if (u.match(/\/channels\/[^/]+$/) && opts.method === 'PATCH') {
+    const b = JSON.parse(opts.body); sent.dcChannelPatch.push({ url: u, body: b });
+    const ch = sent.dcChannels.find(c => 'ch-' + c.name === u.split('/').at(-1));
+    if (ch) Object.assign(ch, b);
+    return Response.json({ id: u.split('/').at(-1) }); }
   if (u.match(/\/channels\/[^/]+\/messages$/) && opts.method === 'POST') {
     sent.dc.push({ url: u, body: JSON.parse(opts.body) }); return Response.json({ id: 'm1' }); }
   if (u.match(/\/channels\/[^/]+$/) && (!opts.method || opts.method === 'GET'))
@@ -725,6 +731,23 @@ ok('主管人員提供意見討論區建立且只給主管身分組看', sent.dc
   && c.permission_overwrites.some(o => o.id === 'guild123' && o.deny === '1024')
   && c.permission_overwrites.some(o => o.id === 'role-主管' && o.type === 0)), JSON.stringify(sent.dcChannels));
 ok('暱稱店家編號職稱', sent.dcNick.some(n => n.nick === '龍山寺 122 經理'), JSON.stringify(sent.dcNick));
+ok('分店/主管類別建立', ['分店', '主管'].every(n =>
+  sent.dcChannels.some(c => c.name === n && c.type === 4)), JSON.stringify(sent.dcChannels.map(c => c.name)));
+ok('分店討論區在分店類別下', ['龍山寺討論區', '東門討論區', '古亭討論區', '公館討論區']
+  .every(n => sent.dcChannels.some(c => c.name === n && c.parent_id === 'ch-分店')),
+  JSON.stringify(sent.dcChannels));
+ok('主管頻道在主管類別下', sent.dcChannels.some(c =>
+  c.name === '主管人員提供意見討論區' && c.parent_id === 'ch-主管'), JSON.stringify(sent.dcChannels));
+ok('各店主管討論區建立且只給該店主管身分組看',
+  ['龍山寺主管討論區', '東門主管討論區', '古亭主管討論區', '公館主管討論區']
+  .every(n => sent.dcChannels.some(c => c.name === n && c.parent_id === 'ch-主管'
+    && c.permission_overwrites.some(o => o.id === 'guild123' && o.deny === '1024')
+    && c.permission_overwrites.some(o => o.id === 'role-' + n.replace('討論區', '') && o.type === 0))),
+  JSON.stringify(sent.dcChannels));
+ok('122 給龍山寺主管身分組、不給古亭主管', sent.dcRoleAssign.some(x =>
+  x.startsWith('PUT') && x.includes('dcuser122') && x.includes('role-龍山寺主管'))
+  && sent.dcRoleAssign.some(x => x.startsWith('DELETE') && x.includes('dcuser122')
+    && x.includes('role-古亭主管')), JSON.stringify(sent.dcRoleAssign));
 ok('歡迎訊息發私人頻道', sent.dc.some(m => m.url.includes('ch-122-通知頻道')
   && m.body.content.includes('綁定完成')), JSON.stringify(sent.dc));
 {
@@ -772,6 +795,10 @@ ok('主管專屬邀請連結', r.data.ok && r.data.url.includes('state=dc_196_')
 ok('主管暱稱店家編號職稱', sent.dcNick.some(n => n.nick === '古亭 196 副理'), JSON.stringify(sent.dcNick));
 ok('主管給主管身分組＋本店身分組', sent.dcRoleAssign.some(x => x.startsWith('PUT') && x.includes('dcuser196') && x.includes('role-主管'))
   && sent.dcRoleAssign.some(x => x.startsWith('PUT') && x.includes('dcuser196') && x.includes('role-古亭店')), JSON.stringify(sent.dcRoleAssign));
+ok('196 給古亭主管身分組、不給龍山寺主管', sent.dcRoleAssign.some(x =>
+  x.startsWith('PUT') && x.includes('dcuser196') && x.includes('role-古亭主管'))
+  && sent.dcRoleAssign.some(x => x.startsWith('DELETE') && x.includes('dcuser196')
+    && x.includes('role-龍山寺主管')), JSON.stringify(sent.dcRoleAssign));
 
 console.log(`\n結果：${pass} 通過 / ${fail} 失敗`);
 process.exit(fail ? 1 : 0);
