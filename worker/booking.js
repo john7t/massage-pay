@@ -1147,6 +1147,9 @@ async function discordCallback(req, env, url) {
     ON CONFLICT(code) DO UPDATE SET discord_user_id=excluded.discord_user_id,
       username=excluded.username, channel_id=excluded.channel_id, updated_at=excluded.updated_at`)
     .bind(teacherCode, userId, username, channelId, t, t).run();
+  // 暱稱改老師編號（Chuan 2026-12-27）；需 bot 有「管理暱稱」權限，伺服器擁有者改不了
+  await discordApi(env, `/guilds/${env.DISCORD_GUILD_ID}/members/${userId}`,
+    { method: 'PATCH', body: { nick: `${teacherCode}號老師` } });
   const roleByStore = await ensureStoreDiscussions(env);
   const info = await teacherInfo(env, teacherCode);
   const myStores = await discordStoresFor(env, teacherCode, info ? info.store : '');

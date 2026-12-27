@@ -56,7 +56,7 @@ const env = { DB: fakeDB(), DISCORD_APPLICATION_ID: 'app123', DISCORD_PUBLIC_KEY
   LINE_CHANNEL_ACCESS_TOKEN: 'line-token', TG_MINIAPP_URL: 'https://app.massage122-tw.workers.dev/tg-booking' };
 
 // ---------- fetch mock（LINE profile/reply/richmenu、TG sendMessage） ----------
-const sent = { line: [], tg: [], menu: [], order: [], dc: [], dcChannels: [], dcRoles: [], dcRoleAssign: [] };
+const sent = { line: [], tg: [], menu: [], order: [], dc: [], dcChannels: [], dcRoles: [], dcRoleAssign: [], dcNick: [] };
 globalThis.fetch = async (url, opts = {}) => {
   const u = String(url);
   if (u === 'https://api.line.me/v2/profile') {
@@ -72,6 +72,8 @@ globalThis.fetch = async (url, opts = {}) => {
   if (u.endsWith('/users/@me') && (opts.headers.Authorization || '').includes('Bearer'))
     return Response.json({ id: 'dcuser122', username: 'teacher122', global_name: '老師122' });
   if (u.endsWith('/users/@me')) return Response.json({ id: 'app123', username: 'laodian-bot' });
+  if (u.match(/\/guilds\/guild123\/members\/[^/]+$/) && opts.method === 'PATCH') {
+    sent.dcNick.push(JSON.parse(opts.body)); return Response.json({}); }
   if (u.match(/\/members\/[^/]+\/roles\/[^/]+$/) && opts.method === 'PUT') {
     sent.dcRoleAssign.push(u); return new Response(null, { status: 204 }); }
   if (u.includes('/members/') && opts.method === 'PUT') return new Response(null, { status: 201 });
@@ -717,6 +719,7 @@ ok('4 店討論區建立且只給該店身分組看', ['龍山寺討論區', '�
 ok('老師只給本店身分組', sent.dcRoleAssign.length === 1
   && sent.dcRoleAssign[0].includes(encodeURIComponent('role-龍山寺店')) === false
   && sent.dcRoleAssign[0].includes('role-'), JSON.stringify(sent.dcRoleAssign));
+ok('暱稱改老師編號', sent.dcNick.some(n => n.nick === '122號老師'), JSON.stringify(sent.dcNick));
 ok('歡迎訊息發私人頻道', sent.dc.some(m => m.url.includes('ch-122-通知頻道')
   && m.body.content.includes('綁定完成')), JSON.stringify(sent.dc));
 {
