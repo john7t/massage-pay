@@ -1001,10 +1001,28 @@ async function ensureStoreDiscussions(env) {
   const roles = rolesR.ok && Array.isArray(rolesR.data) ? rolesR.data : [];
   const chans = chansR.ok && Array.isArray(chansR.data) ? chansR.data : [];
   const chanNames = new Set(chans.map(c => S(c.name)));
-  for (const name of ['公告', '問題回報'])
+  // 全員頻道（Chuan 2026-12-27）：更新記錄全員可見不可討論（唯讀），
+  // 我有問題/綜合大廳全員可討論；公告/問題回報維持共同。
+  const readOnlyOverwrites = [{ id: S(env.DISCORD_GUILD_ID), type: 0,
+    allow: String(DC_VIEW | DC_HISTORY), deny: String(DC_SEND) }];
+  if (env.DISCORD_APPLICATION_ID)
+    readOnlyOverwrites.push({ id: S(env.DISCORD_APPLICATION_ID), type: 1,
+      allow: String(DC_VIEW | DC_SEND | DC_HISTORY | DC_EMBED) });
+  const existingUpdate = chans.find(c => S(c.name) === '更新記錄');
+  if (existingUpdate)
+    await discordApi(env, '/channels/' + existingUpdate.id,
+      { method: 'PATCH', body: { permission_overwrites: readOnlyOverwrites } });
+  for (const [name, topic, overwrites] of [
+    ['公告', '系統更新與重要通知', null],
+    ['問題回報', '使用問題回報', null],
+    ['更新記錄', '系統更新記錄（全員可見、不可討論）', readOnlyOverwrites],
+    ['我有問題', '有問題在這裡問，全員可討論', null],
+    ['綜合大廳', '全員綜合討論大廳', null],
+  ])
     if (!chanNames.has(name))
       await discordApi(env, `/guilds/${env.DISCORD_GUILD_ID}/channels`,
-        { method: 'POST', body: { name, type: 0 } });
+        { method: 'POST', body: { name, type: 0, topic,
+          ...(overwrites ? { permission_overwrites: overwrites } : {}) } });
   for (const store of DC_STORES) {
     let role = roles.find(r => S(r.name) === store);
     if (!role) {

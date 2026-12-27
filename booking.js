@@ -1,4 +1,4 @@
-/* booking.js v1.0-069 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
+/* booking.js v1.0-070 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
    功能：頂部工作狀態滑動開關（沒做事藍 #0077D6 圓鈕左／做事中紅 #E53935 圓鈕右）、自約按鈕小紅點、
          右側自約改老點預約頁（未綁設備前進頁面都是綁自己設備頁；綁自己完成後
          頁面改預約頁，原設定頁收到預約頁最下面，老師端 TG-only：1綁TG 2認領此設備；
@@ -836,7 +836,10 @@
         '<table class="oaTable">' +
         '<tr><td><b>🔒 ' + tx('你的私人頻道', 'Kênh riêng của bạn') + '</b></td><td>' + tx('只有你和管理者看得到；客人預約、確認老點都發在這裡，不會發到討論頻道', 'Chỉ bạn và quản lý thấy; đặt lịch của khách và xác nhận khách quen đều gửi tại đây, không gửi vào kênh thảo luận') + '</td></tr>' +
         '<tr><td><b># ' + tx('店別討論區', 'Khu thảo luận cửa hàng') + '</b></td><td>' + tx('依店家分 4 個（龍山寺討論區／東門討論區／古亭討論區／公館討論區），你只進自己店的，跟同店自建官方帳號的老師討論需求、新功能、問題', 'Chia theo 4 cửa hàng, bạn chỉ vào khu của cửa hàng mình') + '</td></tr>' +
-        '<tr><td><b># ' + tx('公告', 'Thông báo') + '</b></td><td>' + tx('系統更新與重要通知', 'Cập nhật hệ thống và thông báo quan trọng') + '</td></tr></table>' +
+        '<tr><td><b># ' + tx('公告', 'Thông báo') + '</b></td><td>' + tx('系統更新與重要通知', 'Cập nhật hệ thống và thông báo quan trọng') + '</td></tr>' +
+        '<tr><td><b># ' + tx('更新記錄', 'Lịch sử cập nhật') + '</b></td><td>' + tx('全員可見、不可討論，看系統改了什麼', 'Mọi người xem được, không thảo luận') + '</td></tr>' +
+        '<tr><td><b># ' + tx('我有問題', 'Tôi có câu hỏi') + '</b></td><td>' + tx('有問題在這裡問，全員可討論', 'Có câu hỏi hỏi tại đây, mọi người thảo luận') + '</td></tr>' +
+        '<tr><td><b># ' + tx('綜合大廳', 'Sảnh chung') + '</b></td><td>' + tx('全員綜合討論大廳', 'Sảnh thảo luận chung cho mọi người') + '</td></tr></table>' +
         '<div class="oaSec">' + tx('跟通知APP的差別', 'Khác với APP thông báo') + '</div>' +
         '<table class="oaTable"><tr><th></th><th>' + tx('通知APP', 'APP thông báo') + '</th><th>Discord</th></tr>' +
         '<tr><td><b>' + tx('預約通知', 'Thông báo đặt lịch') + '</b></td><td>' + tx('私人對話', 'Trò chuyện riêng') + '</td><td>' + tx('私人頻道', 'Kênh riêng') + '</td></tr>' +

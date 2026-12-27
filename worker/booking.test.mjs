@@ -704,8 +704,11 @@ const dcState = decodeURIComponent(r.data.url.split('state=')[1]);
 ok('私人頻道建立且 @everyone 不可見', sent.dcChannels.some(c => c.name === '122-通知頻道'
   && c.permission_overwrites.some(o => o.id === 'guild123' && o.deny === '1024')
   && c.permission_overwrites.some(o => o.id === 'dcuser122')), JSON.stringify(sent.dcChannels));
-ok('共同頻道建立', ['公告', '問題回報']
+ok('共同頻道建立', ['公告', '問題回報', '我有問題', '綜合大廳']
   .every(n => sent.dcChannels.some(c => c.name === n)), JSON.stringify(sent.dcChannels.map(c => c.name)));
+ok('更新記錄全員可見不可討論', sent.dcChannels.some(c => c.name === '更新記錄'
+  && c.permission_overwrites.some(o => o.id === 'guild123'
+    && o.allow === String(1024 | 65536) && o.deny === '2048')), JSON.stringify(sent.dcChannels));
 ok('4 店討論區建立且只給該店身分組看', ['龍山寺討論區', '東門討論區', '古亭討論區', '公館討論區']
   .every(n => sent.dcChannels.some(c => c.name === n
     && c.permission_overwrites.some(o => o.id === 'guild123' && o.deny === '1024')
