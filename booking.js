@@ -1,4 +1,4 @@
-/* booking.js v1.0-071 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
+/* booking.js v1.0-072 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
    功能：頂部工作狀態滑動開關（沒做事藍 #0077D6 圓鈕左／做事中紅 #E53935 圓鈕右）、自約按鈕小紅點、
          右側自約改老點預約頁（未綁設備前進頁面都是綁自己設備頁；綁自己完成後
          頁面改預約頁，原設定頁收到預約頁最下面，老師端 TG-only：1綁TG 2認領此設備；
@@ -682,10 +682,11 @@
       h = '<span class="tag">' + tx('官方帳號介接', 'Kết nối tài khoản chính thức') + '</span>' +
         '<h1 style="font-size:21px;margin-top:10px">' + tx('老點預約官方帳號', 'Tài khoản chính thức đặt lịch khách quen') + '</h1>' +
         '<div class="sub">' + tx('客人透過 LINE 官方帳號預約，不用加老師私人 LINE。', 'Khách đặt lịch qua tài khoản LINE chính thức, không cần thêm LINE riêng của giáo viên.') + '</div>' +
-        '<div class="oaSec">' + tx('目前使用的官方帳號', 'Tài khoản đang dùng') + '</div>' +
+        /* Chuan 2026-12-27：122自建官方帳號區塊先隱藏（改 false→true 可還原） */
+        (false ? '<div class="oaSec">' + tx('目前使用的官方帳號', 'Tài khoản đang dùng') + '</div>' +
         '<div class="oaBox"><div class="oaRow"><div class="oaGrow"><div class="oaT">' + tx('122自建官方帳號', 'Tài khoản chính thức tự tạo của 122') + '</div>' +
         '<div class="sub">' + tx('客人加122自建官方帳號，要輸入配對碼才知道預約哪位老師。', 'Khách thêm tài khoản tự tạo của 122 và nhập mã ghép cặp để biết đặt giáo viên nào.') + '</div></div>' +
-        '<span class="oaBadge">' + tx('使用中', 'Đang dùng') + '</span></div></div>' +
+        '<span class="oaBadge">' + tx('使用中', 'Đang dùng') + '</span></div></div>' : '') +
         '<div class="oaSec">' + tx('改用我自己的官方帳號', 'Dùng tài khoản chính thức của tôi') + '</div>' +
         '<button type="button" class="oaBox sel oaPick" id="bkOaEnter"><span class="oaGrow"><span class="oaT">' + tx('老師自建官方帳號', 'Tài khoản chính thức của giáo viên') + '</span>' +
         '<span class="sub" style="display:block">' + tx('客人直接加你的官方帳號，系統就知道是預約你，<b>不用配對碼</b>。名片與推播用你的帳號，額度算你的。', 'Khách thêm trực tiếp tài khoản của bạn, hệ thống biết khách đặt bạn, <b>không cần mã ghép cặp</b>. Danh thiếp và thông báo dùng tài khoản của bạn.') + '</span></span>' +
