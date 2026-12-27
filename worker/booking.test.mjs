@@ -696,6 +696,27 @@ ok('主管展開本店明細含裝置', r.data.mgr === true && r.data.scopeStore
   && r.data.stores[0].people[0].themeDefault === false && r.data.hoursDay.length === 24
   && Array.isArray(r.data.days), JSON.stringify(r.data).slice(0, 400));
 
+// 啟動漏斗：卡登入/填表/進主畫面人數（裝置匿名 ID）
+r = await call('/api/booking/startup/log', { deviceId: 'dev-aaaa1111', stage: 'login', env: 'ios-safari' });
+ok('startup/log 登入階段', r.data.ok === true);
+r = await call('/api/booking/startup/log', { deviceId: 'dev-aaaa1111', stage: 'login' });
+ok('startup/log 同階段去重', r.data.deduped === true);
+await call('/api/booking/startup/log', { deviceId: 'dev-bbbb2222', stage: 'login' });
+await call('/api/booking/startup/log', { deviceId: 'dev-bbbb2222', stage: 'form' });
+await call('/api/booking/startup/log', { deviceId: 'dev-cccc3333', stage: 'login' });
+await call('/api/booking/startup/log', { deviceId: 'dev-cccc3333', stage: 'form' });
+await call('/api/booking/startup/log', { deviceId: 'dev-cccc3333', stage: 'main', code: '122' });
+r = await call('/api/booking/startup/log', { deviceId: 'x', stage: 'bogus' });
+ok('startup/log 擋壞參數', r.data.ok === false);
+r = await call('/api/booking/usage/stats', { code: '122', accessToken: 'tok-teacher' });
+ok('漏斗卡住人數 login1/form1/main1 到達 3/2/1', r.data.funnel
+  && r.data.funnel.current.login === 1 && r.data.funnel.current.form === 1
+  && r.data.funnel.current.main === 1 && r.data.funnel.reached.login === 3
+  && r.data.funnel.reached.form === 2 && r.data.funnel.reached.main === 1
+  && r.data.funnel.today.main === 1, JSON.stringify(r.data.funnel));
+r = await call('/api/booking/usage/stats', { code: '196' });
+ok('一般老師看不到漏斗明細', r.data.mgr === false && !r.data.funnel);
+
 
 console.log('== 老點預約開關 ==');
 r = await call('/api/booking/bind/status', { code: '122' });

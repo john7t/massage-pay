@@ -1,4 +1,4 @@
-/* booking.js v1.0-081 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
+/* booking.js v1.0-082 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
    功能：頂部工作狀態滑動開關（沒做事藍 #0077D6 圓鈕左／做事中紅 #E53935 圓鈕右）、自約按鈕小紅點、
          右側自約改老點預約頁（未綁設備前進頁面都是綁自己設備頁；綁自己完成後
          頁面改預約頁，原設定頁收到預約頁最下面，老師端 Discord：1綁Discord 2認領此設備（既有通知APP綁定保留）；
@@ -235,7 +235,9 @@
         { code: '238', store: '東門店', flow: 'tg', step: 'joined', env: 'ios-safari', stuckMs: 3 * 3600000, total: 6,
           loops: [], recent: [{ flow: 'self', step: 'tg' }, { flow: 'tg', step: 'joined' }] }] };
     if (path === '/api/booking/usage/open') return { ok: true };
+    if (path === '/api/booking/startup/log') return { ok: true };
     if (path === '/api/booking/usage/stats') return { ok: true, mgr: true, today: { pv: 18, uv: 12 }, yesterday: { pv: 25, uv: 15 },
+      funnel: { days: 7, reached: { login: 20, form: 9, main: 14 }, current: { login: 5, form: 2, main: 14 }, today: { login: 6, form: 3, main: 8 } },
       date: new Date().toISOString().slice(0, 10), scopeLabel: '全店', day: { pv: 18, uv: 12 },
       shift: { early: { pv: 5, uv: 4 }, late: { pv: 12, uv: 9 }, counter: { pv: 1, uv: 1 }, other: { pv: 0, uv: 0 } },
       hoursDay: [0,0,0,0,0,1,2,1,1,0,0,1,1,0,1,1,2,4,2,1,0,0,0,0],
@@ -2589,6 +2591,51 @@
     } catch (e) {}
   }
   setTimeout(usageLogOpen, 1500);
+  /* 啟動漏斗（Chuan 2026-12-27）：記錄卡在 1 登入 LINE 2 填編號+免責
+     3 進主畫面各多少人。登入前無編號，以裝置匿名 ID 計；階段改變才送，
+     同階段同分頁只送一次。判定順序：填表 > 歡迎頁 > 主畫面（主畫面設定
+     頁也有 LINE 登入字樣，不可誤判回登入階段）。 */
+  var funnelLastStage = '';
+  function funnelDeviceId() {
+    try {
+      var id = localStorage.getItem('startup-device-id-v1');
+      if (!id) {
+        id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 12);
+        localStorage.setItem('startup-device-id-v1', id);
+      }
+      return id;
+    } catch (e) { return ''; }
+  }
+  function funnelStage() {
+    if (!document.body) return '';
+    var t = document.body.textContent || '';
+    if (/送出啟用帳號|Gửi kích hoạt tài khoản|我已閱讀以上說明|Tôi đã đọc các hướng dẫn/.test(t)) return 'form';
+    if (/歡迎使用支數記錄系統|登入 LINE 帳號後開始使用|Đăng nhập LINE để bắt đầu/.test(t)) return 'login';
+    if (onMainScreen()) return 'main';
+    return '';
+  }
+  function funnelCheck() {
+    try {
+      var stage = funnelStage();
+      if (!stage || stage === funnelLastStage) return;
+      funnelLastStage = stage;
+      var key = 'startup-funnel-' + stage;
+      if (sessionStorage.getItem(key)) return;
+      sessionStorage.setItem(key, '1');
+      var id = funnelDeviceId(); if (!id) return;
+      fetch(API + '/api/booking/startup/log', { method: 'POST', keepalive: true,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ deviceId: id, stage: stage, code: code(), env: bpEnvStr() }) })
+        .catch(function () {});
+    } catch (e) {}
+  }
+  var funnelTimer = null;
+  new MutationObserver(function () {
+    if (funnelTimer) return;
+    funnelTimer = setTimeout(function () { funnelTimer = null; funnelCheck(); }, 600);
+  }).observe(document.documentElement, { childList: true, subtree: true });
+  setTimeout(funnelCheck, 1200);
+
   var usageState = { data: null, open: false, date: '', pick: null, hMode: 'day', dMode: 'pv', loading: false };
   function usageBars(vals, hiIdx, labelEvery) {
     var mx = Math.max.apply(null, vals.concat([1]));
@@ -2656,6 +2703,26 @@
             + (pp2.themeDefault ? tx('（預設）', ' (mặc định)') : '')
           : tx('未記錄', 'Chưa ghi')) + '</div>';
     }
+    var funnelHtml = '';
+    if (d.funnel) {
+      var f = d.funnel;
+      var fRow = function (no, label, cur, reached, todayN, stuck) {
+        return '<div style="display:flex;align-items:center;gap:8px;font-size:13.5px;margin:8px 0">' +
+          '<span style="width:22px;height:22px;border-radius:50%;background:' + (stuck && cur ? '#dc2626' : '#0284c7') +
+          ';color:#fff;display:inline-flex;align-items:center;justify-content:center;font-weight:800;font-size:12px;flex:none">' + no + '</span>' +
+          '<span style="flex:1">' + label + '</span>' +
+          '<span style="text-align:right;color:' + TH.sub + '">' +
+          (stuck ? tx('卡住 ', 'Kẹt ') + '<b style="color:' + (cur ? '#dc2626' : TH.text) + '">' + cur + '</b>' + tx(' 人', ' người') + '・' : '<b style="color:' + TH.text + '">' + cur + '</b>' + tx(' 人', ' người') + '・') +
+          tx('到達 ', 'Đã tới ') + reached + tx('・今日 ', '・Hôm nay ') + todayN + '</span></div>';
+      };
+      funnelHtml = '<h3 style="font-size:15px;margin:16px 0 4px">🚪 ' +
+        tx('啟動漏斗（近7日，卡在哪一步）', 'Phễu khởi động (7 ngày, kẹt ở bước nào)') + '</h3>' +
+        fRow(1, tx('登入 LINE（歡迎頁）', 'Đăng nhập LINE'), f.current.login, f.reached.login, f.today.login, true) +
+        fRow(2, tx('填編號＋免責', 'Điền mã + miễn trách'), f.current.form, f.reached.form, f.today.form, true) +
+        fRow(3, tx('進主畫面', 'Vào màn hình chính'), f.current.main, f.reached.main, f.today.main, false) +
+        '<div style="color:' + TH.sub + ';font-size:12px">' +
+        tx('以裝置計人數；卡住＝近7日最後停在該階段、還沒進下一步。', 'Tính theo thiết bị; kẹt = dừng ở bước đó trong 7 ngày.') + '</div>';
+    }
     var todayStr = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
     return '<div style="margin-top:12px;border-top:1px solid ' + TH.line + ';padding-top:12px">' +
       '<div style="display:flex;align-items:center;justify-content:space-between;text-align:center">' +
@@ -2665,6 +2732,7 @@
       '<div style="display:flex;gap:10px;margin:12px 0">' +
       '<div style="flex:1;background:' + TH.soft + ';border-radius:14px;padding:10px 12px"><div style="font-size:12px;color:' + TH.sub + '">' + tx('人次（累計）', 'Lượt mở (tổng)') + '</div><div style="font-size:24px;font-weight:800">' + d.day.pv + ' <small style="font-size:13px">' + tx('人次', 'lượt') + '</small></div></div>' +
       '<div style="flex:1;background:' + TH.soft + ';border-radius:14px;padding:10px 12px"><div style="font-size:12px;color:' + TH.sub + '">' + tx('人數（不重複）', 'Số người (không trùng)') + '</div><div style="font-size:24px;font-weight:800">' + d.day.uv + ' <small style="font-size:13px">' + tx('人', 'người') + '</small></div></div></div>' +
+      funnelHtml +
       '<h3 style="font-size:15px;margin:16px 0 8px">🕘 ' + tx('早晚班使用情形', 'Mức sử dụng ca sáng / ca tối') + '</h3>' + shiftHtml +
       '<h3 style="font-size:15px;margin:16px 0 8px">⏰ ' + tx('24 小時尖峰時段', 'Khung giờ cao điểm 24 giờ') + '</h3>' +
       seg(usageState.hMode, [['day', tx('當日', 'Ngày này')], ['d30', tx('近30日累計', 'Tổng 30 ngày gần nhất')]], 'hmode') +

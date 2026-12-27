@@ -866,6 +866,63 @@ async function usageOpen(req, env, body) {
       theme, body.themeDefault ? 1 : 0, t).run();
   return json(req, { ok: true });
 }
+
+// ---------- 啟動漏斗（Chuan 2026-12-27）----------
+// 啟動後卡在哪：1 登入 LINE（歡迎頁）2 填編號+免責 3 進主畫面。
+// 登入前尚無編號，以裝置匿名 ID（前端 localStorage 隨機值）計人數；
+// 只記階段/編號(已知時)/環境，不記 LINE uid。表 lazy 建。
+let funnelReady = false;
+async function ensureFunnelLog(env) {
+  if (funnelReady) return true;
+  try {
+    await env.DB.prepare(`CREATE TABLE IF NOT EXISTS startup_funnel_log (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, device_id TEXT, stage TEXT,
+      code TEXT, env TEXT, created_at INTEGER)`).run();
+    await env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_sfl_time ON startup_funnel_log(created_at)').run();
+    funnelReady = true; return true;
+  } catch (_e) { return false; }
+}
+async function startupLog(req, env, body) {
+  const stage = S(body.stage).trim();
+  const deviceId = S(body.deviceId).trim().slice(0, 80);
+  if (!['login', 'form', 'main'].includes(stage) || !/^[A-Za-z0-9_-]{8,80}$/.test(deviceId))
+    return err(req, 'bad_params', '參數不正確', 400);
+  if (!(await ensureFunnelLog(env))) return err(req, 'internal', '系統忙碌', 500);
+  const t = now();
+  const last = await q1(env,
+    'SELECT stage, created_at FROM startup_funnel_log WHERE device_id=? ORDER BY created_at DESC, id DESC LIMIT 1', deviceId);
+  if (last && last.stage === stage && t - Number(last.created_at) < 3600_000)
+    return json(req, { ok: true, deduped: true });
+  const hour = await q1(env,
+    'SELECT COUNT(*) AS n FROM startup_funnel_log WHERE device_id=? AND created_at>?', deviceId, t - 3600_000);
+  if (hour && Number(hour.n) >= 60) return json(req, { ok: true, deduped: true, rateLimited: true });
+  await env.DB.prepare(
+    'INSERT INTO startup_funnel_log (device_id,stage,code,env,created_at) VALUES (?,?,?,?,?)')
+    .bind(deviceId, stage, normCode(body.code), S(body.env).slice(0, 60), t).run();
+  return json(req, { ok: true });
+}
+// 近 7 日：reached=到達該階段人數（不重複裝置），current=目前停在該階段人數
+// （每裝置以最後一筆為準；login/form 即卡住，main 即已進主畫面）。
+async function funnelStats(env) {
+  const empty = { days: 7, reached: { login: 0, form: 0, main: 0 },
+    current: { login: 0, form: 0, main: 0 }, today: { login: 0, form: 0, main: 0 } };
+  if (!(await ensureFunnelLog(env))) return empty;
+  const since = now() - 7 * 86400_000;
+  const rows = await qAll(env,
+    'SELECT device_id,stage,created_at FROM startup_funnel_log WHERE created_at>? ORDER BY created_at ASC, id ASC LIMIT 20000', since);
+  const reached = { login: new Set(), form: new Set(), main: new Set() };
+  const todaySet = { login: new Set(), form: new Set(), main: new Set() };
+  const latest = new Map(); const today = todayTp();
+  for (const r of rows) {
+    if (!reached[r.stage]) continue;
+    reached[r.stage].add(r.device_id); latest.set(r.device_id, r.stage);
+    if (tpDateOf(Number(r.created_at)) === today) todaySet[r.stage].add(r.device_id);
+  }
+  const current = { login: 0, form: 0, main: 0 };
+  for (const st of latest.values()) current[st]++;
+  const n = o => ({ login: o.login.size, form: o.form.size, main: o.main.size });
+  return { days: 7, reached: n(reached), current, today: n(todaySet) };
+}
 const tpDateOf = ms => new Date(ms + 8 * 3600_000).toISOString().slice(0, 10);
 const tpHourOf = ms => new Date(ms + 8 * 3600_000).getUTCHours();
 const tpTimeOf = ms => new Date(ms + 8 * 3600_000).toISOString().slice(11, 16);
@@ -930,7 +987,7 @@ async function usageStats(req, env, body) {
     const people = [...pm.values()].sort((a, b) => Number(a.code) - Number(b.code));
     return { store, pv: people.reduce((a, p) => a + p.count, 0), uv: people.length, people };
   }).sort((a, b) => b.pv - a.pv);
-  return json(req, { ...out, date, scopeLabel: scopeStore || '全店', scopeStore,
+  return json(req, { ...out, funnel: await funnelStats(env), date, scopeLabel: scopeStore || '全店', scopeStore,
     day: agg(dayRows), shift, hoursDay: hoursOf(dayRows),
     hours30: hoursOf(scoped.filter(r => tpDateOf(Number(r.created_at)) > addDays(date, -30)
       && tpDateOf(Number(r.created_at)) <= date)),
@@ -1756,6 +1813,7 @@ export async function handleBooking(req, env, ctx, url) {
   if (path === '/api/booking/bind-progress/log') return bindProgressLog(req, env, body);
   if (path === '/api/booking/bind-progress/summary') return bindProgressSummary(req, env, body);
   if (path === '/api/booking/usage/open') return usageOpen(req, env, body);
+  if (path === '/api/booking/startup/log') return startupLog(req, env, body);
   if (path === '/api/booking/usage/stats') return usageStats(req, env, body);
   if (path === '/api/booking/oa/connect') return oaConnect(req, env, body);
   if (path === '/api/booking/oa/status') return oaStatus(req, env, body);
