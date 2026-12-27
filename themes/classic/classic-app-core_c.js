@@ -5314,6 +5314,10 @@ function HomePage({
       title: '開啟網頁版（網址）',
       data: 'https://john7t.github.io/massage-pay/',
       label: '直接開啟'
+    }, {
+      title: '開啟新主機（網址）',
+      data: 'https://app.massage122-tw.workers.dev/',
+      label: '直接開啟'
     }];
     var idx = lineQrIdx % qrPages.length;
     var page = qrPages[idx];
