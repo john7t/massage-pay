@@ -1,4 +1,4 @@
-/* booking.js v1.0-078 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
+/* booking.js v1.0-079 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
    功能：頂部工作狀態滑動開關（沒做事藍 #0077D6 圓鈕左／做事中紅 #E53935 圓鈕右）、自約按鈕小紅點、
          右側自約改老點預約頁（未綁設備前進頁面都是綁自己設備頁；綁自己完成後
          頁面改預約頁，原設定頁收到預約頁最下面，老師端 Discord：1綁Discord 2認領此設備（既有通知APP綁定保留）；
@@ -382,6 +382,7 @@
     '#bkOverlay .oaTable{width:100%;border-collapse:collapse;font-size:12.5px;line-height:1.55;margin-top:6px}',
     '#bkOverlay .oaTable td,#bkOverlay .oaTable th{padding:7px 5px;border-bottom:1px solid '+TH.line+';text-align:left;vertical-align:top}',
     '#bkOverlay .oaTable th{color:'+TH.sub+';font-size:11.5px}',
+    '#bkOverlay .oaChan{table-layout:fixed}#bkOverlay .oaChan td:first-child,#bkOverlay .oaChan th:first-child{width:36%;word-break:keep-all;overflow-wrap:anywhere}',
     '#bkOverlay .oaFld{font-family:ui-monospace,monospace;font-size:12px;font-weight:750;word-break:break-word}',
     '#bkOverlay .oaWhy{font-size:11px;color:'+TH.sub+';line-height:1.5}',
     '#bkOverlay .oaTgl{display:inline-block;font-size:11px;font-weight:800;padding:2px 8px;border-radius:99px;white-space:nowrap}',
@@ -595,7 +596,7 @@
       return;
     }
     if (done) {
-      if (selfCard) selfCard.style.display = 'none'; /* 綁定自己已納入自建流程第 4 步（Chuan 2026-12-27）；未完成者仍顯示獨立卡 */
+      if (selfCard) selfCard.style.display = 'none'; /* 綁定自己在自建流程最後一步（Chuan 2026-12-27 移除重複第 4 步）；未完成者仍顯示獨立卡 */
       if (pairCard) pairCard.style.display = 'none'; /* 給客人綁定先隱藏（Chuan 2026-12-27） */
       booking.style.display = '';
       if (head) head.style.display = '';
@@ -660,9 +661,9 @@
   var oaForm = { channelId: '', channelSecret: '', botBasicId: '', accessToken: '' };
   function oaNav(cur) {
     var labs = [tx('下載 App<br>建立帳號','Tải App<br>tạo tài khoản'), tx('開啟<br>Messaging API','Bật<br>Messaging API'),
-      'Basic<br>settings', tx('綁定<br>自己','Liên kết<br>của tôi'), 'Messaging API<br>settings', tx('綁定<br>通知','Liên kết<br>thông báo')];
+      'Basic<br>settings', 'Messaging API<br>settings', tx('綁定<br>通知','Liên kết<br>thông báo')];
     var h = '<div class="nav oaNav">';
-    for (var i = 1; i <= 6; i++) {
+    for (var i = 1; i <= 5; i++) {
       var cls = i < cur ? 'done' : i === cur ? 'cur' : '';
       h += '<div class="n ' + cls + '"><div class="dot">' + (i < cur ? '✓' : i) + '</div><div class="lab">' + labs[i - 1] + '</div></div>';
     }
@@ -737,8 +738,8 @@
       var inp = document.getElementById(id); if (inp) oaForm[id] = inp.value.trim();
     });
     if (!oaForm.channelId || !oaForm.channelSecret || !oaForm.botBasicId || !oaForm.accessToken) {
-      oaMsg = tx('請先回第 3、5 步填齊 Channel ID、Channel secret、Bot basic ID、Channel access token。',
-        'Vui lòng quay lại bước 3, 5 điền đủ Channel ID, Channel secret, Bot basic ID, Channel access token.');
+      oaMsg = tx('請先回第 3、4 步填齊 Channel ID、Channel secret、Bot basic ID、Channel access token。',
+        'Vui lòng quay lại bước 3, 4 điền đủ Channel ID, Channel secret, Bot basic ID, Channel access token.');
       renderOwnOa(); return;
     }
     oaBusy = true; oaMsg = tx('介接中：驗證帳號、套用 Rich Menu、設定歡迎詞…', 'Đang kết nối…'); renderOwnOa();
@@ -751,7 +752,7 @@
         oaForm.channelSecret = ''; oaForm.accessToken = '';
         bind.oaConnected = true; bind.oaBotBasicId = j.botBasicId; bind.oaDisplayName = j.displayName;
         bind.oaWebhookOk = j.webhookOk;
-        oaStep = 7;
+        oaStep = 6;
       }).catch(function (e) { oaMsg = (e && e.message) || tx('介接失敗，請確認欄位後再試', 'Kết nối thất bại'); })
       .then(function () { oaBusy = false; renderOwnOa(); });
   }
@@ -833,23 +834,13 @@
           ['Permissions', tx('預設即可，不用另外申請', 'Mặc định là được'), tx('不用改', 'Không sửa'), 'no']
         ]) + '</div>' +
         '<div class="oaGood">' + tx('兩個欄位都貼好後，點 LINE Developers 上方的 <b>Messaging API</b> 分頁，進下一頁。', 'Dán xong hai trường, bấm thẻ <b>Messaging API</b> phía trên LINE Developers để sang trang sau.') + '</div>' +
-        '<button class="btn green" id="bkOaNext">' + tx('下一頁：第 4 步綁定自己（Discord）', 'Trang sau: Bước 4 liên kết của tôi (Discord)') + '</button>' +
+        '<button class="btn green" id="bkOaNext">' + tx('下一頁：Messaging API settings', 'Trang sau: Messaging API settings') + '</button>' +
         '<button class="btn ghost" id="bkOaBack">' + tx('返回', 'Quay lại') + '</button>' +
         '<div class="sub" style="text-align:center;margin-top:9px">' + tx('官方帳號名稱不用填，測試連線時自動取得', 'Không cần điền tên tài khoản, kiểm tra kết nối sẽ tự lấy') + '</div>';
     } else if (oaStep === 4) {
-      /* 綁定自己納入自建流程第 4 步（Chuan 2026-12-27）：Discord 綁定＋認領設備在此完成，
-         不再跳回下方獨立區塊；未完成綁定的老師仍有獨立卡可用。 */
-      h = '<span class="tag">' + tx('老師自建官方帳號', 'Tài khoản chính thức của giáo viên') + '</span>' +
-        '<h1 style="font-size:21px;margin-top:10px">' + tx('第 4 步：綁定自己', 'Bước 4: Liên kết của tôi') + '</h1>' +
-        '<div class="sub">' + tx('在這一步綁定 Discord 並認領這支設備，客人送預約就會通知到你的私人頻道；不用再回下方找「綁定自己」區塊。', 'Ở bước này liên kết Discord và nhận thiết bị này, khách gửi đặt lịch sẽ thông báo vào kênh riêng của bạn; không cần quay xuống mục “Liên kết của tôi” nữa.') + '</div>' + oaNav(4) +
-        '<div class="oaBox">' + dcStepHtml('bkOaSelf') + deviceStepHtml('bkOaSelf') + '</div>' +
-        (selfDone() ? '<div class="oaGood">✅ ' + tx('綁定自己已完成，可以繼續下一步。', 'Liên kết của tôi đã hoàn tất, có thể tiếp tục bước sau.') + '</div>' : '') +
-        '<button class="btn green" id="bkOaNext">' + tx('下一頁：Messaging API settings', 'Trang sau: Messaging API settings') + '</button>' +
-        '<button class="btn ghost" id="bkOaBack">' + tx('返回', 'Quay lại') + '</button>';
-    } else if (oaStep === 5) {
       h = '<span class="tag">' + tx('教學頁二', 'Hướng dẫn 2') + '</span>' +
         '<h1 style="font-size:21px;margin-top:10px">Messaging API settings</h1>' +
-        '<div class="sub">' + tx('點上方 Messaging API 分頁就是這頁。複製兩個欄位、貼 webhook、核對開關。', 'Bấm thẻ Messaging API phía trên là trang này. Sao chép hai trường, dán webhook, kiểm tra công tắc.') + '</div>' + oaNav(5) +
+        '<div class="sub">' + tx('點上方 Messaging API 分頁就是這頁。複製兩個欄位、貼 webhook、核對開關。', 'Bấm thẻ Messaging API phía trên là trang này. Sao chép hai trường, dán webhook, kiểm tra công tắc.') + '</div>' + oaNav(4) +
         '<div class="oaBox">' +
         oaInput('botBasicId', 'Bot basic ID', 'Messaging API settings → Bot basic ID（@' + tx('開頭', 'bắt đầu') + '）', false) +
         oaInput('accessToken', 'Channel access token (long-lived)', tx('本頁下方 Channel access token → 按 Issue 發行後複製', 'Channel access token phía dưới → bấm Issue rồi sao chép'), true) +
@@ -873,21 +864,20 @@
         '<div class="warn" style="margin:12px 0 0;max-width:none">' + tx('完成介接時，Secret／Token 會加密送到系統保存（不明文），用來收客人訊息、套用 Rich Menu 與發歡迎詞；不要把這兩個值傳給其他人。', 'Khi hoàn tất kết nối, Secret/Token sẽ được mã hóa gửi lên hệ thống lưu trữ.') + '</div>' +
         '<button class="btn green" id="bkOaNext">' + tx('下一頁：綁定通知（通知APP／Discord）', 'Trang sau: Liên kết thông báo (APP/Discord)') + '</button>' +
         '<button class="btn ghost" id="bkOaBack">' + tx('返回', 'Quay lại') + '</button>';
-    } else if (oaStep === 6) {
+    } else if (oaStep === 5) {
       var tgDone = !!(bind.tgBound && bind.deviceBound);
       if (!bind.tgBound) ensureTgInvite();
       if (!bind.discordBound) ensureDiscordInvite();
       h = '<span class="tag">' + tx('教學頁三', 'Hướng dẫn 3') + '</span>' +
         '<h1 style="font-size:21px;margin-top:10px">' + tx('綁定通知（通知APP／Discord）', 'Liên kết thông báo (APP/Discord)') + '</h1>' +
-        '<div class="sub">' + tx('客人用 LINE 官方帳號預約；你可用通知APP或 Discord 收預約通知、確認老點，兩個也可以同時綁。都沒綁，客人送出預約你不會即時收到。', 'Khách đặt lịch bằng tài khoản LINE chính thức; bạn có thể dùng APP thông báo hoặc Discord để nhận thông báo và xác nhận khách quen, hoặc liên kết cả hai. Chưa liên kết cách nào, khách gửi đặt lịch bạn sẽ không nhận được ngay.') + '</div>' + oaNav(6) +
+        '<div class="sub">' + tx('客人用 LINE 官方帳號預約；你可用通知APP或 Discord 收預約通知、確認老點，兩個也可以同時綁。都沒綁，客人送出預約你不會即時收到。', 'Khách đặt lịch bằng tài khoản LINE chính thức; bạn có thể dùng APP thông báo hoặc Discord để nhận thông báo và xác nhận khách quen, hoặc liên kết cả hai. Chưa liên kết cách nào, khách gửi đặt lịch bạn sẽ không nhận được ngay.') + '</div>' + oaNav(5) +
         '<div class="oaBox">' +
         (tgDone
           ? '<div class="oaT">✅ ' + tx('通知APP已綁定，設備已認領', 'APP thông báo đã liên kết, thiết bị đã nhận') + '</div>' +
             '<div class="sub">' + tx('客人送預約、第一次預約待確認老點，都會通知你的通知APP。', 'Khách gửi đặt lịch và lần đầu chờ xác nhận khách quen đều thông báo qua APP của bạn.') + '</div>'
           : bind.tgBound
           ? '<div class="oaT">✅ ' + tx('通知APP已綁定，還差認領此設備', 'APP thông báo đã liên kết, còn nhận thiết bị này') + '</div>' +
-            '<div class="sub">' + tx('請回第 4 步「綁定自己」完成認領此設備，之後才能完整使用老點預約。', 'Vui lòng quay lại bước 4 “Liên kết của tôi” để nhận thiết bị này.') + '</div>' +
-            '<button class="btn" id="bkOaGoBind">' + tx('回第 4 步認領此設備', 'Quay lại bước 4 nhận thiết bị này') + '</button>'
+            '<div class="sub">' + tx('請在下方「認領此設備」完成認領，之後才能完整使用老點預約。', 'Vui lòng hoàn tất nhận thiết bị ở mục bên dưới.') + '</div>'
           : '<div class="oaT">' + tx('方案一：綁定通知APP（現在可用）', 'Phương án 1: Liên kết APP thông báo (dùng được ngay)') + '</div>' +
             '<div class="step"><div class="num">1</div><div><span>' + tx('下載通知APP，並用手機號碼註冊／登入；已安裝過可跳過', 'Tải APP thông báo và đăng ký / đăng nhập bằng số điện thoại; đã cài thì bỏ qua') + '</span></div></div>' +
             tgDownloadHtml() +
@@ -899,10 +889,10 @@
               : bind.tgManualCode ? '<div class="sub" style="text-align:center;margin-top:10px">' + tx('加入通知APP後輸入個人唯一碼：', 'Sau khi tham gia APP thông báo, nhập mã cá nhân duy nhất:') + '</div><div class="code" style="font-size:34px">' + esc(bind.tgManualCode) + '</div>'
               : '<div class="sub">' + tx('通知APP邀請連結產生中…', 'Đang tạo liên kết mời APP thông báo…') + '</div>') +
             '<div class="note">' + tx('連結含你的個人參數，一次性、10 分鐘有效，不要把邀請連結傳給別人，參數代表你本人。', 'Liên kết chứa thông tin cá nhân của bạn, dùng một lần, hiệu lực 10 phút, không chuyển cho người khác.') + '</div>' +
-            '<div class="step"><div class="num">3</div><div><span>' + tx('回來檢查綁定情形；綁定成功後，回第 4 步「綁定自己」認領這支設備', 'Quay lại kiểm tra trạng thái liên kết; liên kết xong quay lại bước 4 “Liên kết của tôi” để nhận thiết bị này') + '</span></div></div>' +
+            '<div class="step"><div class="num">3</div><div><span>' + tx('回來檢查綁定情形；綁定成功後，在下方「認領此設備」認領這支設備', 'Quay lại kiểm tra trạng thái liên kết; liên kết xong nhận thiết bị ở mục bên dưới') + '</span></div></div>' +
             '<button class="btn ghost" id="bkOaCheckTg">' + tx('檢查綁定情形', 'Kiểm tra trạng thái liên kết') + '</button>' +
             (tgCheckMsg ? '<div class="sub" style="text-align:center;margin-top:8px">' + esc(tgCheckMsg) + '</div>' : '') +
-            '<button class="btn ghost" id="bkOaGoBind">' + tx('回第 4 步綁定自己', 'Quay lại bước 4 liên kết của tôi') + '</button>') +
+            '') +
         '</div>' +
         '<div class="oaSec">' + tx('方案二：改用 Discord 收通知', 'Phương án 2: Dùng Discord nhận thông báo') + '</div>' +
         '<div class="oaBox dc"><div class="oaRow"><div class="oaGrow"><div class="oaT">' + tx('用 Discord 收預約通知', 'Dùng Discord nhận thông báo đặt lịch') + '</div>' +
@@ -923,10 +913,10 @@
             '<div class="step"><div class="num">3</div><div><span>' + tx('授權完成後回來檢查綁定情形；看到私人頻道、店別討論區與編號暱稱就完成', 'Ủy quyền xong quay lại kiểm tra; thấy kênh riêng, khu thảo luận cửa hàng và biệt danh theo mã là hoàn tất') + '</span></div></div>' +
             '<button class="btn ghost" id="bkOaCheckDc">' + tx('檢查綁定情形', 'Kiểm tra trạng thái liên kết') + '</button>'
           : '<div class="warn" style="margin:10px 0;max-width:none">' + esc(bind.discordErr || tx('Discord 專屬邀請連結產生中…', 'Đang tạo liên kết mời riêng Discord…')) + '</div>' +
-            (bind.discordErr ? '<button class="btn ghost" id="bkOaGoBind2">' + tx('回第 4 步綁定自己認領設備', 'Quay lại bước 4 nhận thiết bị này') + '</button>' : '')) +
+            '') +
         '<div class="note">' + tx('一次性邀請連結只能加入伺服器，辨識你的編號還是要靠連結附的個人參數（或加入後填碼）；不要把專屬連結傳給別人。', 'Liên kết mời một lần chỉ để vào máy chủ, nhận diện mã của bạn vẫn cần thông tin cá nhân kèm trong liên kết (hoặc nhập mã sau khi tham gia); không chuyển liên kết riêng cho người khác.') + '</div>' +
         '<div class="oaSec">' + tx('加入後你會看到', 'Sau khi tham gia bạn sẽ thấy') + '</div>' +
-        '<table class="oaTable">' +
+        '<table class="oaTable oaChan">' +
         '<tr><td><b>🔒 ' + tx('你的私人頻道', 'Kênh riêng của bạn') + '</b></td><td>' + tx('只有你和管理者看得到；客人預約、確認老點都發在這裡，不會發到討論頻道', 'Chỉ bạn và quản lý thấy; đặt lịch của khách và xác nhận khách quen đều gửi tại đây, không gửi vào kênh thảo luận') + '</td></tr>' +
         '<tr><td><b># ' + tx('店別討論區', 'Khu thảo luận cửa hàng') + '</b></td><td>' + tx('在「分店」類別下依店家分 4 個（龍山寺討論區／東門討論區／古亭討論區／公館討論區），不同身分進不同店：一般老師只進自己店的，區經理以上／管理者可進 4 店；跟同店自建官方帳號的老師討論需求、新功能、問題', 'Chia theo 4 cửa hàng (龍山寺討論區／東門討論區／古亭討論區／公館討論區), mỗi người vào theo cửa hàng của mình; quản lý khu vực trở lên/quản trị viên vào được cả 4 cửa hàng') + '</td></tr>' +
         '<tr><td><b># ' + tx('主管人員提供意見討論區', 'Nhóm thảo luận quản lý') + '</b></td><td>' + tx('在「主管」類別下，各分店主管可進，一般老師看不到；另有各店主管討論區（如龍山寺主管討論區），只有該店主管看得到', 'Trong mục “主管”, quản lý các cửa hàng vào được, giáo viên thường không thấy; còn có khu thảo luận quản lý từng cửa hàng (ví dụ 龍山寺主管討論區), chỉ quản lý cửa hàng đó thấy') + '</td></tr>' +
@@ -936,11 +926,13 @@
         '<tr><td><b># ' + tx('我有問題', 'Tôi có câu hỏi') + '</b></td><td>' + tx('有問題在這裡問，全員可討論', 'Có câu hỏi hỏi tại đây, mọi người thảo luận') + '</td></tr>' +
         '<tr><td><b># ' + tx('綜合大廳', 'Sảnh chung') + '</b></td><td>' + tx('全員綜合討論大廳', 'Sảnh thảo luận chung cho mọi người') + '</td></tr></table>' +
         '<div class="oaSec">' + tx('跟通知APP的差別', 'Khác với APP thông báo') + '</div>' +
-        '<table class="oaTable"><tr><th></th><th>' + tx('通知APP', 'APP thông báo') + '</th><th>Discord</th></tr>' +
+        '<table class="oaTable oaChan"><tr><th></th><th>' + tx('通知APP', 'APP thông báo') + '</th><th>Discord</th></tr>' +
         '<tr><td><b>' + tx('預約通知', 'Thông báo đặt lịch') + '</b></td><td>' + tx('私人對話', 'Trò chuyện riêng') + '</td><td>' + tx('私人頻道', 'Kênh riêng') + '</td></tr>' +
         '<tr><td><b>' + tx('討論', 'Thảo luận') + '</b></td><td>—</td><td>' + tx('店別討論區', 'Khu thảo luận cửa hàng') + '</td></tr>' +
         '<tr><td><b>' + tx('綁定', 'Liên kết') + '</b></td><td>' + tx('邀請連結附參數', 'Liên kết mời kèm thông tin') + '</td><td>' + tx('邀請連結附參數', 'Liên kết mời kèm thông tin') + '</td></tr></table>' +
         '<div class="note">' + tx('Discord 與通知APP可以同時綁，客人預約兩個都會通知；只想用一個也可以。', 'Discord và APP thông báo có thể liên kết cùng lúc, đặt lịch sẽ thông báo cả hai; chỉ dùng một cũng được.') + '</div></div>' +
+        '<div class="oaSec">' + tx('認領此設備', 'Nhận thiết bị này') + '</div>' +
+        '<div class="oaBox">' + deviceStepHtml('bkOaSelf') + '</div>' +
         '<div class="warn" style="margin:12px 0 0;max-width:none">' + tx('按下完成介接後，系統會驗證你的官方帳號、自動套用 Rich Menu（查詢有空的時間／我的登記／電話／地址），客人加好友會收到歡迎詞並留下已閱讀了解的紀錄。Discord 是老師自建通知用途，非店家官方帳號。', 'Bấm hoàn tất, hệ thống sẽ xác thực tài khoản, tự áp dụng Rich Menu và gửi tin chào khi khách thêm bạn.') + '</div>' +
         (oaMsg ? '<div class="warn" style="margin:12px 0 0;max-width:none">' + esc(oaMsg) + '</div>' : '') +
         '<button class="btn green" id="bkOaConnect">' + (oaBusy ? tx('介接中…', 'Đang kết nối…') : tx('完成介接：套用 Rich Menu＋歡迎詞', 'Hoàn tất kết nối: áp dụng Rich Menu + tin chào')) + '</button>' +
@@ -993,7 +985,7 @@
     var enter = document.getElementById('bkOaEnter');
     if (enter) enter.addEventListener('click', function () { oaStep = 1; renderOwnOa(); if (overlay) overlay.scrollTop = 0; });
     var next = document.getElementById('bkOaNext');
-    if (next) next.addEventListener('click', function () { oaStep = Math.min(6, oaStep + 1); renderOwnOa(); el.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
+    if (next) next.addEventListener('click', function () { oaStep = Math.min(5, oaStep + 1); renderOwnOa(); el.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
     var back = document.getElementById('bkOaBack');
     if (back) back.addEventListener('click', function () { oaStep = Math.max(0, oaStep - 1); renderOwnOa(); el.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
     var connectBtn = document.getElementById('bkOaConnect');
@@ -1012,30 +1004,26 @@
     var oaCheckTg = document.getElementById('bkOaCheckTg');
     if (oaCheckTg) oaCheckTg.addEventListener('click', function () {
       tgJoinClicked = true; tgCheckUntil = 0; checkTgBind(false);
-      setTimeout(function () { if (oaStep === 6) renderOwnOa(); }, 1200);
+      setTimeout(function () { if (oaStep === 5) renderOwnOa(); }, 1200);
     });
     var oaCopyDc = document.getElementById('bkOaCopyDc');
     if (oaCopyDc) oaCopyDc.addEventListener('click', function () { copyText(bind.discordInviteUrl, oaCopyDc); });
     var oaCheckDc = document.getElementById('bkOaCheckDc');
     if (oaCheckDc) oaCheckDc.addEventListener('click', function () {
       loadBindStatus();
-      setTimeout(function () { if (oaStep === 6) renderOwnOa(); }, 1200);
+      setTimeout(function () { if (oaStep === 5) renderOwnOa(); }, 1200);
     });
-    var oaGoBind = document.getElementById('bkOaGoBind') || document.getElementById('bkOaGoBind2');
-    if (oaGoBind) oaGoBind.addEventListener('click', function () {
-      oaStep = 4; renderOwnOa(); el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    });
-    /* 第 4 步綁定自己（Discord＋認領設備）操作 */
+    /* 最後一步認領設備（Discord 確認碼）操作 */
     var oaSelfOpen = document.getElementById('bkOaSelfOpenDc');
     if (oaSelfOpen) oaSelfOpen.addEventListener('click', function () {
       dcJoinClicked = true; dcCheckMsg = ''; bpStep('discord', { step: 'joined', joinClicked: true });
-      setTimeout(function () { if (oaStep === 4) renderOwnOa(); }, 300);
+      setTimeout(function () { if (oaStep === 5) renderOwnOa(); }, 300);
     });
     var oaSelfCheck = document.getElementById('bkOaSelfCheckDc');
     if (oaSelfCheck) oaSelfCheck.addEventListener('click', function () {
       dcCheckMsg = tx('檢查中…', 'Đang kiểm tra…'); renderOwnOa(); loadBindStatus();
       setTimeout(function () {
-        if (!bind.discordBound) { dcCheckMsg = tx('尚未偵測到綁定：請確認已在 Discord 授權加入，看到私人頻道後再檢查', 'Chưa phát hiện liên kết: vui lòng xác nhận đã ủy quyền tham gia Discord, thấy kênh riêng rồi kiểm tra lại'); if (oaStep === 4) renderOwnOa(); }
+        if (!bind.discordBound) { dcCheckMsg = tx('尚未偵測到綁定：請確認已在 Discord 授權加入，看到私人頻道後再檢查', 'Chưa phát hiện liên kết: vui lòng xác nhận đã ủy quyền tham gia Discord, thấy kênh riêng rồi kiểm tra lại'); if (oaStep === 5) renderOwnOa(); }
       }, 1500);
     });
     var oaSelfCopy = document.getElementById('bkOaSelfCopyDc');
@@ -1115,7 +1103,7 @@
       if (j.tgBound) bpStep('tg', { done: true, joinClicked: tgJoinClicked });
       if (j.discordBound) bpStep('discord', { done: true, joinClicked: dcJoinClicked });
       if (j.deviceBound) bpStep('device', { done: true, codeSent: false });
-      renderSelf(); renderGuestCount(); renderLineBackup(); applyPageMode(); renderBookingToggle(); if (oaStep === 4 || oaStep === 6) renderOwnOa();
+      renderSelf(); renderGuestCount(); renderLineBackup(); applyPageMode(); renderBookingToggle(); if (oaStep === 5) renderOwnOa();
       if (tgJoinClicked && !bind.tgBound && Date.now() >= tgCheckUntil) checkTgBind(true);
     }).catch(function (e) { setErr(tx('綁定狀態暫時無法顯示：', 'Tạm thời không hiển thị được trạng thái liên kết: ') + errTx(e, '連不上預約後端', 'Không kết nối được hệ thống đặt lịch')); renderSelf(); });
   }
@@ -1128,7 +1116,7 @@
       bind.tgInviteUrl = j.url || ''; bind.tgManualCode = j.manualCode || ''; bind.tgInviteExpiresAt = j.expiresAt || 0;
       bpStep('tg', { step: 'invite', inviteUrl: bind.tgInviteUrl, manualCode: bind.tgManualCode,
         inviteExpiresAt: bind.tgInviteExpiresAt, joinClicked: tgJoinClicked });
-    }).catch(function () { bind.tgManualCode = ''; }).then(function () { tgInviteFetching = false; renderSelf(true); if (oaStep === 6) renderOwnOa(); });
+    }).catch(function () { bind.tgManualCode = ''; }).then(function () { tgInviteFetching = false; renderSelf(true); if (oaStep === 5) renderOwnOa(); });
   }
   var discordInviteFetching = false;
   function ensureDiscordInvite() {
@@ -1139,7 +1127,7 @@
     api('/api/booking/bind/discord-invite', {}).then(function (j) {
       bind.discordInviteUrl = j.url || ''; bind.discordInviteExpiresAt = j.expiresAt || 0; bind.discordErr = '';
     }).catch(function (e) { bind.discordErr = errTx(e, 'Discord 邀請連結產生失敗', 'Không tạo được liên kết mời Discord'); })
-      .then(function () { discordInviteFetching = false; renderSelf(true); if (oaStep === 4 || oaStep === 6) renderOwnOa(); });
+      .then(function () { discordInviteFetching = false; renderSelf(true); if (oaStep === 5) renderOwnOa(); });
   }
   function selfDone() { return !!(bind.deviceBound && (bind.discordBound || bind.tgBound)); } /* 綁自己改 Discord＋認領設備；既有通知APP綁定保留完成資格 */
   function selfHasProgress() {
@@ -1314,7 +1302,7 @@
         expiresAt: Number(j && j.expiresAt) || (Date.now() + 600000) });
     }).catch(function (e) {
       setErr(tx('確認碼傳送失敗：', 'Gửi mã xác nhận thất bại: ') + errTx(e, '請稍後再試', 'Vui lòng thử lại sau'));
-    }).then(function () { dcCodeBusy = false; renderSelf(true); if (oaStep === 4) renderOwnOa(); });
+    }).then(function () { dcCodeBusy = false; renderSelf(true); if (oaStep === 5) renderOwnOa(); });
   }
   function verifyDcDeviceCode() {
     var inp = document.getElementById('bkOaSelfDcCodeInput') || document.getElementById('bkDcCodeInput');
@@ -1325,7 +1313,7 @@
       bind.deviceBound = true; dcCodeSent = false; setErr('');
       bpStep('device', { step: 'done', done: true, codeSent: false });
       bpStep('self', { started: true, expanded: selfExpanded, done: selfDone(), step: 'done' });
-      dcCodeInputVal = ''; renderSelf(true); if (oaStep === 4) renderOwnOa(); loadBindStatus();
+      dcCodeInputVal = ''; renderSelf(true); if (oaStep === 5) renderOwnOa(); loadBindStatus();
     }).catch(function (e) {
       setErr(errTx(e, '確認碼不正確，請確認 Discord 私人頻道訊息後再輸入', 'Mã xác nhận không đúng, vui lòng kiểm tra tin nhắn trong kênh riêng Discord rồi nhập lại'));
     });
