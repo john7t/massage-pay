@@ -1,4 +1,4 @@
-/* booking.js v1.0-066 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
+/* booking.js v1.0-067 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
    功能：頂部工作狀態滑動開關（沒做事藍 #0077D6 圓鈕左／做事中紅 #E53935 圓鈕右）、自約按鈕小紅點、
          右側自約改老點預約頁（未綁設備前進頁面都是綁自己設備頁；綁自己完成後
          頁面改預約頁，原設定頁收到預約頁最下面，老師端 TG-only：1綁TG 2認領此設備；
@@ -368,6 +368,8 @@
     '#bkOverlay .oaT{font-size:16px;font-weight:850}#bkOverlay .oaBadge{flex:none;font-size:11px;font-weight:800;padding:3px 9px;border-radius:99px;background:#e0f2fe;color:#0369a1}',
     '#bkOverlay .oaBadge.g{background:#dcfce7;color:#15803d}#bkOverlay .oaBadge.y{background:#fef3c7;color:#b45309}#bkOverlay .oaBadge.p{background:#e0e7ff;color:#4338ca}',
     '#bkOverlay .oaNav .lab{font-size:10.5px;line-height:1.35}',
+    '#bkOverlay .oaPick{display:flex;align-items:center;gap:10px;width:100%;box-sizing:border-box;text-align:left;cursor:pointer;font:inherit;color:inherit}',
+    '#bkOverlay .oaChev{flex:none;font-size:26px;font-weight:800;color:#0284c7;line-height:1}',
     '#bkOverlay .oaTable{width:100%;border-collapse:collapse;font-size:12.5px;line-height:1.55;margin-top:6px}',
     '#bkOverlay .oaTable td,#bkOverlay .oaTable th{padding:7px 5px;border-bottom:1px solid '+TH.line+';text-align:left;vertical-align:top}',
     '#bkOverlay .oaTable th{color:'+TH.sub+';font-size:11.5px}',
@@ -524,7 +526,7 @@
       bind.tgInviteExpiresAt = _bs.tg.inviteExpiresAt;
     }
     bpStep('settings', { open: true, step: selfDone() ? 'booking' : 'bind-self' });
-    bkData = null; bkLockDate = ''; bkShowAdd = false; bkLoading = false;
+    bkData = null; bkLockDate = ''; bkShowAdd = false; bkLoading = false; oaStep = 0;
     overlay = document.createElement('div'); overlay.id = 'bkOverlay';
     /* 自約＝老點預約頁：未綁設備前只顯示綁自己設備頁；綁自己完成後上方是預約頁，
        原設定頁（綁自己收合／給客人綁定／LINE 備份／說明）收到預約頁最下面。 */
@@ -567,7 +569,24 @@
     var bpCard = document.getElementById('bkBpCard');
     var oaCard = document.getElementById('bkOaCard');
     var toggleCard = document.getElementById('bkToggleCard');
+    var selfCard = document.getElementById('bkSelfCard');
+    var pairCard = document.getElementById('bkPairCard');
+    if (typeof oaStep !== 'undefined' && oaStep > 0) {
+      /* 進自建官方帳號流程：整頁全換，只留流程（頂列關閉鈕保留） */
+      booking.style.display = 'none';
+      if (head) head.style.display = 'none';
+      if (line) line.style.display = 'none';
+      if (notice) notice.style.display = 'none';
+      if (bpCard) bpCard.style.display = 'none';
+      if (toggleCard) toggleCard.style.display = 'none';
+      if (selfCard) selfCard.style.display = 'none';
+      if (pairCard) pairCard.style.display = 'none';
+      if (oaCard) oaCard.style.display = '';
+      return;
+    }
     if (done) {
+      if (selfCard) selfCard.style.display = '';
+      if (pairCard) pairCard.style.display = '';
       booking.style.display = '';
       if (head) head.style.display = '';
       if (line) line.style.display = '';
@@ -667,9 +686,18 @@
         '<div class="sub">' + tx('客人加122自建官方帳號，要輸入配對碼才知道預約哪位老師。', 'Khách thêm tài khoản tự tạo của 122 và nhập mã ghép cặp để biết đặt giáo viên nào.') + '</div></div>' +
         '<span class="oaBadge">' + tx('使用中', 'Đang dùng') + '</span></div></div>' +
         '<div class="oaSec">' + tx('改用我自己的官方帳號', 'Dùng tài khoản chính thức của tôi') + '</div>' +
-        '<div class="oaBox sel"><div class="oaRow"><div class="oaGrow"><div class="oaT">' + tx('老師自建官方帳號', 'Tài khoản chính thức của giáo viên') + '</div>' +
-        '<div class="sub">' + tx('客人直接加你的官方帳號，系統就知道是預約你，<b>不用配對碼</b>。名片與推播用你的帳號，額度算你的。', 'Khách thêm trực tiếp tài khoản của bạn, hệ thống biết khách đặt bạn, <b>không cần mã ghép cặp</b>. Danh thiếp và thông báo dùng tài khoản của bạn.') + '</div></div>' +
-        '<span class="oaBadge g">' + tx('可申請', 'Có thể đăng ký') + '</span></div>' + oaNav(1) +
+        '<button type="button" class="oaBox sel oaPick" id="bkOaEnter"><span class="oaGrow"><span class="oaT">' + tx('老師自建官方帳號', 'Tài khoản chính thức của giáo viên') + '</span>' +
+        '<span class="sub" style="display:block">' + tx('客人直接加你的官方帳號，系統就知道是預約你，<b>不用配對碼</b>。名片與推播用你的帳號，額度算你的。', 'Khách thêm trực tiếp tài khoản của bạn, hệ thống biết khách đặt bạn, <b>không cần mã ghép cặp</b>. Danh thiếp và thông báo dùng tài khoản của bạn.') + '</span></span>' +
+        '<span class="oaBadge g">' + tx('可申請', 'Có thể đăng ký') + '</span><span class="oaChev">›</span></button>' +
+        '<div class="oaSec">' + tx('客人要不要配對？', 'Khách có cần ghép cặp không?') + '</div>' +
+        '<div class="oaBox"><table class="oaTable"><tr><th></th><th>' + tx('122自建帳號', 'Tài khoản tự tạo của 122') + '</th><th>' + tx('老師自建帳號', 'Tài khoản giáo viên') + '</th></tr>' +
+        '<tr><td><b>' + tx('識別老師', 'Nhận diện giáo viên') + '</b></td><td>' + tx('靠配對碼', 'Bằng mã ghép cặp') + '</td><td>' + tx('加好友就知道', 'Thêm bạn là biết') + '</td></tr>' +
+        '<tr><td><b>' + tx('配對碼', 'Mã ghép cặp') + '</b></td><td>' + tx('需要', 'Cần') + '</td><td><b style="color:#15803d">' + tx('免配對碼', 'Không cần mã') + '</b></td></tr>' +
+        '<tr><td><b>' + tx('擋陌生人', 'Chặn người lạ') + '</b></td><td>' + tx('沒碼不能預約', 'Không mã không đặt được') + '</td><td>' + tx('首次預約老師確認', 'Lần đầu giáo viên xác nhận') + '</td></tr></table></div>';
+    } else if (oaStep === 1) {
+      h = '<span class="tag">' + tx('老師自建官方帳號', 'Tài khoản chính thức của giáo viên') + '</span>' +
+        '<h1 style="font-size:21px;margin-top:10px">' + tx('介接我的官方帳號', 'Kết nối tài khoản của tôi') + '</h1>' +
+        '<div class="sub">#' + esc(c) + tx(' 老師・照順序做，做完一步下一步', ' giáo viên・làm theo thứ tự') + '</div>' + oaNav(1) + '<div class="oaBox">' +
         '<div class="oaT" style="margin-top:12px">' + tx('第一步：下載 LINE 官方帳號 App，建立你的官方帳號', 'Bước 1: Tải App LINE Official Account và tạo tài khoản của bạn') + '</div>' +
         '<div class="step"><div class="num">1</div><div><span>' + tx('從手機商店下載「LINE Official Account」App（不是平常聊天的 LINE）', 'Tải App “LINE Official Account” từ cửa hàng ứng dụng (không phải LINE chat thường ngày)') + '</span></div></div>' +
         '<a class="btn ghost" target="_blank" rel="noopener" href="https://apps.apple.com/tw/app/line-official-account/id1450599059">' + tx('iOS 下載（App Store）↗', 'Tải iOS (App Store) ↗') + '</a>' +
@@ -677,15 +705,12 @@
         '<div class="step"><div class="num">2</div><div><span>' + tx('開啟 App，用你自己的 LINE 帳號登入', 'Mở App, đăng nhập bằng tài khoản LINE của bạn') + '</span></div></div>' +
         '<div class="step"><div class="num">3</div><div><span>' + tx('在 App 內建立個人的 LINE 官方帳號，填帳號名稱等資料完成建立', 'Tạo tài khoản LINE chính thức cá nhân trong App, điền tên tài khoản và hoàn tất') + '</span></div></div>' +
         '<div class="warn" style="margin:12px 0;max-width:none">' + tx('注意：LINE Developers 網頁無法建立新的官方帳號，一定要先在官方帳號 App 內建立好，下一步才去開 Messaging API。', 'Lưu ý: Trang LINE Developers không tạo được tài khoản chính thức mới, phải tạo trước trong App rồi mới bật Messaging API ở bước sau.') + '</div>' +
-        '<button class="btn green" id="bkOaStart">' + tx('我已建立官方帳號，下一步開啟 Messaging API', 'Đã tạo tài khoản, bước sau bật Messaging API') + '</button>' +
-        '<div class="sub" style="margin-top:9px">' + tx('沒有申請也沒關係，維持122自建官方帳號＋配對碼，老點預約照常使用。', 'Không đăng ký cũng không sao, vẫn dùng tài khoản tự tạo của 122 + mã ghép cặp như cũ.') + '</div></div>' +
+        '</div>' +
+        '<button class="btn green" id="bkOaNext">' + tx('我已建立官方帳號，下一步開啟 Messaging API', 'Đã tạo tài khoản, bước sau bật Messaging API') + '</button>' +
+        '<div class="sub" style="margin-top:9px">' + tx('沒有申請也沒關係，維持122自建官方帳號＋配對碼，老點預約照常使用。', 'Không đăng ký cũng không sao, vẫn dùng tài khoản tự tạo của 122 + mã ghép cặp như cũ.') + '</div>' +
         '<div class="warn" style="margin:12px 0 0;max-width:none">' + tx('免費即可。之後開啟 Messaging API 與 LINE Developers，都用同一個 LINE 帳號登入。', 'Miễn phí. Sau này bật Messaging API và vào LINE Developers đều đăng nhập bằng cùng tài khoản LINE.') + '</div>' +
-        '<div class="oaSec">' + tx('客人要不要配對？', 'Khách có cần ghép cặp không?') + '</div>' +
-        '<div class="oaBox"><table class="oaTable"><tr><th></th><th>' + tx('122自建帳號', 'Tài khoản tự tạo của 122') + '</th><th>' + tx('老師自建帳號', 'Tài khoản giáo viên') + '</th></tr>' +
-        '<tr><td><b>' + tx('識別老師', 'Nhận diện giáo viên') + '</b></td><td>' + tx('靠配對碼', 'Bằng mã ghép cặp') + '</td><td>' + tx('加好友就知道', 'Thêm bạn là biết') + '</td></tr>' +
-        '<tr><td><b>' + tx('配對碼', 'Mã ghép cặp') + '</b></td><td>' + tx('需要', 'Cần') + '</td><td><b style="color:#15803d">' + tx('免配對碼', 'Không cần mã') + '</b></td></tr>' +
-        '<tr><td><b>' + tx('擋陌生人', 'Chặn người lạ') + '</b></td><td>' + tx('沒碼不能預約', 'Không mã không đặt được') + '</td><td>' + tx('首次預約老師確認', 'Lần đầu giáo viên xác nhận') + '</td></tr></table></div>';
-    } else if (oaStep === 1) {
+        '<button class="btn ghost" id="bkOaBack">' + tx('返回', 'Quay lại') + '</button>';
+    } else if (oaStep === 2) {
       h = '<span class="tag">' + tx('老師自建官方帳號', 'Tài khoản chính thức của giáo viên') + '</span>' +
         '<h1 style="font-size:21px;margin-top:10px">' + tx('介接我的官方帳號', 'Kết nối tài khoản của tôi') + '</h1>' +
         '<div class="sub">#' + esc(c) + tx(' 老師・照順序做，做完一步下一步', ' giáo viên・làm theo thứ tự') + '</div>' + oaNav(2) +
@@ -709,7 +734,7 @@
         '<div class="step"><div class="num">3</div><div><span>' + tx('一進入是 Basic settings 頁，先停在這頁，下一頁照教學複製', 'Vào là trang Basic settings, dừng ở trang này, trang sau sao chép theo hướng dẫn') + '</span></div></div></div>' +
         '<button class="btn green" id="bkOaNext">' + tx('我已啟用，下一頁 Basic settings', 'Đã bật, trang sau Basic settings') + '</button>' +
         '<button class="btn ghost" id="bkOaBack">' + tx('返回', 'Quay lại') + '</button>';
-    } else if (oaStep === 2) {
+    } else if (oaStep === 3) {
       h = '<span class="tag">' + tx('教學頁一', 'Hướng dẫn 1') + '</span>' +
         '<h1 style="font-size:21px;margin-top:10px">Basic settings</h1>' +
         '<div class="sub">' + tx('一進入 Channel 就是這頁。只複製下面兩個欄位，其他不用管，填好再去下一頁。', 'Vào Channel là trang này. Chỉ sao chép hai trường dưới đây, các mục khác không cần quan tâm.') + '</div>' + oaNav(3) +
@@ -727,7 +752,7 @@
         '<button class="btn green" id="bkOaNext">' + tx('下一頁：Messaging API settings', 'Trang sau: Messaging API settings') + '</button>' +
         '<button class="btn ghost" id="bkOaBack">' + tx('返回', 'Quay lại') + '</button>' +
         '<div class="sub" style="text-align:center;margin-top:9px">' + tx('官方帳號名稱不用填，測試連線時自動取得', 'Không cần điền tên tài khoản, kiểm tra kết nối sẽ tự lấy') + '</div>';
-    } else if (oaStep === 3) {
+    } else if (oaStep === 4) {
       h = '<span class="tag">' + tx('教學頁二', 'Hướng dẫn 2') + '</span>' +
         '<h1 style="font-size:21px;margin-top:10px">Messaging API settings</h1>' +
         '<div class="sub">' + tx('點上方 Messaging API 分頁就是這頁。複製兩個欄位、貼 webhook、核對開關。', 'Bấm thẻ Messaging API phía trên là trang này. Sao chép hai trường, dán webhook, kiểm tra công tắc.') + '</div>' + oaNav(4) +
@@ -754,7 +779,7 @@
         '<div class="warn" style="margin:12px 0 0;max-width:none">' + tx('目前先開放頁面 UI，後端介接尚未開放；你填的 Secret／Token 不會送出，也不會保存。', 'Hiện mới mở giao diện trang, kết nối hệ thống chưa mở; Secret/Token bạn điền sẽ không gửi đi và không lưu lại.') + '</div>' +
         '<button class="btn green" id="bkOaNext">' + tx('下一頁：綁定通知APP', 'Trang sau: Liên kết APP thông báo') + '</button>' +
         '<button class="btn ghost" id="bkOaBack">' + tx('返回', 'Quay lại') + '</button>';
-    } else if (oaStep === 4) {
+    } else if (oaStep === 5) {
       var tgDone = !!(bind.tgBound && bind.deviceBound);
       if (!bind.tgBound) ensureTgInvite();
       h = '<span class="tag">' + tx('教學頁三', 'Hướng dẫn 3') + '</span>' +
@@ -834,6 +859,7 @@
         '<div class="sub" style="text-align:center;margin-top:9px">' + tx('未申請自建帳號的老師，維持122自建官方帳號＋配對碼不變', 'Giáo viên chưa đăng ký vẫn dùng tài khoản tự tạo của 122 + mã ghép cặp') + '</div>';
     }
     el.innerHTML = h;
+    if (oaStep > 0 || (document.getElementById('bkSettingsWrap') || {}).style.display !== 'none') { applyPageMode(); if (oaStep === 0) renderSelf(true); }
     ['channelId','channelSecret','botBasicId','accessToken'].forEach(function (id) {
       var inp = document.getElementById(id);
       if (inp) inp.addEventListener('input', function () { oaForm[id] = inp.value; });
@@ -850,14 +876,14 @@
         }
       });
     });
-    var start = document.getElementById('bkOaStart');
-    if (start) start.addEventListener('click', function () { oaStep = 1; renderOwnOa(); el.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
+    var enter = document.getElementById('bkOaEnter');
+    if (enter) enter.addEventListener('click', function () { oaStep = 1; renderOwnOa(); if (overlay) overlay.scrollTop = 0; });
     var next = document.getElementById('bkOaNext');
-    if (next) next.addEventListener('click', function () { oaStep = Math.min(4, oaStep + 1); renderOwnOa(); el.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
+    if (next) next.addEventListener('click', function () { oaStep = Math.min(5, oaStep + 1); renderOwnOa(); el.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
     var back = document.getElementById('bkOaBack');
     if (back) back.addEventListener('click', function () { oaStep = Math.max(0, oaStep - 1); renderOwnOa(); el.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
     var doneBtn = document.getElementById('bkOaPreviewDone');
-    if (doneBtn) doneBtn.addEventListener('click', function () { oaStep = 5; renderOwnOa(); el.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
+    if (doneBtn) doneBtn.addEventListener('click', function () { oaStep = 6; renderOwnOa(); el.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
     var reset = document.getElementById('bkOaReset');
     if (reset) reset.addEventListener('click', function () { oaStep = 0; renderOwnOa(); el.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
     var oaOpenTg = document.getElementById('bkOaOpenTg');
@@ -867,10 +893,11 @@
     var oaCheckTg = document.getElementById('bkOaCheckTg');
     if (oaCheckTg) oaCheckTg.addEventListener('click', function () {
       tgJoinClicked = true; tgCheckUntil = 0; checkTgBind(false);
-      setTimeout(function () { if (oaStep === 4) renderOwnOa(); }, 1200);
+      setTimeout(function () { if (oaStep === 5) renderOwnOa(); }, 1200);
     });
     var oaGoBind = document.getElementById('bkOaGoBind');
     if (oaGoBind) oaGoBind.addEventListener('click', function () {
+      oaStep = 0; renderOwnOa();
       selfStarted = true; selfExpanded = true; renderSelf(true);
       var card = document.getElementById('bkSelfCard');
       if (card) card.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -941,7 +968,7 @@
       if (j.lineBound) lbNoteWrite(code());
       if (j.tgBound) bpStep('tg', { done: true, joinClicked: tgJoinClicked });
       if (j.deviceBound) bpStep('device', { done: true, codeSent: false });
-      renderSelf(); renderGuestCount(); renderLineBackup(); applyPageMode(); renderBookingToggle(); if (oaStep === 4) renderOwnOa();
+      renderSelf(); renderGuestCount(); renderLineBackup(); applyPageMode(); renderBookingToggle(); if (oaStep === 5) renderOwnOa();
       if (tgJoinClicked && !bind.tgBound && Date.now() >= tgCheckUntil) checkTgBind(true);
     }).catch(function (e) { setErr(tx('綁定狀態暫時無法顯示：', 'Tạm thời không hiển thị được trạng thái liên kết: ') + errTx(e, '連不上預約後端', 'Không kết nối được hệ thống đặt lịch')); renderSelf(); });
   }
@@ -954,7 +981,7 @@
       bind.tgInviteUrl = j.url || ''; bind.tgManualCode = j.manualCode || ''; bind.tgInviteExpiresAt = j.expiresAt || 0;
       bpStep('tg', { step: 'invite', inviteUrl: bind.tgInviteUrl, manualCode: bind.tgManualCode,
         inviteExpiresAt: bind.tgInviteExpiresAt, joinClicked: tgJoinClicked });
-    }).catch(function () { bind.tgManualCode = ''; }).then(function () { tgInviteFetching = false; renderSelf(true); if (oaStep === 4) renderOwnOa(); });
+    }).catch(function () { bind.tgManualCode = ''; }).then(function () { tgInviteFetching = false; renderSelf(true); if (oaStep === 5) renderOwnOa(); });
   }
   function selfDone() { return !!(bind.deviceBound && bind.tgBound); } /* TG-only：綁 TG＋認領設備完成 */
   function selfHasProgress() {
