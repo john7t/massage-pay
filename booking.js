@@ -1,4 +1,4 @@
-/* booking.js v1.0-079 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
+/* booking.js v1.0-080 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
    功能：頂部工作狀態滑動開關（沒做事藍 #0077D6 圓鈕左／做事中紅 #E53935 圓鈕右）、自約按鈕小紅點、
          右側自約改老點預約頁（未綁設備前進頁面都是綁自己設備頁；綁自己完成後
          頁面改預約頁，原設定頁收到預約頁最下面，老師端 Discord：1綁Discord 2認領此設備（既有通知APP綁定保留）；
@@ -222,7 +222,7 @@
     }
     if (path === '/api/booking/onboard/bind') {
       if (String(body.code) === '122') return { ok: false, error: 'code_conflict', conflict: true, code: '122', message: '這個編號已經啟用，且已綁定 LINE 帳號。如果是你本人，請按此聯絡主管處理。' };
-      if (String(body.code) === '999') return { ok: false, error: 'code_not_found', message: '查無此老師編號，請確認後再輸入' };
+      // 新編號自動加入（mock 同後端）
       return { ok: true, state: 'bound', code: String(body.code), store: body.store || '', uid: 'UmockNew', syncToken: 'mock-sync' };
     }
     if (path === '/api/booking/onboard/conflict-notify') return { ok: true, notified: true, notifyCode: '122', message: '已通知主管，請等主管處理' };

@@ -36,6 +36,7 @@ const GUEST_IP_LIMIT_HOUR = 10;             // 客人送預約限流：同 IP �
 const GUEST_PHONE_LIMIT_DAY = 5;            // 同電話每 24 小時
 const QUERY_CMDS = ['預約', '我的預約', '查詢預約', '查看老師狀態', '老師狀態', '查預約'];
 const LIFF_DEFAULT = '2010673151-kemVP4Pi';
+const STAFF_STORES = ['龍山寺店','東門店','古亭店','公館店'];
 
 // ---------- 小工具 ----------
 const now = () => Date.now();
@@ -1858,10 +1859,9 @@ export async function handleBooking(req, env, ctx, url) {
     const code = normCode(body.code);
     if (!code) return err(req, 'code_required', '請輸入老師編號', 400);
     const vs = codeVariants(body.code);
-    const staff = await q1(env,
+    let staff = await q1(env,
       `SELECT code, store, active FROM staff_codes WHERE code IN (${inPh(vs)}) LIMIT 1`, ...vs);
-    if (!staff) return err(req, 'code_not_found', '查無此老師編號，請確認後再輸入', 404);
-    if (Number(staff.active) !== 1)
+    if (staff && Number(staff.active) !== 1)
       return err(req, 'code_disabled', '此編號已停用（離職或停用中），請聯絡主管', 403);
     const boundUid = await boundUidByCode(env, code);
     const conflict = !!boundUid && boundUid !== uid;
@@ -1894,6 +1894,22 @@ export async function handleBooking(req, env, ctx, url) {
     const otherCode = await boundCodeByUid(env, uid);
     if (otherCode && otherCode !== code)
       return err(req, 'uid_already_bound', `你的 LINE 已綁定 ${otherCode} 號老師，不能再綁其他編號，請聯絡主管處理。`, 409);
+    if (!staff) {
+      // 新老師（Chuan 2026-12-27）：已驗證 LINE 身分＋填分店即自動加入，
+      // 不必等管理者先建編號；已停用編號與離職老師仍擋，不自動復活。
+      const s2 = await q1(env,
+        `SELECT code, store, left FROM s2_users WHERE code IN (${inPh(vs)}) AND role='teacher' LIMIT 1`, ...vs).catch(() => null);
+      if (s2 && S(s2.left) === '1')
+        return err(req, 'code_disabled', '此編號已停用（離職或停用中），請聯絡主管', 403);
+      const store = STAFF_STORES.includes(S(body.store)) ? S(body.store)
+        : (STAFF_STORES.includes(S(s2 && s2.store)) ? S(s2.store) : '');
+      if (!store) return err(req, 'store_required', '請選擇分店後再送出', 400);
+      await env.DB.prepare(`INSERT INTO staff_codes (code,store,active,updated_at) VALUES (?,?,1,?)
+        ON CONFLICT(code) DO NOTHING`).bind(code, store, now()).run();
+      staff = await q1(env, 'SELECT code, store, active FROM staff_codes WHERE code=? LIMIT 1', code);
+      if (!staff || Number(staff.active) !== 1)
+        return err(req, 'code_disabled', '此編號已停用（離職或停用中），請聯絡主管', 403);
+    }
     await env.DB.prepare(`INSERT INTO teacher_line (teacher_code,line_uid,bound_at) VALUES (?,?,?)
       ON CONFLICT(teacher_code) DO UPDATE SET line_uid=excluded.line_uid, bound_at=excluded.bound_at`)
       .bind(code, uid, now()).run();

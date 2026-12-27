@@ -18,21 +18,21 @@ const db = new DatabaseSync(':memory:');
 db.exec(readFileSync(new URL('../../d1-schema-booking-v1.md', import.meta.url), 'utf8'));
 db.exec(`
 CREATE TABLE s2_users (lineUserId TEXT, role TEXT, store TEXT, code TEXT, left TEXT);
-CREATE TABLE staff_codes (code TEXT, store TEXT, active INTEGER);
+CREATE TABLE staff_codes (code TEXT PRIMARY KEY, store TEXT, active INTEGER, updated_at INTEGER NOT NULL);
 CREATE TABLE lv2_leaves (code TEXT, date TEXT, status TEXT, store TEXT);
 CREATE TABLE lv2_long (code TEXT, kind TEXT, start TEXT, end TEXT, days TEXT, status TEXT, store TEXT);
 CREATE TABLE sync_tokens (token_hash TEXT, code TEXT, line_user_id TEXT, bind_id TEXT, created_at INTEGER, last_used_at INTEGER);
 INSERT INTO s2_users VALUES ('Uteacher122','teacher','龍山寺店','122','');
-INSERT INTO staff_codes VALUES ('122','龍山寺店',1);
+INSERT INTO staff_codes VALUES ('122','龍山寺店',1,0);
 CREATE TABLE download_log (code TEXT, method TEXT, ip_hash TEXT, success INTEGER, created_at INTEGER);
-INSERT INTO staff_codes VALUES ('124','龍山寺店',1);
-INSERT INTO staff_codes VALUES ('125','龍山寺店',0);
+INSERT INTO staff_codes VALUES ('124','龍山寺店',1,0);
+INSERT INTO staff_codes VALUES ('125','龍山寺店',0,0);
 CREATE TABLE personal_backups (code TEXT, year INTEGER, profile_json TEXT, updated_at INTEGER, bound_line_user_id TEXT);
 INSERT INTO personal_backups VALUES ('122',2026,'{"store":"龍山寺店","workStart":"17:00","workEnd":"05:00"}',1,NULL);
-INSERT INTO staff_codes VALUES ('238','東門店',1);
+INSERT INTO staff_codes VALUES ('238','東門店',1,0);
 INSERT INTO personal_backups VALUES ('238',2026,NULL,1,'Uteacher238');
 INSERT INTO s2_users VALUES ('Uteacher196','teacher','古亭店','196','');
-INSERT INTO staff_codes VALUES ('196','古亭店',1);
+INSERT INTO staff_codes VALUES ('196','古亭店',1,0);
 INSERT INTO personal_backups VALUES ('196',2026,NULL,1,NULL);
 `);
 const today = new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
@@ -448,7 +448,7 @@ ok('配對後裝置 token 可送預約', r.data.ok && !!r.data.id, JSON.stringif
 
 
 console.log('== 歡迎頁主動式認證：不先輸入編號/分流/衝突通知 ==');
-db.prepare("INSERT INTO staff_codes VALUES ('126','龍山寺店',1)").run();
+db.prepare("INSERT INTO staff_codes VALUES ('126','龍山寺店',1,0)").run();
 r = await call('/api/booking/onboard/line-code', {});
 ok('不輸入編號直接產生綁定碼 6 碼帶前綴', r.data.ok && /^\d{6}$/.test(r.data.bindCode)
   && r.data.pasteText === '綁定碼 ' + r.data.bindCode && !!r.data.claimToken, JSON.stringify(r.data));
@@ -489,8 +489,9 @@ const obTok = r.data.onboardToken;
 r = await call('/api/booking/onboard/claim', { claimToken: obClaimNew });
 ok('未綁 claim 一次性：領取後舊 token 失效', !r.data.ok && r.data.error === 'claim_not_found',
   JSON.stringify(r.data));
-r = await call('/api/booking/onboard/bind', { onboardToken: obTok, code: '999', store: '龍山寺店' });
-ok('無效編號擋下', r.status === 404 && r.data.error === 'code_not_found', JSON.stringify(r.data));
+r = await call('/api/booking/onboard/bind', { onboardToken: obTok, code: '999', store: '' });
+ok('新編號未選分店擋下且不建檔', r.status === 400 && r.data.error === 'store_required'
+  && !db.prepare("SELECT code FROM staff_codes WHERE code='999'").get(), JSON.stringify(r.data));
 r = await call('/api/booking/onboard/bind', { onboardToken: obTok, code: '125', store: '龍山寺店' });
 ok('停用編號擋下', r.status === 403 && r.data.error === 'code_disabled');
 r = await call('/api/booking/onboard/bind', { onboardToken: obTok, code: '122', store: '龍山寺店' });
@@ -519,11 +520,17 @@ r = await call('/api/booking/onboard/line-lookup', { accessToken: 'tok-teacher' 
 ok('LINE 已登入且已綁 122 帶編號+syncToken', r.data.ok && r.data.state === 'bound'
   && r.data.code === '122' && !!r.data.syncToken && !!r.data.onboardToken, JSON.stringify(r.data));
 const lkTok = r.data.onboardToken;
-db.prepare("INSERT INTO staff_codes VALUES ('127','龍山寺店',1)").run();
+db.prepare("INSERT INTO staff_codes VALUES ('127','龍山寺店',1,0)").run();
 r = await call('/api/booking/onboard/bind', { onboardToken: lkTok, code: '127', store: '龍山寺店' });
 ok('已綁 userId 改填別編號被擋', r.status === 409 && r.data.error === 'uid_already_bound', JSON.stringify(r.data));
 r = await call('/api/booking/onboard/line-lookup', { accessToken: 'tok-guest' });
 ok('LINE 已登入未綁進填表（發 onboardToken）', r.data.ok && r.data.state === 'unbound' && !!r.data.onboardToken,
+  JSON.stringify(r.data));
+r = await call('/api/booking/onboard/bind', { onboardToken: r.data.onboardToken, code: '999', store: '古亭店' });
+ok('新老師編號自動加入 staff_codes 並綁定', r.data.ok && r.data.code === '999' && r.data.store === '古亭店'
+  && db.prepare("SELECT store,active FROM staff_codes WHERE code='999'").get().store === '古亭店'
+  && db.prepare("SELECT store,active FROM staff_codes WHERE code='999'").get().active === 1
+  && db.prepare('SELECT line_uid FROM teacher_line WHERE teacher_code=?').get('999').line_uid === 'Uguest1',
   JSON.stringify(r.data));
 r = await call('/api/booking/onboard/line-lookup', { accessToken: 'tok-fake' });
 ok('假/過期 token 不假登入擋下', r.status === 401 && r.data.error === 'line_verify_failed', JSON.stringify(r.data));
@@ -592,12 +599,12 @@ ok('通知APP綁定通知不附搬家進度', adminTg().filter(m => m.text.inclu
   .every(m => !m.text.includes('搬家綁定進度')));
 ok('完成綁定通知附分店名稱', adminTg().some(m => m.text.includes('老師編號：126')
   && m.text.includes('分店：龍山寺店')), JSON.stringify(adminTg().filter(m => m.text.includes('老師編號：126'))));
-db.prepare("INSERT INTO staff_codes VALUES ('028','龍山寺店',1)").run();
+db.prepare("INSERT INTO staff_codes VALUES ('028','龍山寺店',1,0)").run();
 const progLines = await migrationProgressLines(env);
-ok('查不到店別才全店並註明、分母去重正規化未綁排序', progLines[0] === '搬家綁定進度（全店，查不到分店）：57%（4/7人）'
+ok('查不到店別才全店並註明、分母去重正規化未綁排序', progLines[0] === '搬家綁定進度（全店，查不到分店）：63%（5/8人）'
   && progLines[1] === '未綁定（全店，查不到分店）：28、127、196', JSON.stringify(progLines));
 const gutingLines = await migrationProgressLines(env, '古亭店');
-ok('古亭進度只算古亭編號不附全店清單', gutingLines[0] === '搬家綁定進度（古亭店）：0%（0/1人）'
+ok('古亭進度只算古亭編號不附全店清單', gutingLines[0] === '搬家綁定進度（古亭店）：50%（1/2人）'
   && gutingLines[1] === '未綁定（古亭店）：196', JSON.stringify(gutingLines));
 db.prepare("DELETE FROM staff_codes WHERE code='028'").run();
 const beforeBind = adminTg().length;
@@ -640,7 +647,7 @@ ok('196 已綁未通知 status 補發一次（附古亭店、進度、環境 ios
   && adminTg().length === before196 + 1
   && adminTg().at(-1).text.includes('老師編號：196')
   && adminTg().at(-1).text.includes('分店：古亭店')
-  && adminTg().at(-1).text.includes('搬家綁定進度（古亭店）：100%（1/1人）')
+  && adminTg().at(-1).text.includes('搬家綁定進度（古亭店）：100%（2/2人）')
   && adminTg().at(-1).text.includes('未綁定（古亭店）：無')
   && !adminTg().at(-1).text.includes('122')
   && adminTg().at(-1).text.includes('環境：ios/pwa'), JSON.stringify(adminTg().slice(before196)));
@@ -648,7 +655,7 @@ r = await call('/api/booking/bind/status', { code: '196' });
 ok('196 補發後去重不重發', adminTg().length === before196 + 1);
 // 未來 s2 已知 uid 者：主動式認證貼碼回填 transition 即通知
 db.exec(`INSERT INTO s2_users VALUES ('Uteacher197','teacher','古亭店','197','');
-INSERT INTO staff_codes VALUES ('197','古亭店',1);`);
+INSERT INTO staff_codes VALUES ('197','古亭店',1,0);`);
 db.prepare("INSERT INTO bind_progress_log (code,flow,step,event,env,created_at) VALUES ('197','popup','active-auth','enter','ios-chrome',?)").run(Date.now());
 r = await call('/api/booking/onboard/line-code', {});
 const before197 = adminTg().length;
@@ -663,7 +670,7 @@ ok('197 之後 status 不重複通知', r.data.backupBound === true && adminTg()
 // 122 型：s2 已知 uid、備份未綁，LINE 內帶 accessToken 查 status 自動回填
 r = await call('/api/booking/bind/status', { code: '122', accessToken: 'tok-teacher', env: 'ios-line' });
 ok('122 s2 uid 相符 status 自動回填 backupBound=true', r.data.backupBound === true, JSON.stringify(r.data));
-db.exec("INSERT INTO staff_codes VALUES ('198','古亭店',1)");
+db.exec("INSERT INTO staff_codes VALUES ('198','古亭店',1,0)");
 r = await call('/api/booking/bind/status', { code: '198', accessToken: 'tok-teacher' });
 ok('uid 與編號 s2 登記不符不自動綁', r.data.backupBound === false, JSON.stringify(r.data));
 
