@@ -447,14 +447,14 @@ async function createBindCode(env, code, purpose, kind = 'bind') {
     }
     throw new Error('bind_code_collision');
   }
-  if (purpose === 'tg-device') {
+  if (purpose === 'tg-device' || purpose === 'discord-device') {
     // 新瀏覽器認領：5 碼確認碼傳到老師 TG，index 輸入正確發 syncToken。
     // value 加前綴避免與 LINE 確認碼撞 bind_codes 主鍵；一次性 10 分鐘。
     for (let i = 0; i < 20; i++) {
       const digits = randDigits(5);
       try {
         await env.DB.prepare('INSERT INTO bind_codes (value,alt_value,teacher_code,purpose,expires_at,used_at,created_at) VALUES (?,NULL,?,?,?,?,?)')
-          .bind('tgdev:' + digits, code, purpose, expiresAt, null, now()).run();
+          .bind((purpose === 'discord-device' ? 'dcdev:' : 'tgdev:') + digits, code, purpose, expiresAt, null, now()).run();
         return { value: digits, expiresAt };
       } catch (_e) { /* 撞碼重試 */ }
     }
@@ -510,11 +510,15 @@ async function doPair(env, uid, pairCodeRaw) {
 // everDeviceBound＝sync_tokens 發過設備 token；只綁其一不附（客人送預約沒人收通知/老師沒認領設備）。
 export async function teacherBookingReady(env, code) {
   const cv = codeVariants(code);
-  const [tg, dev] = await Promise.all([
+  await ensureDiscordTable(env);
+  const [tg, dc, dev] = await Promise.all([
     q1(env, 'SELECT tg_chat_id FROM teacher_tg WHERE teacher_code=?', normCode(code)),
+    q1(env, 'SELECT code FROM teacher_discord WHERE code=?', normCode(code)),
     q1(env, `SELECT code FROM sync_tokens WHERE code IN (${inPh(cv)}) LIMIT 1`, ...cv),
   ]);
-  return { tgBound: !!tg, everDeviceBound: !!dev, bookingReady: !!tg && !!dev };
+  // 綁定自己改 Discord（Chuan 2026-12-27）；既有通知APP綁定保留完成資格
+  return { tgBound: !!tg, discordBound: !!dc, everDeviceBound: !!dev,
+    bookingReady: !!(tg || dc) && !!dev };
 }
 // 客人是否已配對該老師：LINE uid（OA 輸入配對碼/LIFF）或客人裝置 token
 // （booking2 綁定畫面輸入配對碼後發，localStorage 存，後端只存雜湊於 guest_pairs）。
@@ -603,12 +607,7 @@ async function unhandledCount(env, code) {
   return r ? Number(r.n) || 0 : 0;
 }
 async function bookingReady(env, code) {
-  const cv = codeVariants(code);
-  const [tg, dev] = await Promise.all([
-    q1(env, 'SELECT tg_chat_id FROM teacher_tg WHERE teacher_code=?', code),
-    q1(env, `SELECT code FROM sync_tokens WHERE code IN (${cv.map(() => '?').join(',')}) LIMIT 1`, ...cv),
-  ]);
-  return !!tg && !!dev;
+  return (await teacherBookingReady(env, code)).bookingReady;
 }
 
 // 發 syncToken 綁定設備（與 worker/index.js issueSyncToken 同表同格式）
@@ -1719,7 +1718,8 @@ export async function handleBooking(req, env, ctx, url) {
   if (['/api/booking/bind/line-code', '/api/booking/bind/tg-invite',
        '/api/booking/bind/status', '/api/booking/pair-code',
        '/api/booking/bind/discord-invite',
-       '/api/booking/bind/tg-device-code', '/api/booking/bind/tg-device-verify'].includes(path)) {
+       '/api/booking/bind/tg-device-code', '/api/booking/bind/tg-device-verify',
+       '/api/booking/bind/discord-device-code', '/api/booking/bind/discord-device-verify'].includes(path)) {
     const auth0 = await teacherAuth(env, body);
     const reqCode = normCode(body.code || body.teacherCode);
     // 設備綁定＝本瀏覽器 token（syncToken/LIFF）有效且對應目前編號；
@@ -1814,7 +1814,7 @@ export async function handleBooking(req, env, ctx, url) {
         discordUsername: devBound && dcRow ? S(dcRow.username) : '',
         discordChannel: dcRow ? code + '-通知頻道' : '',
         deviceBound: devBound, everDeviceBound: !!everRow,
-        bookingReady: !!tgRow && !!everRow, bookingEnabled: await bookingEnabled(env, code),
+        bookingReady: !!(tgRow || dcRow) && !!everRow, bookingEnabled: await bookingEnabled(env, code),
         deviceLabel: devBound ? '已綁定設備' : '未綁定設備',
         lineName, syncToken,
         guestCount: guests ? Number(guests.n) || 0 : 0,
@@ -1824,9 +1824,13 @@ export async function handleBooking(req, env, ctx, url) {
     if (path === '/api/booking/bind/discord-invite') {
       if (!discordConfigured(env))
         return err(req, 'discord_not_configured', 'Discord 通知尚未設定完成，請先用方案一通知APP', 503);
-      // 私人頻道會收到客人電話：產生專屬連結須已認領設備/已驗身分，防知道編號就劫持
-      if (!deviceBound)
-        return err(req, 'device_not_bound', '請先完成下方「綁定自己」認領此設備，再產生 Discord 專屬邀請連結', 403);
+      // 綁定自己改 Discord（Chuan 2026-12-27）：未綁者編號驗證＋限流即可產生
+      // 專屬連結加入（與通知APP首次綁定同信任模型）；已綁 Discord 者換綁須已驗身分，
+      // 防知道編號就劫持私人頻道（會收到客人電話）。
+      await ensureDiscordTable(env);
+      const dcBoundRow = await q1(env, 'SELECT code FROM teacher_discord WHERE code=?', code);
+      if (dcBoundRow && !deviceBound)
+        return err(req, 'already_bound', '此編號已綁定 Discord，如需換綁請聯絡主管重置', 409);
       const rl = await bindGenRateLimit(req, env, code, 'bk-discord');
       if (rl.error) return err(req, rl.error, rl.message, rl.status);
       await env.DB.prepare(
@@ -1843,6 +1847,41 @@ export async function handleBooking(req, env, ctx, url) {
         + '&scope=' + encodeURIComponent('identify guilds.join')
         + '&state=' + encodeURIComponent(state);
       return json(req, { ok: true, code, url, expiresAt, ttlSec: BIND_TTL_MS / 1000 });
+    }
+    if (path === '/api/booking/bind/discord-device-code' || path === '/api/booking/bind/discord-device-verify') {
+      // 認領設備改 Discord：5 碼確認碼發到老師私人頻道，index 輸入正確發 syncToken
+      await ensureDiscordTable(env);
+      const dcRow2 = await q1(env, 'SELECT * FROM teacher_discord WHERE code=?', code);
+      if (!dcRow2) return err(req, 'discord_not_bound', '此編號尚未綁定 Discord，請先完成 Discord 綁定', 409);
+      if (path === '/api/booking/bind/discord-device-code') {
+        if (deviceBound) return json(req, { ok: true, code, deviceBound: true, message: '此設備已綁定' });
+        const rl = await bindGenRateLimit(req, env, code, 'bk-dcdev');
+        if (rl.error) return err(req, rl.error, rl.message, rl.status);
+        const r = await createBindCode(env, code, 'discord-device');
+        await logBindGen(env, code, 'bk-dcdev', rl.ipHash);
+        const sentOk = await notifyTeacherDiscord(env, code,
+          `🔐 ${code} 號老師設備確認碼：${r.value}\n請在預約設定頁輸入完成本人確認（10 分鐘內有效、一次性）。不是你操作請忽略。`);
+        if (!sentOk) return err(req, 'discord_send_failed', '確認碼傳送失敗，請稍後再試', 502);
+        return json(req, { ok: true, code, sent: true, expiresAt: r.expiresAt, ttlSec: BIND_TTL_MS / 1000 });
+      }
+      const digits = normPairCode(S(body.confirmCode || '').replace(/^確認碼\s*[:：]?\s*/, ''));
+      if (!/^\d{5}$/.test(digits)) return err(req, 'bad_confirm_code', '確認碼是 5 位數字，請看 Discord 私人頻道訊息輸入');
+      const rl = await bindGenRateLimit(req, env, code, 'bk-dcdev-verify');
+      if (rl.error) return err(req, rl.error, rl.message, rl.status);
+      await logBindGen(env, code, 'bk-dcdev-verify', rl.ipHash);
+      const row = await q1(env,
+        `SELECT * FROM bind_codes WHERE value=? AND purpose='discord-device' AND teacher_code=?`,
+        'dcdev:' + digits, code);
+      if (!row) return err(req, 'confirm_code_wrong', '確認碼不正確，請確認 Discord 私人頻道訊息後再輸入', 400);
+      if (row.used_at) return err(req, 'confirm_code_used', '這組確認碼已使用過，請重新傳送一組', 409);
+      if (now() > Number(row.expires_at)) return err(req, 'confirm_code_expired', '確認碼已過期（10 分鐘），請重新傳送一組', 409);
+      const upd = await env.DB.prepare('UPDATE bind_codes SET used_at=? WHERE value=? AND used_at IS NULL')
+        .bind(now(), row.value).run();
+      if (!upd.meta || upd.meta.changes !== 1)
+        return err(req, 'confirm_code_used', '這組確認碼已使用過，請重新傳送一組', 409);
+      const boundUid = (lineRow && S(lineRow.line_uid)) || lineUid || (info0 && info0.lineUid) || '';
+      const syncToken = await issueDeviceToken(env, code, boundUid);
+      return json(req, { ok: true, code, deviceBound: true, syncToken, message: '設備認領完成' });
     }
     if (path === '/api/booking/bind/tg-device-code') {
       // 新瀏覽器認領：編號已綁 TG 才傳確認碼到老師 TG（未綁先走 TG 邀請綁定）
@@ -1935,7 +1974,7 @@ export async function handleBooking(req, env, ctx, url) {
     // 完成綁定後才提供開關：設備+通知APP都綁才可切（與名片預約鈕門檻一致）
     const ready = await teacherBookingReady(env, code);
     if (!ready.bookingReady)
-      return err(req, 'not_bound', '請先完成綁定（通知APP＋認領設備）後再設定老點預約開關', 403);
+      return err(req, 'not_bound', '請先完成綁定（Discord＋認領設備）後再設定老點預約開關', 403);
     if (!(await ensureBookingSettings(env))) return err(req, 'internal', '系統忙碌', 500);
     const enabled = !(body.enabled === false || body.enabled === 0 || body.enabled === '0');
     await env.DB.prepare(`INSERT INTO teacher_booking_settings (code,enabled,updated_at) VALUES (?,?,?)

@@ -68,10 +68,12 @@ globalThis.fetch = async (url, opts = {}) => {
   if (u.includes('/bot/message/reply')) { sent.line.push(JSON.parse(opts.body)); sent.order.push('line'); return Response.json({}); }
   if (u.includes('/richmenu/')) { sent.menu.push(u); return Response.json({}); }
   if (u.includes('api.telegram.org')) { sent.tg.push(JSON.parse(opts.body)); sent.order.push('tg'); return Response.json({ ok: true }); }
-  if (u.includes('discord.com/api/v10/oauth2/token')) return Response.json({ access_token: String(opts.body).includes('mgrcode') ? 'dc-access-196' : 'dc-access' });
+  if (u.includes('discord.com/api/v10/oauth2/token')) return Response.json({ access_token: String(opts.body).includes('mgrcode') ? 'dc-access-196' : String(opts.body).includes('code124') ? 'dc-access-124' : 'dc-access' });
   if (u.endsWith('/users/@me') && (opts.headers.Authorization || '').includes('Bearer'))
     return (opts.headers.Authorization || '').includes('dc-access-196')
       ? Response.json({ id: 'dcuser196', username: 'teacher196', global_name: '老師196' })
+      : (opts.headers.Authorization || '').includes('dc-access-124')
+      ? Response.json({ id: 'dcuser124', username: 'teacher124', global_name: '老師124' })
       : Response.json({ id: 'dcuser122', username: 'teacher122', global_name: '老師122' });
   if (u.endsWith('/users/@me')) return Response.json({ id: 'app123', username: 'laodian-bot' });
   if (u.match(/\/guilds\/guild123\/members\/[^/]+$/) && opts.method === 'PATCH') {
@@ -700,7 +702,7 @@ ok('重新開放客人頁正常', r.data.bookingEnabled === true && r.data.days.
 
 console.log('== Discord 通知（callback/私人頻道/預約通知） ==');
 r = await call('/api/booking/bind/discord-invite', { code: '122' });
-ok('未認領設備不能產生 Discord 連結', r.status === 403 && r.data.error === 'device_not_bound', JSON.stringify(r.data));
+ok('綁定自己改 Discord：未綁者編號即可產生專屬連結', r.data.ok && r.data.url.includes('state=dc_122_'), JSON.stringify(r.data));
 r = await call('/api/booking/bind/discord-invite', { code: '122', accessToken: 'tok-teacher' });
 ok('專屬邀請連結附 state 參數與 guilds.join', r.data.ok
   && r.data.url.includes('client_id=app123') && r.data.url.includes('guilds.join')
@@ -799,6 +801,28 @@ ok('196 給古亭主管身分組、不給龍山寺主管', sent.dcRoleAssign.som
   x.startsWith('PUT') && x.includes('dcuser196') && x.includes('role-古亭主管'))
   && sent.dcRoleAssign.some(x => x.startsWith('DELETE') && x.includes('dcuser196')
     && x.includes('role-龍山寺主管')), JSON.stringify(sent.dcRoleAssign));
+
+// 綁定自己改 Discord 全流程（124 未綁設備）：邀請→callback→私人頻道確認碼認領
+r = await call('/api/booking/bind/discord-invite', { code: '124' });
+ok('124 未綁設備可產生 Discord 專屬連結', r.data.ok && r.data.url.includes('state=dc_124_'), JSON.stringify(r.data));
+{
+  const st124 = decodeURIComponent(r.data.url.split('state=')[1]);
+  const req = new Request('https://app.massage122-tw.workers.dev/api/discord/callback?code=code124&state=' + encodeURIComponent(st124));
+  const resp = await handleBooking(req, env, { waitUntil: p => p }, new URL(req.url));
+  ok('124 callback 綁定完成', resp.status === 200 && (await resp.text()).includes('124-通知頻道'));
+}
+r = await call('/api/booking/bind/discord-invite', { code: '124' });
+ok('已綁 Discord 無身分不能換綁', r.status === 409 && r.data.error === 'already_bound', JSON.stringify(r.data));
+r = await call('/api/booking/bind/discord-device-code', { code: '124' });
+ok('確認碼傳到 Discord 私人頻道', r.data.ok && sent.dc.at(-1).url.includes('ch-124-通知頻道')
+  && sent.dc.at(-1).body.content.includes('設備確認碼'), JSON.stringify(r.data));
+const dcDevCode = (sent.dc.at(-1).body.content.match(/設備確認碼：(\d{5})/) || [])[1];
+r = await call('/api/booking/bind/discord-device-verify', { code: '124', confirmCode: dcDevCode === '00000' ? '11111' : '00000' });
+ok('Discord 確認碼錯誤被擋', r.data.ok === false, JSON.stringify(r.data));
+r = await call('/api/booking/bind/discord-device-verify', { code: '124', confirmCode: dcDevCode });
+ok('Discord 確認碼認領設備發 syncToken', r.data.ok && r.data.deviceBound === true && !!r.data.syncToken, JSON.stringify(r.data));
+r = await call('/api/booking/bind/status', { code: '124' });
+ok('124 Discord+設備 bookingReady=true', r.data.discordBound === true && r.data.bookingReady === true, JSON.stringify(r.data));
 
 console.log(`\n結果：${pass} 通過 / ${fail} 失敗`);
 process.exit(fail ? 1 : 0);

@@ -1,7 +1,7 @@
-/* booking.js v1.0-075 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
+/* booking.js v1.0-076 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
    功能：頂部工作狀態滑動開關（沒做事藍 #0077D6 圓鈕左／做事中紅 #E53935 圓鈕右）、自約按鈕小紅點、
          右側自約改老點預約頁（未綁設備前進頁面都是綁自己設備頁；綁自己完成後
-         頁面改預約頁，原設定頁收到預約頁最下面，老師端 TG-only：1綁TG 2認領此設備；
+         頁面改預約頁，原設定頁收到預約頁最下面，老師端 Discord：1綁Discord 2認領此設備（既有通知APP綁定保留）；
          LINE 綁定保留為備份認證次要入口：方式一 LINE 登入按鈕、方式二主動式認證貼碼）。
    碼格式：綁定碼 6 碼（首次綁定）/確認碼 5 碼（已綁其他設備本人確認），
          複製含前綴完整文字（例：確認碼 67996）；客人配對碼 8 位 4+4 不變。
@@ -181,7 +181,7 @@
   }
   function mockApi(path, body) {
     var st = { busy: mockState.busy, since: mockState.busy ? Date.now() - 3600000 : null, sinceText: mockState.busy ? mockState.since : null };
-    if (path === '/api/booking/teacher/status') return { ok: true, code: code() || '122', store: '龍山寺店', status: st, unhandledCount: mockState.pending, bookingReady: !!(mockState.tgBound && mockState.everDeviceBound) };
+    if (path === '/api/booking/teacher/status') return { ok: true, code: code() || '122', store: '龍山寺店', status: st, unhandledCount: mockState.pending, bookingReady: !!((mockState.tgBound || mockState.discordBound) && mockState.everDeviceBound) };
     if (path === '/api/booking/teacher/status/set') { mockState.busy = !!body.busy; st.busy = mockState.busy; st.sinceText = mockState.busy ? '14:20' : null; return { ok: true, code: code() || '122', status: st }; }
     if (path === '/api/booking/bind/line-code') {
       var confirm = mockState.everDeviceBound && !mockState.deviceBound;
@@ -196,6 +196,11 @@
     if (path === '/api/booking/bind/tg-invite') return { ok: true, code: code() || '122', param: 'bind_122_7K2P9xQwEr', manualCode: 'TG-7K2P9X', url: 'https://t.me/messaget_tw_bot?start=bind_122_7K2P9xQwEr', expiresAt: Date.now() + 582000, ttlSec: 600 };
     if (path === '/api/booking/bind/discord-invite') return { ok: true, code: code() || '122', url: 'https://discord.com/oauth2/authorize?client_id=mock&response_type=code&scope=identify%20guilds.join&state=dc_mock', expiresAt: Date.now() + 582000, ttlSec: 600 };
     if (path === '/api/booking/bind/tg-device-code') return { ok: true, code: code() || '122', sent: true, expiresAt: Date.now() + 582000, ttlSec: 600 };
+    if (path === '/api/booking/bind/discord-device-code') return { ok: true, code: code() || '122', sent: true, expiresAt: Date.now() + 582000, ttlSec: 600 };
+    if (path === '/api/booking/bind/discord-device-verify') {
+      if (String(body.confirmCode || '').replace(/\D/g, '') !== '67996') throw new Error('確認碼不正確，請確認 Discord 私人頻道訊息後再輸入');
+      mockState.deviceBound = true; return { ok: true, code: code() || '122', deviceBound: true, syncToken: 'mock-sync' };
+    }
     if (path === '/api/booking/bind/tg-device-verify') {
       if (String(body.confirmCode || '').replace(/\D/g, '') !== '67996') throw new Error('確認碼不正確，請確認通知APP訊息後再輸入');
       mockState.deviceBound = true; return { ok: true, code: code() || '122', deviceBound: true, syncToken: 'mock-sync' };
@@ -470,6 +475,7 @@
   var selfStarted = false, selfExpanded = false, pendingCode = null, codeGenerating = false;
   var tgCodeSent = false, tgCodeBusy = false, lineBackupOpen = false;
   var tgJoinClicked = false, tgCheckUntil = 0, tgCheckMsg = '', tgCheckTimer = null;
+  var dcJoinClicked = false, dcCheckMsg = '', dcCodeSent = false, dcCodeBusy = false;
   function fmtPair(c) { c = String(c || '').replace(/\s/g, ''); return c.length === 8 ? c.slice(0, 4) + ' ' + c.slice(4) : c; }
   function copyText(t, btn) {
     function done() { if (btn) { var o = btn.textContent; btn.textContent = tx('已複製 ✓', 'Đã sao chép ✓'); setTimeout(function () { btn.textContent = o; }, 1500); } }
@@ -587,7 +593,7 @@
     }
     if (done) {
       if (selfCard) selfCard.style.display = '';
-      if (pairCard) pairCard.style.display = '';
+      if (pairCard) pairCard.style.display = 'none'; /* 給客人綁定先隱藏（Chuan 2026-12-27） */
       booking.style.display = '';
       if (head) head.style.display = '';
       if (line) line.style.display = '';
@@ -989,9 +995,10 @@
       bind = Object.assign({}, bind, j); if (j.deviceBound) bind.discordErr = ''; setErr('');
       bpStep('status', { lineBound: !!j.lineBound, tgBound: !!j.tgBound,
         deviceBound: !!j.deviceBound, everDeviceBound: !!j.everDeviceBound,
-        step: selfDone() ? 'done' : j.tgBound ? 'device' : 'tg' });
+        step: selfDone() ? 'done' : (j.discordBound || j.tgBound) ? 'device' : 'discord' });
       if (j.lineBound) lbNoteWrite(code());
       if (j.tgBound) bpStep('tg', { done: true, joinClicked: tgJoinClicked });
+      if (j.discordBound) bpStep('discord', { done: true, joinClicked: dcJoinClicked });
       if (j.deviceBound) bpStep('device', { done: true, codeSent: false });
       renderSelf(); renderGuestCount(); renderLineBackup(); applyPageMode(); renderBookingToggle(); if (oaStep === 5) renderOwnOa();
       if (tgJoinClicked && !bind.tgBound && Date.now() >= tgCheckUntil) checkTgBind(true);
@@ -1017,18 +1024,18 @@
     api('/api/booking/bind/discord-invite', {}).then(function (j) {
       bind.discordInviteUrl = j.url || ''; bind.discordInviteExpiresAt = j.expiresAt || 0; bind.discordErr = '';
     }).catch(function (e) { bind.discordErr = errTx(e, 'Discord 邀請連結產生失敗', 'Không tạo được liên kết mời Discord'); })
-      .then(function () { discordInviteFetching = false; if (oaStep === 5) renderOwnOa(); });
+      .then(function () { discordInviteFetching = false; renderSelf(true); if (oaStep === 5) renderOwnOa(); });
   }
-  function selfDone() { return !!(bind.deviceBound && bind.tgBound); } /* TG-only：綁 TG＋認領設備完成 */
+  function selfDone() { return !!(bind.deviceBound && (bind.discordBound || bind.tgBound)); } /* 綁自己改 Discord＋認領設備；既有通知APP綁定保留完成資格 */
   function selfHasProgress() {
-    return !!(bind.deviceBound || bind.tgBound || bind.everDeviceBound);
+    return !!(bind.deviceBound || bind.discordBound || bind.tgBound || bind.everDeviceBound);
   }
   var TG_IOS = 'https://apps.apple.com/tw/app/telegram-messenger/id686449807';
   var TG_ANDROID = 'https://play.google.com/store/apps/details?id=org.telegram.messenger';
   function navHtml() {
-    // 步驟導航（TG-only）：1 綁定 TG 2 認領此設備；完成打勾、目前高亮
-    var cur = selfDone() ? 3 : bind.tgBound ? 2 : 1;
-    var labs = [tx('綁定 通知APP', 'Liên kết APP thông báo'), tx('認領此設備', 'Nhận thiết bị này')];
+    // 步驟導航：1 綁定 Discord 2 認領此設備；完成打勾、目前高亮
+    var cur = selfDone() ? 3 : (bind.discordBound || bind.tgBound) ? 2 : 1;
+    var labs = [tx('綁定 Discord', 'Liên kết Discord'), tx('認領此設備', 'Nhận thiết bị này')];
     var h = '<div class="nav">';
     for (var i = 1; i <= 2; i++) {
       var cls = i < cur ? 'done' : i === cur ? 'cur' : '';
@@ -1057,37 +1064,60 @@
       '<div class="note">' + tx('連結含你的個人參數，一次性、10 分鐘有效。加入後會回「綁定完成」，之後客人送預約就通知你的通知APP，並可從通知APP看預約頁。', 'Liên kết chứa thông tin cá nhân của bạn, dùng một lần, hiệu lực 10 phút. Sau khi tham gia sẽ nhận “liên kết hoàn tất”, sau đó khách gửi đặt lịch sẽ thông báo qua APP và bạn có thể xem trang đặt lịch trong APP.') + '</div>' +
       tgDownloadHtml();
   }
+
+  /* 綁定自己改 Discord（Chuan 2026-12-27）：專屬邀請連結附個人參數，
+     授權加入同時綁定編號、自動開私人頻道；既有通知APP綁定保留完成資格。 */
+  function dcStepHtml() {
+    if (bind.discordBound) return '<div class="step"><div class="num done">✓</div><div><b>' + tx('綁定 Discord', 'Liên kết Discord') + '</b><span>' + tx('已綁定，客人送預約會通知到你的私人頻道 ', 'Đã liên kết, khách gửi đặt lịch sẽ thông báo vào kênh riêng ') + '<b>🔒 #' + esc(bind.discordChannel || ((code() || '') + '-通知頻道')) + '</b></span></div></div>';
+    ensureDiscordInvite();
+    return '<div class="step"><div class="num">1</div><div><b>' + tx('綁定 Discord 收客人預約的通知', 'Liên kết Discord để nhận thông báo đặt lịch của khách') + '</b><span>' +
+      (bind.tgBound ? tx('你已綁定通知APP，可改綁 Discord：開啟專屬邀請連結授權加入，就完成綁定並自動開你的私人頻道。', 'Bạn đã liên kết APP thông báo, có thể chuyển sang Discord: mở liên kết mời riêng và ủy quyền tham gia để hoàn tất và tự tạo kênh riêng.')
+        : tx('開啟專屬邀請連結授權加入，就完成綁定編號，系統自動開你的私人頻道（編號＋通知頻道），不用輸入任何碼。', 'Mở liên kết mời riêng và ủy quyền tham gia là hoàn tất liên kết mã, hệ thống tự tạo kênh riêng của bạn, không cần nhập mã.')) + '</span></div></div>' +
+      (bind.discordInviteUrl ? '<div class="linkbox">' + esc(bind.discordInviteUrl) + '</div>' +
+        '<a class="btn dc" id="bkOpenDc" target="_blank" rel="noopener" href="' + esc(bind.discordInviteUrl) + '">' + tx('開啟邀請連結加入 Discord', 'Mở liên kết mời tham gia Discord') + '</a>' +
+        '<button class="btn ghost" id="bkCopyDc">' + tx('複製邀請連結', 'Sao chép liên kết mời') + '</button>' +
+        (dcJoinClicked ? '<button class="btn ghost" id="bkCheckDc">' + tx('檢查綁定情形', 'Kiểm tra trạng thái liên kết') + '</button>' +
+          (dcCheckMsg ? '<div class="sub" style="text-align:center;margin-top:8px">' + esc(dcCheckMsg) + '</div>' : '') : '')
+        : bind.discordErr ? '<div class="warn" style="margin:10px 0;max-width:none">' + esc(bind.discordErr) + '</div>' +
+          '<button class="btn ghost" id="bkRetryDc">' + tx('重新產生邀請連結', 'Tạo lại liên kết mời') + '</button>'
+        : '<div class="sub">' + tx('Discord 專屬邀請連結產生中…', 'Đang tạo liên kết mời riêng Discord…') + '</div>') +
+      '<div class="note">' + tx('連結附你的個人參數，一次性、10 分鐘有效，不要傳給別人。授權加入後回來檢查綁定情形，看到私人頻道就完成。', 'Liên kết kèm thông tin cá nhân của bạn, dùng một lần, hiệu lực 10 phút, không chuyển cho người khác. Ủy quyền xong quay lại kiểm tra, thấy kênh riêng là hoàn tất.') + '</div>' +
+      '<div class="sub" style="margin-top:14px">' + tx('還沒有 Discord？先下載註冊：', 'Chưa có Discord? Tải và đăng ký trước:') + '</div>' +
+      '<div class="dlrow"><a class="btn ghostDc" target="_blank" rel="noopener" href="https://apps.apple.com/tw/app/discord-talk-play-hang-out/id985746746">' + tx('iOS 下載 Discord', 'Tải Discord iOS') + '</a>' +
+      '<a class="btn ghostDc" target="_blank" rel="noopener" href="https://play.google.com/store/apps/details?id=com.discord">' + tx('Android 下載 Discord', 'Tải Discord Android') + '</a></div>';
+  }
   function deviceStepHtml() {
-    if (bind.deviceBound) return '<div class="step"><div class="num done">✓</div><div><b>' + tx('認領此設備', 'Nhận thiết bị này') + '</b><span>' + tx('已綁定設備，客人配對碼已可使用', 'Đã liên kết thiết bị, mã ghép cặp cho khách đã dùng được') + '</span></div></div>';
-    if (!bind.tgBound) return '<div class="step"><div class="num wait">2</div><div><b>' + tx('認領此設備', 'Nhận thiết bị này') + '</b><span>' + tx('完成步驟 1 綁定 通知APP 後開啟', 'Hoàn tất bước 1 liên kết APP thông báo rồi mở') + '</span></div></div>';
+    if (bind.deviceBound) return '<div class="step"><div class="num done">✓</div><div><b>' + tx('認領此設備', 'Nhận thiết bị này') + '</b><span>' + tx('已綁定設備，老點預約已可使用', 'Đã liên kết thiết bị, đặt lịch khách quen đã dùng được') + '</span></div></div>';
+    if (!bind.discordBound) return '<div class="step"><div class="num wait">2</div><div><b>' + tx('認領此設備', 'Nhận thiết bị này') + '</b><span>' + tx('完成步驟 1 綁定 Discord 後開啟', 'Hoàn tất bước 1 liên kết Discord rồi mở') + '</span></div></div>';
     return '<div class="step"><div class="num">2</div><div><b>' + tx('認領此設備', 'Nhận thiết bị này') + '</b><span>' +
-      tx('這編號已綁定設備，請輸入通知APP上面的確認碼完成本人確認。', 'Mã này đã liên kết thiết bị, vui lòng nhập mã xác nhận trong APP thông báo để xác nhận chính chủ.') +
+      tx('請把確認碼傳到你的 Discord 私人頻道，再輸入完成本人確認。', 'Gửi mã xác nhận vào kênh riêng Discord của bạn rồi nhập để xác nhận chính chủ.') +
       (bind.everDeviceBound ? tx('<br>之所以這台未綁定，可能是：<br>1. 你用不同的手機<br>2. 你用不同的瀏覽器<br>3. 你重置過<br>4. 你清除過瀏覽器暫存／快取<br>5. 你用無痕模式開啟', '<br>Thiết bị này chưa liên kết có thể vì:<br>1. Bạn dùng điện thoại khác<br>2. Bạn dùng trình duyệt khác<br>3. Bạn đã đặt lại máy<br>4. Bạn đã xóa bộ nhớ đệm / cache trình duyệt<br>5. Bạn mở bằng chế độ ẩn danh') : '') +
       '</span></div></div>' +
-      '<button class="btn" id="bkSendTgCode"' + (tgCodeBusy ? ' disabled' : '') + '>' +
-      (tgCodeBusy ? tx('傳送中…', 'Đang gửi…') : tgCodeSent ? tx('重新傳送確認碼到我的通知APP', 'Gửi lại mã xác nhận đến APP thông báo của tôi') : tx('傳送確認碼到我的通知APP', 'Gửi mã xác nhận đến APP thông báo của tôi')) + '</button>' +
-      (tgCodeSent
-        ? '<input class="inp" id="bkTgCodeInput" inputmode="numeric" autocomplete="one-time-code" maxlength="5" placeholder="' + tx('確認碼', 'Mã xác nhận') + '">' +
-          '<button class="btn" id="bkVerifyTgCode">' + tx('輸入確認碼認領', 'Nhập mã xác nhận để nhận thiết bị') + '</button>' +
-          '<div class="sub" style="text-align:center;margin-top:8px">' + tx('確認碼已傳到你的通知APP，10 分鐘內有效、一次性', 'Mã xác nhận đã gửi đến APP thông báo của bạn, hiệu lực 10 phút, dùng một lần') + '</div>'
+      '<button class="btn dc" id="bkSendDcCode"' + (dcCodeBusy ? ' disabled' : '') + '>' +
+      (dcCodeBusy ? tx('傳送中…', 'Đang gửi…') : dcCodeSent ? tx('重新傳送確認碼到我的 Discord 私人頻道', 'Gửi lại mã xác nhận vào kênh riêng Discord của tôi') : tx('傳送確認碼到我的 Discord 私人頻道', 'Gửi mã xác nhận vào kênh riêng Discord của tôi')) + '</button>' +
+      (dcCodeSent
+        ? '<input class="inp" id="bkDcCodeInput" inputmode="numeric" autocomplete="one-time-code" maxlength="5" placeholder="' + tx('確認碼', 'Mã xác nhận') + '">' +
+          '<button class="btn dc" id="bkVerifyDcCode">' + tx('輸入確認碼認領', 'Nhập mã xác nhận để nhận thiết bị') + '</button>' +
+          '<div class="sub" style="text-align:center;margin-top:8px">' + tx('確認碼已傳到你的 Discord 私人頻道，10 分鐘內有效、一次性', 'Mã xác nhận đã gửi vào kênh riêng Discord của bạn, hiệu lực 10 phút, dùng một lần') + '</div>'
         : '');
   }
   function renderSelf(force) {
     var el = document.getElementById('bkSelf'); if (!el) return;
     var done = selfDone();
     var pairCard = document.getElementById('bkPairCard');
-    if (pairCard) pairCard.style.display = done ? '' : 'none';
+    if (pairCard) pairCard.style.display = 'none'; /* 給客人綁定先隱藏（Chuan 2026-12-27） */
     var started = selfStarted || selfHasProgress() || done;
-    var sig = [bind.tgBound ? 1 : 0, bind.deviceBound ? 1 : 0, bind.everDeviceBound ? 1 : 0,
-      started ? 1 : 0, selfExpanded ? 1 : 0, tgCodeSent ? 1 : 0, tgCodeBusy ? 1 : 0,
-      bind.tgInviteUrl || '', bind.tgManualCode || '', tgJoinClicked ? 1 : 0, tgCheckMsg, isVi() ? 'vi' : 'zh'].join('|');
+    var sig = [bind.discordBound ? 1 : 0, bind.tgBound ? 1 : 0, bind.deviceBound ? 1 : 0, bind.everDeviceBound ? 1 : 0,
+      started ? 1 : 0, selfExpanded ? 1 : 0, dcCodeSent ? 1 : 0, dcCodeBusy ? 1 : 0,
+      bind.discordInviteUrl || '', bind.discordErr || '', bind.discordChannel || '',
+      dcJoinClicked ? 1 : 0, dcCheckMsg, isVi() ? 'vi' : 'zh'].join('|');
     if (!force && el.dataset.sig === sig) return;
     el.dataset.sig = sig;
     if (!started) {
       el.innerHTML = '<span class="tag">' + tx('綁定自己', 'Liên kết của tôi') + '</span>' +
         '<button class="btn" id="bkStartBind">' + tx('開始綁定', 'Bắt đầu liên kết') + '</button>';
       document.getElementById('bkStartBind').addEventListener('click', function () {
-        selfStarted = true; bpStep('self', { started: true, expanded: selfExpanded, step: bind.tgBound ? 'device' : 'tg' }); renderSelf(true);
+        selfStarted = true; bpStep('self', { started: true, expanded: selfExpanded, step: bind.discordBound ? 'device' : 'discord' }); renderSelf(true);
       });
       return;
     }
@@ -1100,27 +1130,33 @@
       return;
     }
     var head = '<span class="tag">' + tx('綁定自己', 'Liên kết của tôi') + '</span>' + navHtml();
-    el.innerHTML = head + tgStepHtml() + deviceStepHtml() +
+    el.innerHTML = head + dcStepHtml() + deviceStepHtml() +
       (done ? '<button class="btn ghost" id="bkSelfCollapse">' + tx('收合', 'Thu gọn') + '</button>' : '');
-    var ot = document.getElementById('bkOpenTg');
-    if (ot) ot.addEventListener('click', function () {
-      tgJoinClicked = true;
-      bpStep('tg', { step: 'joined', joinClicked: true, inviteUrl: bind.tgInviteUrl || '',
-        manualCode: bind.tgManualCode || '', inviteExpiresAt: bind.tgInviteExpiresAt || 0 });
+    var od = document.getElementById('bkOpenDc');
+    if (od) od.addEventListener('click', function () {
+      dcJoinClicked = true; dcCheckMsg = '';
+      bpStep('discord', { step: 'joined', joinClicked: true });
       setTimeout(function(){ renderSelf(true); }, 300);
     });
-    var ck = document.getElementById('bkCheckTg');
-    if (ck) { ck.addEventListener('click', function(){ checkTgBind(false); }); updateCheckBtn(); }
-    var cp = document.getElementById('bkCopyTg');
-    if (cp) cp.addEventListener('click', function () { copyText(bind.tgInviteUrl, cp); });
+    var ckd = document.getElementById('bkCheckDc');
+    if (ckd) ckd.addEventListener('click', function () {
+      dcCheckMsg = tx('檢查中…', 'Đang kiểm tra…'); renderSelf(true); loadBindStatus();
+      setTimeout(function () {
+        if (!bind.discordBound) { dcCheckMsg = tx('尚未偵測到綁定：請確認已在 Discord 授權加入，看到私人頻道後再檢查', 'Chưa phát hiện liên kết: vui lòng xác nhận đã ủy quyền tham gia Discord, thấy kênh riêng rồi kiểm tra lại'); renderSelf(true); }
+      }, 1500);
+    });
+    var cpd = document.getElementById('bkCopyDc');
+    if (cpd) cpd.addEventListener('click', function () { copyText(bind.discordInviteUrl, cpd); });
+    var rd = document.getElementById('bkRetryDc');
+    if (rd) rd.addEventListener('click', function () { bind.discordErr = ''; bind.discordInviteUrl = ''; renderSelf(true); });
     var sc = document.getElementById('bkSelfCollapse');
     if (sc) sc.addEventListener('click', function () {
       selfExpanded = false; bpStep('self', { started: true, expanded: false, done: done }); renderSelf(true);
     });
-    var send = document.getElementById('bkSendTgCode');
-    if (send) send.addEventListener('click', sendTgDeviceCode);
-    var ver = document.getElementById('bkVerifyTgCode');
-    if (ver) ver.addEventListener('click', verifyTgDeviceCode);
+    var send = document.getElementById('bkSendDcCode');
+    if (send) send.addEventListener('click', sendDcDeviceCode);
+    var ver = document.getElementById('bkVerifyDcCode');
+    if (ver) ver.addEventListener('click', verifyDcDeviceCode);
   }
   function updateCheckBtn() {
     var ck = document.getElementById('bkCheckTg'); if (!ck) return;
@@ -1153,6 +1189,32 @@
     if (!document.hidden && tgJoinClicked) checkTgBind(true);
   });
   window.addEventListener('focus', function () { if (tgJoinClicked) checkTgBind(true); });
+  function sendDcDeviceCode() {
+    if (dcCodeBusy) return;
+    dcCodeBusy = true; renderSelf(true);
+    bpStep('device', { step: 'sending', codeSent: dcCodeSent });
+    api('/api/booking/bind/discord-device-code', {}).then(function (j) {
+      dcCodeSent = true; setErr('');
+      bpStep('device', { step: 'code-sent', codeSent: true,
+        expiresAt: Number(j && j.expiresAt) || (Date.now() + 600000) });
+    }).catch(function (e) {
+      setErr(tx('確認碼傳送失敗：', 'Gửi mã xác nhận thất bại: ') + errTx(e, '請稍後再試', 'Vui lòng thử lại sau'));
+    }).then(function () { dcCodeBusy = false; renderSelf(true); });
+  }
+  function verifyDcDeviceCode() {
+    var inp = document.getElementById('bkDcCodeInput');
+    var v = inp ? String(inp.value || '').replace(/\D/g, '') : '';
+    if (!/^\d{5}$/.test(v)) { setErr(tx('確認碼是 5 位數字，請看 Discord 私人頻道訊息輸入', 'Mã xác nhận gồm 5 chữ số, vui lòng xem tin nhắn trong kênh riêng Discord rồi nhập')); return; }
+    api('/api/booking/bind/discord-device-verify', { confirmCode: v }).then(function (j) {
+      if (j.syncToken) { try { localStorage.setItem('d1-sync-token', j.syncToken); } catch (e) {} }
+      bind.deviceBound = true; dcCodeSent = false; setErr('');
+      bpStep('device', { step: 'done', done: true, codeSent: false });
+      bpStep('self', { started: true, expanded: selfExpanded, done: selfDone(), step: 'done' });
+      renderSelf(true); loadBindStatus();
+    }).catch(function (e) {
+      setErr(errTx(e, '確認碼不正確，請確認 Discord 私人頻道訊息後再輸入', 'Mã xác nhận không đúng, vui lòng kiểm tra tin nhắn trong kênh riêng Discord rồi nhập lại'));
+    });
+  }
   function sendTgDeviceCode() {
     if (tgCodeBusy) return;
     tgCodeBusy = true; renderSelf(true);
@@ -1416,7 +1478,7 @@
     if (!lineBackupOpen) {
       el.innerHTML = '<button class="collapse" id="bkLineToggle"><span class="tag">' + tx('LINE 備份認證', 'Xác thực sao lưu LINE') + '</span>' +
         '<span class="chev">▾</span></button>' +
-        '<div class="sub" style="margin-top:8px">' + tx('備份與 2 系列登入方式之一，老師端預約綁定以通知APP為主，不用先做這裡。', 'Một trong các cách đăng nhập sao lưu và hệ 2, liên kết đặt lịch phía giáo viên chủ yếu dùng APP thông báo, không cần làm mục này trước.') + '</div>';
+        '<div class="sub" style="margin-top:8px">' + tx('備份與 2 系列登入方式之一，老師端預約綁定以 Discord 為主，不用先做這裡。', 'Một trong các cách đăng nhập sao lưu và hệ 2, liên kết đặt lịch phía giáo viên chủ yếu dùng Discord, không cần làm mục này trước.') + '</div>';
       document.getElementById('bkLineToggle').addEventListener('click', function () {
         lineBackupOpen = true;
         bpStep('lineBackup', { open: true, pendingCode: pendingCode, claimToken: claimToken });
