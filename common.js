@@ -564,6 +564,9 @@ async function gasBlacklistSearch(q){
 async function gasBackupSubmit(lineUserId,code,year,jsonData,profileJson){
   try{let _pr=null;try{_pr=profileJson?JSON.parse(profileJson):null}catch(_e2){}d1BackupSubmit(code,year,_pr).catch(()=>{})}catch(_e){} // D1 雙寫:並行送出,不等、不擋 GAS
   const r=await gasCallPost('backupSubmit',{lineUserId,code,year,jsonData,profileJson,bindId:getBindId()},20000);
+  // v1.14-124:雲端註記已被其他環境換綁時 GAS 回 superseded,畫面不要只顯示英文代碼
+  if(r&&!r.ok&&r.error==='superseded'){let _vi=false;try{_vi=((LS.get('app-settings')||{}).lang==='vi')}catch(_e){}
+    return {ok:false,error:_vi?'Thiết bị này đã bị môi trường khác thay thế, vui lòng đăng nhập LINE lại tại đây':'這個環境已被其他環境取代，請在這裡重新登入 LINE 後再備份'};}
   return r||{ok:false,error:'GAS無回應'};
 }
 // v1.13-043:綁定設備註記——每個環境(Safari/LINE內建瀏覽器/LIFF…)各有自己的 my-bind-id;綁定LINE時註記到雲端(Backups 第7~9欄),
@@ -571,11 +574,27 @@ async function gasBackupSubmit(lineUserId,code,year,jsonData,profileJson){
 function getBindId(){try{return localStorage.getItem('my-bind-id')||''}catch(_e){return ''}}
 function bindEnvLabel(){const ua=navigator.userAgent||'';const os=/iPhone|iPad|iOS/i.test(ua)?'iOS':/Android/i.test(ua)?'Android':'其他';const app=/Line\//i.test(ua)?'LINE內建':(/CriOS|Chrome/i.test(ua)?'Chrome':(/Safari/i.test(ua)?'Safari':'瀏覽器'));return os+' '+app}
 // 主動登入/綁定完成才呼叫:把雲端設備註記換成這個環境(會取代其他環境)
-async function bindClaimNow(uid){
-  let id='';try{id=genUUID();localStorage.setItem('my-bind-id',id)}catch(_e){}
-  const r=await gasCall('bindClaim',{lineUserId:uid,bindId:id,env:bindEnvLabel()},10000);
-  if(r&&r.ok){try{localStorage.removeItem('my-bind-superseded');localStorage.removeItem('my-unbound-notice')}catch(_e){}}
-  return r||{ok:false}
+// v1.14-124(65 PWA 點立即備份變未綁定):bindId 是「這個環境」的固定身分,不可每次 claim 都換新 UUID。
+// 舊版主動式認證完成時多處同時 claim(booking finish/onboard/settings saveLineProfile),各產生不同 UUID
+// 並行送 GAS,最後寫入雲端的常不是本機留下的那個;之後 bindVerify 判定 superseded 清掉 uid,
+// 設定頁就從已綁定翻成未綁定(常在點立即備份前後、GAS 檢查回來時發生)。改成:已有 id 就重用,
+// 併發 claim 共用同一 promise,失敗以同 id 重試一次(GAS 冷啟動逾時不留下本機/雲端不一致)。
+let _bindClaimInFlight=null,_bindClaimSeq=0;
+function bindClaimNow(uid){
+  if(_bindClaimInFlight&&_bindClaimInFlight.uid===uid)return _bindClaimInFlight.promise;
+  const seq=++_bindClaimSeq;
+  const promise=(async()=>{
+    let id=getBindId();
+    if(!id){try{id=genUUID();localStorage.setItem('my-bind-id',id)}catch(_e){}}
+    let r=await gasCall('bindClaim',{lineUserId:uid,bindId:id,env:bindEnvLabel()},20000);
+    if(!r||!r.ok)r=await gasCall('bindClaim',{lineUserId:uid,bindId:id,env:bindEnvLabel()},20000);
+    if(r&&r.ok){try{localStorage.removeItem('my-bind-superseded');localStorage.removeItem('my-unbound-notice');localStorage.removeItem('my-line-logout')}catch(_e){}}
+    return r||{ok:false}
+  })();
+  _bindClaimInFlight={uid:uid,seq:seq,promise:promise};
+  promise.then(()=>{if(_bindClaimInFlight&&_bindClaimInFlight.seq===seq)_bindClaimInFlight=null},
+               ()=>{if(_bindClaimInFlight&&_bindClaimInFlight.seq===seq)_bindClaimInFlight=null});
+  return promise;
 }
 // v1.14-083:開首頁/設定頁的檢查改唯讀,單純開啟不搶綁(Chuan 2026-12-26)。
 // 舊版無 my-bind-id 或雲端無註記就自動 bindClaimNow:被換綁的環境 id 被清掉、
@@ -586,8 +605,18 @@ async function bindClaimNow(uid){
 //      'superseded-known'(已知被取代,不重複通知) | 'error'
 async function bindVerify(uid){
   if(!uid)return 'error';
+  // v1.14-124:本機沒有 bindId=這個環境從未 claim 過(uid 可能由 D1 同步/還原寫回),
+  // 不是「已被其他環境取代」的證據;舊版拿空 id 去比雲端註記必然 superseded,誤清 uid。
+  // 不自動 claim(開頁不搶綁,v1.14-083),也不清綁定,回 unclaimed。
+  if(!getBindId())return 'unclaimed';
+  // 主動登入的 claim 進行中先等它完成再檢查;檢查期間若有新 claim,
+  // 這次檢查看到的是換綁前的雲端註記,結果作廢,不可清掉剛綁好的 uid。
+  if(_bindClaimInFlight&&_bindClaimInFlight.uid===uid){try{await _bindClaimInFlight.promise}catch(_e){}}
+  const seqAtStart=_bindClaimSeq;
   const id=getBindId();
+  if(!id)return 'unclaimed';
   const r=await gasCall('bindCheck',{lineUserId:uid,bindId:id},10000);
+  if(_bindClaimSeq!==seqAtStart)return 'unclaimed';
   if(!r||!r.ok)return 'error';
   if(r.state==='same'){try{localStorage.removeItem('my-bind-superseded')}catch(_e){}return 'same'}
   if(r.state==='none')return 'unclaimed';
