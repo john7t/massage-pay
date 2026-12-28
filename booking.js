@@ -1,4 +1,4 @@
-/* booking.js v1.0-084 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
+/* booking.js v1.0-085 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
    功能：頂部工作狀態滑動開關（沒做事藍 #0077D6 圓鈕左／做事中紅 #E53935 圓鈕右）、自約按鈕小紅點、
          右側自約改老點預約頁（未綁設備前進頁面都是綁自己設備頁；綁自己完成後
          頁面改預約頁，原設定頁收到預約頁最下面，老師端 Discord：1綁Discord 2認領此設備（既有通知APP綁定保留）；
@@ -36,6 +36,11 @@
 
   function settings() { try { return JSON.parse(localStorage.getItem('app-settings') || 'null') || {}; } catch (e) { return {}; } }
   function code() { return String(settings().code || ''); }
+  /* index 欄位接通 me2：本機設定組 profile 隨綁定送後端建 s2 待審核，進 me2 不重填 */
+  function indexProfile(extra) { var st = settings();
+    return Object.assign({ store: st.store || st.storeSel || '', lang: st.lang || '',
+      gender: st.gender || '', shift: st.shift || '', nation: st.nation || '',
+      workStart: st.workStart || '', workEnd: st.workEnd || '' }, extra || {}); }
   function isVi() { return settings().lang === 'vi'; }
   function tx(zh, vi) { return isVi() ? vi : zh; }
   function storeTx(store) {
@@ -1759,11 +1764,12 @@
     });
   }
   /* 填表按開始使用時呼叫：有主動式認證暫存才送後端綁編號+userId；衝突不放行並跳通知主管面板 */
-  window.__onboardActiveBind = function (code, store, lang) {
+  window.__onboardActiveBind = function (code, store, lang, profile) {
     bpStep('form', { step: 'submitting', formCode: String(code || ''), store: store || '' });
     var auth = obLoadAuth();
     if (!auth) return Promise.resolve({ ok: true, skipped: true });
-    return obApi('/api/booking/onboard/bind', { onboardToken: auth.token, code: code, store: store }).then(function (j) {
+    return obApi('/api/booking/onboard/bind', { onboardToken: auth.token, code: code, store: store,
+      profile: indexProfile(Object.assign({ store: store || '', lang: lang || '' }, profile || {})) }).then(function (j) {
       if (j.ok) {
         obClearAuth(); obClearPending();
         if (j.syncToken) { try { localStorage.setItem('d1-sync-token', j.syncToken); } catch (e) {} }

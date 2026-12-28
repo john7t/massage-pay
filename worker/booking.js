@@ -15,6 +15,7 @@
 //   DISCORD_PUBLIC_KEY、DISCORD_CLIENT_SECRET、DISCORD_BOT_TOKEN、DISCORD_GUILD_ID（皆秘密類型）
 import { S, tpStr, who } from './gb2n2.js';
 import { notifyAdminEvent, bindEnvLabel, envExtra } from './tgnotify.js';
+import { syncS2FromIndex } from './safety2.js';
 
 const BUSY_TIMEOUT_MS = 3 * 3600_000;      // 做事中 3 小時自動逾時回灰
 const BIND_TTL_MS = 10 * 60_000;           // 綁定碼/邀請參數一次性 10 分鐘
@@ -2228,8 +2229,13 @@ export async function handleBooking(req, env, ctx, url) {
     if (!upd.meta || upd.meta.changes !== 1)
       return err(req, 'onboard_used', '驗證已使用，請重新完成主動式認證', 409);
     const syncToken = await issueDeviceToken(env, code, uid);
+    // index 初始頁欄位接通 me2（Chuan 2026-12-29）：填表欄位直接建 s2 待審核，
+    // 進 me2 不再重填；失敗不擋綁定（進 me2 時 s2Me 會再由備份 profile 補接）。
+    const s2sync = await syncS2FromIndex(env, uid,
+      { ...(body.profile || {}), code, store: S(body.store || staff.store) });
     await notifyAdminEvent(env, code, 'bind-line', 'LINE 綁定完成', envExtra(bindEnvLabel(req, body)));
-    return json(req, { ok: true, state: 'bound', code, store: S(body.store || staff.store), uid, syncToken });
+    return json(req, { ok: true, state: 'bound', code, store: S(body.store || staff.store), uid, syncToken,
+      s2Status: s2sync && s2sync.created ? 'pending' : undefined });
   }
 
   // ----- 客人 -----

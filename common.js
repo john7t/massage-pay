@@ -1183,8 +1183,10 @@ async function d1BackupSubmit(code, year, profile) {
       const st = LS.get('app-settings') || {};
       profile = Object.assign({}, profile || {});
       if (!profile.store) profile.store = st.store || st.storeSel || '';
+      if (!profile.lang) profile.lang = st.lang || '';
       if (!profile.gender) profile.gender = st.gender || '';
       if (!profile.shift) profile.shift = st.shift || '';
+      if (!profile.nation) profile.nation = st.nation || '';
       if (!profile.workStart) profile.workStart = st.workStart || '';
       if (!profile.workEnd) profile.workEnd = st.workEnd || '';
     } catch (_e) {}

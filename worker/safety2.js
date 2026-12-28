@@ -266,9 +266,118 @@ function mineOf(reports, sid, uid) {
   return mine.find(r => dOnly(r.date) === today()) || mine[0] || null;
 }
 
+// ── index 初始頁欄位接通 me2（Chuan 2026-12-29）──
+// index 填的編號/店別/班別/性別/國籍/上下牌直接建 s2_users 待審核，
+// 進 me2 只看審核中、不再重填；主管在人員清單核准（同 s2Register 待審核流程，
+// 只是 index 沒有主管編號欄位，mgrNo 留空、TG 通知本店主管＋管理者）。
+// 只在欄位齊全時建檔；既有老師只補空欄位、不覆蓋、不改狀態/角色，離職不復活，
+// 同編號已被其他 LINE 登記時不建（交主管處理，避免冒名接管）。
+const idxShift = v => { const x = S(v).trim().toLowerCase();
+  return (x === 'early' || x === 'day' || x.indexOf('早') === 0) ? 'early'
+    : (x === 'late' || x === 'night' || x.indexOf('晚') === 0) ? 'late' : ''; };
+const idxNation = v => { const x = S(v).trim().toUpperCase();
+  return ['TW', 'CN', 'VN'].includes(x) ? x
+    : S(v).includes('台灣') || S(v).includes('臺灣') ? 'TW'
+    : S(v).includes('中國') ? 'CN' : S(v).includes('越南') ? 'VN' : ''; };
+const idxHour = v => { const m = S(v).trim().match(/^(\d{1,2})(?::\d{2})?/);
+  if (!m) return 0; const n = parseInt(m[1], 10); return n === 0 ? 24 : (n >= 1 && n <= 24 ? n : 0); };
+export function indexProfileNorm(prof) {
+  const p = prof || {};
+  const code = S(p.code).replace(/\D/g, '').replace(/^0+(?=\d)/, '');
+  const out = { code, store: S2_STORES.includes(S(p.store)) ? S(p.store) : '',
+    lang: S(p.lang) === 'vi' ? 'vi' : 'zh', shift: idxShift(p.shift),
+    gender: ['M', 'F'].includes(S(p.gender).toUpperCase()) ? S(p.gender).toUpperCase() : '',
+    nation: idxNation(p.nation),
+    onHour: idxHour(p.onHour || p.workStart), offHour: idxHour(p.offHour || p.workEnd),
+    displayName: S(p.displayName || '').slice(0, 40) };
+  out.complete = !!(code && /^[0-9]{1,6}$/.test(code) && out.store && out.shift
+    && out.gender && out.nation && out.onHour && out.offHour);
+  return out;
+}
+export async function syncS2FromIndex(env, uid, prof) {
+  try {
+    if (!uid) return { ok: false, skipped: 'no_uid' };
+    const pr = indexProfileNorm(prof);
+    if (!pr.code || !pr.store) return { ok: false, skipped: 'incomplete' };
+    const users = await rows(env, 's2_users');
+    const u = users.find(x => S(x.lineUserId) === uid) || null;
+    const now = tpStr();
+    if (u) {
+      if (S(u.left) === '1' || S(u.role) !== 'teacher') return { ok: false, skipped: 'existing' };
+      const fill = {};
+      if (!shiftNorm(u.shift) && pr.shift) fill.shift = pr.shift;
+      if (!hr(u.onHour) && pr.onHour) fill.onHour = S(pr.onHour);
+      if (!hr(u.offHour) && pr.offHour) fill.offHour = S(pr.offHour);
+      if (!S(u.gender) && pr.gender) fill.gender = pr.gender;
+      if (!S(u.nation) && pr.nation) fill.nation = pr.nation;
+      if (!Object.keys(fill).length) return { ok: true, existing: true };
+      await upd(env, 's2_users', u._row, { ...fill, updatedAt: now });
+      return { ok: true, filled: Object.keys(fill) };
+    }
+    if (!pr.complete) return { ok: false, skipped: 'incomplete' };
+    const dup = users.find(x => S(x.role) === 'teacher'
+      && S(x.code).replace(/^0+(?=\d)/, '') === pr.code);
+    if (dup) return { ok: false, skipped: 'code_taken' };
+    let disp = pr.displayName;
+    if (!disp && env.LINE_CHANNEL_ACCESS_TOKEN) {
+      try {
+        const r = await fetch('https://api.line.me/v2/bot/profile/' + encodeURIComponent(uid),
+          { headers: { Authorization: 'Bearer ' + env.LINE_CHANNEL_ACCESS_TOKEN } });
+        if (r.ok) disp = S((await r.json().catch(() => ({}))).displayName || '').slice(0, 40);
+      } catch (_e) {}
+    }
+    await ins(env, 's2_users', { lineUserId: uid, role: 'teacher', store: pr.store, lang: pr.lang,
+      code: pr.code, displayName: disp, shift: pr.shift, onHour: S(pr.onHour), offHour: S(pr.offHour),
+      gender: pr.gender, nation: pr.nation, status: 'pending', mgrNo: '', apvBy: '', apvAt: '',
+      bizPhone: '', registeredAt: now, updatedAt: now, left: '', leftAt: '', leftBy: '', leftDate: '', manual: '' });
+    await applyMenu(env, uid);
+    let mgrCodes = [];
+    try { mgrCodes = pendingMgrCodes(users, await rows(env, 's2_mgrs'), pr.store, uid); } catch (_e) {}
+    await notifyPendingReview(env, { uid, kind: 'account', code: pr.code, store: pr.store,
+      roleLabel: '老師', extra: '由 index 初始頁自動帶入（未填主管編號）', mgrCodes,
+      url: 'https://liff.line.me/' + liffId(env) + '?s2=staff' });
+    return { ok: true, created: true, status: 'pending' };
+  } catch (_e) { return { ok: false, skipped: 'error' }; }
+}
+// s2Me 進 me2 時的補接：index 已綁定（teacher_line）＋備份 profile 齊全但 s2 尚無此人
+// （LINE 登入路徑、或接通前已填 index 的老師），當場建待審核，不跳註冊表。
+async function syncS2FromIndexBackup(env, uid) {
+  try {
+    const t = await env.DB.prepare('SELECT teacher_code FROM teacher_line WHERE line_uid=? LIMIT 1')
+      .bind(uid).first();
+    let code = t ? S(t.teacher_code) : '';
+    if (!code) {
+      const b = await env.DB.prepare('SELECT code FROM personal_backups WHERE bound_line_user_id=? LIMIT 1')
+        .bind(uid).first().catch(() => null);
+      code = b ? S(b.code) : '';
+    }
+    if (!code) return null;
+    const vs = [...new Set([code, code.replace(/^0+(?=\d)/, ''), code.padStart(4, '0')])];
+    const ph = vs.map(() => '?').join(',');
+    const bk = await env.DB.prepare(
+      `SELECT profile_json FROM personal_backups WHERE code IN (${ph}) AND profile_json IS NOT NULL
+       ORDER BY year DESC, updated_at DESC LIMIT 1`).bind(...vs).first().catch(() => null);
+    let prof = {};
+    try { prof = bk && bk.profile_json ? JSON.parse(bk.profile_json) : {}; } catch (_e) {}
+    if (!prof.store) {
+      const sc = await env.DB.prepare(
+        `SELECT store FROM staff_codes WHERE code IN (${ph}) AND active=1 LIMIT 1`)
+        .bind(...vs).first().catch(() => null);
+      if (sc) prof.store = S(sc.store);
+    }
+    return syncS2FromIndex(env, uid, { ...prof, code });
+  } catch (_e) { return null; }
+}
+
 const s2 = {
   async s2Me(env, p) {
-    const a = await auth(env, p); if (a.err) return { ok: false, error: a.err };
+    let a = await auth(env, p); if (a.err) return { ok: false, error: a.err };
+    // index 已填欄位者進 me2 不重填：無 s2 帳號或老師欄位未齊時先由 index 帶入再回
+    if (!a.u || (S(a.u.role) === 'teacher'
+        && !(hr(a.u.onHour) && hr(a.u.offHour) && S(a.u.gender) && S(a.u.nation)))) {
+      const synced = await syncS2FromIndexBackup(env, a.uid);
+      if (synced && synced.ok && (synced.created || synced.filled)) a = await auth(env, p);
+    }
     const cfg = await settings(env);
     if (a.u && S(a.u.status) === 'pending' && !cfg.botId) cfg.botId = await botId(env, cfg);
     await applyMenuOnce(env, a.uid, a);

@@ -598,6 +598,7 @@ function Onboarding({
         var obj = makePersonalBackup(settings.code, settings.year || bizParts().y);
         var profileJson = JSON.stringify({
           store: settings.store || '',
+          lang: settings.lang || '',
           gender: settings.gender || '',
           shift: settings.shift || '',
           nation: settings.nation || '',
@@ -756,7 +757,7 @@ function Onboarding({
         return;
       }
       if (window.__onboardActiveBind) {
-        var br = await window.__onboardActiveBind(code, store, lang);
+        var br = await window.__onboardActiveBind(code, store, lang, { store, lang, gender, shift, nation, workStart, workEnd });
         if (!br || !br.ok) {
           setChecking(false);
           setFieldErr(br && br.message || '');
@@ -4078,8 +4079,10 @@ function HomePage({
       var obj = makePersonalBackup(settings.code, settings.year || bizParts().y);
       var profileJson = JSON.stringify({
         store: settings.store || '',
+        lang: settings.lang || '',
         gender: settings.gender || '',
         shift: settings.shift || '',
+        nation: settings.nation || '',
         workStart: settings.workStart || '',
         workEnd: settings.workEnd || ''
       });

@@ -6,6 +6,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { handleBooking, handleBookingLineEvent, handleTgUpdate,
   normPairCode, effectiveStatus, verifyTgInitData, parseLineCodeText, slotTimesFor, absMin, teacherBookingReady, handleTeacherOaWebhook, oaWelcomeMessages } from './booking.js';
 import { notifyAdminEvent, notifyPendingReview, migrationProgressLines } from './tgnotify.js';
+import { syncS2FromIndex, handleSafety2 } from './safety2.js';
 
 let pass = 0, fail = 0;
 const ok = (name, cond, extra = '') => {
@@ -1064,6 +1065,33 @@ ok('客人取消登記', r.data.ok && r.data.booking.status === 'cancelled', JSO
 r = await call('/api/booking/guest/my', { code: '122', oaGuest: oaGuestTok });
 ok('我的登記含未成立與已取消過去紀錄', r.data.bookings.some(b => b.status === 'rejected')
   && r.data.bookings.some(b => b.status === 'cancelled'), JSON.stringify(r.data.bookings.map(b => b.status)));
+
+
+console.log('== index 欄位接通 me2：綁定建 s2 待審核，進 me2 不重填 ==');
+for (const col of ['lang','displayName','shift','onHour','offHour','gender','nation','status','mgrNo','apvBy','apvAt','bizPhone','registeredAt','updatedAt','leftAt','leftBy','leftDate','manual','city','dist'])
+  db.exec(`ALTER TABLE s2_users ADD COLUMN ${col} TEXT`);
+r = await call('/api/booking/onboard/line-lookup', { accessToken: 'tok-guest2' });
+ok('新老師 LINE 登入未綁進填表', r.data.ok && r.data.state === 'unbound' && !!r.data.onboardToken, JSON.stringify(r.data));
+r = await call('/api/booking/onboard/bind', { onboardToken: r.data.onboardToken, code: '888', store: '東門店',
+  profile: { store: '東門店', lang: 'vi', gender: 'F', shift: 'night', nation: 'VN', workStart: '17:00', workEnd: '05:00' } });
+const s2new = db.prepare("SELECT * FROM s2_users WHERE lineUserId='Uguest2'").get();
+ok('index 填表綁定同時建 me2 待審核（欄位齊全不重填）', r.data.ok && r.data.s2Status === 'pending' && s2new
+  && s2new.role === 'teacher' && s2new.code === '888' && s2new.store === '東門店' && s2new.lang === 'vi'
+  && s2new.shift === 'late' && s2new.gender === 'F' && s2new.nation === 'VN'
+  && s2new.onHour === '17' && s2new.offHour === '5' && s2new.status === 'pending', JSON.stringify(s2new));
+r = await handleSafety2(env, 's2Me', { accessToken: 'tok-guest2' });
+ok('進 me2 直接審核中不跳註冊表', r.ok && r.user && r.user.status === 'pending' && r.user.code === '888'
+  && r.user.onHour === 17 && r.user.offHour === 5 && r.user.gender === 'F' && r.user.nation === 'VN',
+  JSON.stringify(r.user));
+let sr = await syncS2FromIndex(env, 'Uincomplete', { code: '887', store: '東門店', gender: 'M', shift: 'day', workStart: '09:00', workEnd: '21:00' });
+ok('欄位不齊（缺國籍）不建 s2 帳號', !sr.ok && !db.prepare("SELECT * FROM s2_users WHERE lineUserId='Uincomplete'").get());
+sr = await syncS2FromIndex(env, 'Udup888', { code: '888', store: '東門店', gender: 'M', shift: 'day', nation: 'TW', workStart: '09:00', workEnd: '21:00' });
+ok('同編號已被其他 LINE 登記不建（防接管）', !sr.ok && sr.skipped === 'code_taken'
+  && !db.prepare("SELECT * FROM s2_users WHERE lineUserId='Udup888'").get());
+sr = await syncS2FromIndex(env, 'Uteacher196', { code: '196', store: '古亭店', gender: 'M', shift: 'day', nation: 'TW', workStart: '10:00', workEnd: '22:00' });
+const s2196 = db.prepare("SELECT * FROM s2_users WHERE lineUserId='Uteacher196'").get();
+ok('既有老師只補空欄位不改狀態', sr.ok && s2196.gender === 'M' && s2196.nation === 'TW'
+  && s2196.onHour === '10' && (s2196.status || '') === '', JSON.stringify(s2196));
 
 console.log(`\\n結果：${pass} 通過 / ${fail} 失敗`);
 process.exit(fail ? 1 : 0);

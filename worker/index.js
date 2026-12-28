@@ -5,7 +5,7 @@
 // LINE_CHANNEL_SECRET（webhook 簽章，第3批待填）、RM_MENUS/RM_DEFAULT/RM_TEACHER（Rich Menu 對照，第3批待填）
 import { handleAction, glovesBanner } from './gb2n2.js';
 import { handleBatch2 } from './batch2.js';
-import { handleSafety2, handleLineWebhook, verifyLineSignature, syncMenus } from './safety2.js';
+import { handleSafety2, handleLineWebhook, verifyLineSignature, syncMenus, syncS2FromIndex } from './safety2.js';
 import { handleLeaveFd, lv2AutoAdjustCron } from './leavefd.js';
 import { handleCounter2 } from './counter2.js';
 import { handleBooking, handleBookingLineEvent, handleTeacherOaWebhook } from './booking.js';
@@ -155,6 +155,22 @@ async function backupUpload(req, env, body, ctx) {
     (prior && prior.n > 1 ? '備份上傳完成（今日首次通知' : '備份上傳完成（首次上傳') +
       '・日常自動上傳，不代表 LINE 綁定完成）');
   if (ctx && ctx.waitUntil) ctx.waitUntil(notify); else await notify;
+  // index 欄位接通 me2（Chuan 2026-12-29）：LINE 登入路徑沒有 onboard/bind，
+  // 靠備份 profile 在首次上傳時建 s2 待審核；已綁 uid 才接，失敗不擋上傳。
+  try {
+    if (mergedProfile) {
+      const tl = await env.DB.prepare('SELECT line_uid FROM teacher_line WHERE teacher_code=? LIMIT 1')
+        .bind(code).first().catch(() => null);
+      let uid = tl ? String(tl.line_uid || '') : '';
+      if (!uid) {
+        const b = await env.DB.prepare(
+          'SELECT bound_line_user_id FROM personal_backups WHERE code=? AND bound_line_user_id IS NOT NULL LIMIT 1')
+          .bind(code).first().catch(() => null);
+        uid = b ? String(b.bound_line_user_id || '') : '';
+      }
+      if (uid) await syncS2FromIndex(env, uid, { ...mergedProfile, code });
+    }
+  } catch (_e) {}
   return json(req, { ok: true, size, slipCount, monthsCount, updatedAt: t });
 }
 
