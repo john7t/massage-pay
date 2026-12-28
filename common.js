@@ -73,11 +73,14 @@ const KC_KEY='key-config';
 const _n=[['revoked.cfg',50,2],['revoked.cfg',27,2],['revoked.cfg',27,3],['stores.cfg',40,3],['admin.cfg',23,3],['revoked.cfg',39,2],['stores.cfg',16,3],['stores.cfg',20,3],['stores.cfg',12,2],['admin.cfg',33,3],['key.cfg',38,2],['revoked.cfg',34,2],['stores.cfg',0,3],['admin.cfg',5,3],['revoked.cfg',0,2],['revoked.cfg',53,3],['stores.cfg',12,3],['stores.cfg',44,2],['stores.cfg',26,2],['stores.cfg',25,2],['key.cfg',38,3],['admin.cfg',28,2],['admin.cfg',56,3],['admin.cfg',29,3]];
 const _w='2610220518';
 function _sel2(){const o=[];for(let i=0;i<_w.length;i+=2)o.push(parseInt(_w.substr(i,2),10)-3);return o}
-async function _bk(){try{const need={};for(const i of _sel()){const f=_m[i][0];if(!need[f])need[f]=null}for(const f in need){const r=await fetch('./'+f,{cache:'no-store'});if(!r.ok)return null;need[f]=(await r.text()).split('\n')[0]||''}const p=[];for(const i of _sel()){const[f,s,l]=_m[i];const ln=need[f];if(ln.length<s+l)return null;p.push(ln.substr(s,l))}const b=p.join('');return b.length>=4?b:null}catch(_e){return null}}
-async function _bk2(){try{const need={};for(const i of _sel2()){const f=_n[i][0];if(!need[f])need[f]=null}for(const f in need){const r=await fetch('./'+f,{cache:'no-store'});if(!r.ok)return null;need[f]=(await r.text()).split('\n')[0]||''}const p=[];for(const i of _sel2()){const[f,s,l]=_n[i];const ln=need[f];if(ln.length<s+l)return null;p.push(ln.substr(s,l))}return p.join('')}catch(_e){return null}}
+async function _cfgText(f){try{const r=await fetch('./'+f,{cache:'no-store'});if(r.ok)return (await r.text()).split('\n')[0]||''}catch(_e){}try{const r=await fetch('https://john7t.github.io/massage-pay/'+f,{cache:'no-store'});if(r.ok)return (await r.text()).split('\n')[0]||''}catch(_e){}return null}
+async function _bk(){try{const need={};for(const i of _sel()){const f=_m[i][0];if(!need[f])need[f]=null}for(const f in need){const t=await _cfgText(f);if(t==null)return null;need[f]=t}const p=[];for(const i of _sel()){const[f,s,l]=_m[i];const ln=need[f];if(ln.length<s+l)return null;p.push(ln.substr(s,l))}const b=p.join('');return b.length>=4?b:null}catch(_e){return null}}
+async function _bk2(){try{const need={};for(const i of _sel2()){const f=_n[i][0];if(!need[f])need[f]=null}for(const f in need){const t=await _cfgText(f);if(t==null)return null;need[f]=t}const p=[];for(const i of _sel2()){const[f,s,l]=_n[i];const ln=need[f];if(ln.length<s+l)return null;p.push(ln.substr(s,l))}return p.join('')}catch(_e){return null}}
 function getKeyConfig(){return LS.get(KC_KEY)||null}
 function saveKeyConfig(cfg){LS.set(KC_KEY,cfg)}
-async function buildDynamicKey(){
+let _ckPromise=null;
+function buildDynamicKey(){if(!_ckPromise)_ckPromise=_buildDynamicKey();return _ckPromise}
+async function _buildDynamicKey(){
   const cfg=getKeyConfig();
   if(_v.length>_w.length){const k2=await _bk2();if(k2&&k2.length>=4){CK=k2;return}}
   if(!cfg||!cfg.rules||!cfg.rules.length){const k=await _bk();CK=k||CK_DEFAULT;return}
@@ -85,10 +88,8 @@ async function buildDynamicKey(){
     const parts=[];
     for(const r of cfg.rules){
       if(!r.file||r.start==null||!r.len)continue;
-      const res=await fetch('./'+r.file,{cache:'no-store'});
-      if(!res.ok){const k=await _bk();CK=k||CK_DEFAULT;return}
-      const text=await res.text();
-      const firstLine=text.split('\n')[0]||'';
+      const firstLine=await _cfgText(r.file);
+      if(firstLine==null){const k=await _bk();CK=k||CK_DEFAULT;return}
       if(firstLine.length<r.start+r.len){const k=await _bk();CK=k||CK_DEFAULT;return}
       parts.push(firstLine.substring(r.start,r.start+r.len));
     }
@@ -98,7 +99,8 @@ async function buildDynamicKey(){
 }
 function getCK(){return CK}
 function xEnc(t){return Array.from(t).map((c,i)=>(c.charCodeAt(0)^CK.charCodeAt(i%CK.length)).toString(16).padStart(2,'0')).join('')}
-function xDec(h){try{return h.match(/.{2}/g).map((x,i)=>String.fromCharCode(parseInt(x,16)^CK.charCodeAt(i%CK.length))).join('')}catch(_e){return''}}
+function xDec(h){return xDecWith(h,CK)}
+function xDecWith(h,key){try{return h.match(/.{2}/g).map((x,i)=>String.fromCharCode(parseInt(x,16)^key.charCodeAt(i%key.length))).join('')}catch(_e){return''}}
 function fnv(s){let h=0x811c9dc5;for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,0x01000193);h=h&0x7fffffff}return h}
 function adminHash(code){const S="MassagePay2026!Adm";let h=fnv(S+code+S);for(let i=0;i<200;i++)h=fnv(String(h)+S+code);return h.toString(36).padStart(6,'0')}
 function genAdminAct(code,uuid){const b=`ADM:${code}:${uuid}`;return['#DELTA','#ECHO','#FOXTROT'].map(s=>String(fnv(b+s)%10000).padStart(4,'0')).join('-')}
@@ -1082,11 +1084,17 @@ function parsePersonalBackup(obj){
   try{
     if(!obj||obj._app!=='massage-pay'||obj._type!=='personal-backup')return{ok:false,reason:'notBackup'};
     if(!obj.payload)return{ok:false,reason:'broken'};
-    const json=decodeURIComponent(xDec(obj.payload));
-    if(!json)return{ok:false,reason:'broken'};
-    if(obj._checksum&&fnv(json).toString(16)!==obj._checksum)return{ok:false,reason:'modified'};
-    const data=JSON.parse(json);
-    return{ok:true,code:obj._code,year:obj._year,data};
+    // v1.14-126:新主機 cfg 404 時曾以預設金鑰加密、舊主機以動態金鑰加密,兩把都試(checksum 把關)
+    for(const key of [CK,CK_DEFAULT]){
+      try{
+        const json=decodeURIComponent(xDecWith(obj.payload,key));
+        if(!json)continue;
+        if(obj._checksum&&fnv(json).toString(16)!==obj._checksum)continue;
+        const data=JSON.parse(json);
+        return{ok:true,code:obj._code,year:obj._year,data};
+      }catch(_e){continue}
+    }
+    return{ok:false,reason:'broken'};
   }catch(e){return{ok:false,reason:'broken'}}
 }
 function restorePersonalBackup(parsed){
@@ -1168,6 +1176,7 @@ function backupMeta(code, year) {
 
 async function d1BackupSubmit(code, year, profile) {
   try {
+    try { await buildDynamicKey(); } catch (_e) {}
     if (!backupUploadAllowed(code, year)) return { ok: false, skipped: true };
     // profile 缺欄位時從本機在店資訊補齊，避免空值把 D1 已存上下工洗掉
     try {
@@ -1195,6 +1204,7 @@ async function d1BackupSubmit(code, year, profile) {
 // method: 'code'（搬家窗口）| 'email' | 'line'（accessToken）| 'token'（syncToken）
 async function d1BackupFetch(code, method, extra) {
   try {
+    try { await buildDynamicKey(); } catch (_e) {}
     const r = await fetch(D1_API_BASE + '/api/backup/download', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(Object.assign({ code, method: method || 'code' }, extra || {})),
@@ -1260,6 +1270,7 @@ async function d1BindEmail(code, email) {
 // 把目前本機資料備份到雲端;沒填(或格式錯)Email就略過。每日檢查、儲存Email時呼叫
 async function doEmailBackupNow(settings){
   try{
+    try{await buildDynamicKey()}catch(_e){}
     if(!settings||!settings.code||!isValidEmail(settings.email))return{ok:false,skipped:true};
     if(getMyLineUserId())return{ok:false,skipped:true,reason:'line_bound'}; // LINE 已綁定改 LINE 備份,不再 Email 備份
     if(!emailBackupLegacy(settings.code))return{ok:false,skipped:true,reason:'email_backup_closed'}; // 新綁定不再提供
