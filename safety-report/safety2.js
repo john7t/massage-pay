@@ -479,7 +479,7 @@
     }
     const raw = await sendAction(action, Object.assign({}, params || {}, {
       accessToken: tok,
-      syncToken: tok ? '' : (() => { try { return localStorage.getItem('d1-sync-token') || ''; } catch (_e) { return ''; } })()
+      syncToken: (() => { try { return localStorage.getItem('d1-sync-token') || ''; } catch (_e) { return ''; } })() /* 永遠附上：LIFF token 失效時後端 fallback 設備憑證 */
     }, kx), S2_TIMEOUT[action] || 20000);
     if (!raw) return {
       ok: false,
@@ -519,7 +519,7 @@
     }
     const r = (await sendAction(action, Object.assign({}, params || {}, {
       accessToken: tok,
-      syncToken: tok ? '' : (() => { try { return localStorage.getItem('d1-sync-token') || ''; } catch (_e) { return ''; } })()
+      syncToken: (() => { try { return localStorage.getItem('d1-sync-token') || ''; } catch (_e) { return ''; } })() /* 永遠附上：LIFF token 失效時後端 fallback 設備憑證 */
     }, kx), S2_TIMEOUT[action] || 20000)) || {
       ok: false,
       error: '連不上伺服器,請稍後再試' + (window.__gasErr ? '（' + window.__gasErr + '）' : '')

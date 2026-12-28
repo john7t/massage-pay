@@ -40,10 +40,18 @@ async function who(env, p) {
   }
   /* 非 LIFF（index 彈窗開 2 系列）讀主動式認證憑證：syncToken 是綁定/認領設備時
      後端發的設備憑證，以雜湊查 sync_tokens 取 LINE userId；查無 uid 再以編號查 teacher_line。 */
-  const st = S(p && p.syncToken).trim(); if (!st || S(p && p.code).trim()) return ''; /* 帶編號的請求（booking 彙總等）維持編號+token 相符驗證，不走此路 */
+  const st = S(p && p.syncToken).trim(); if (!st) return '';
   try {
     const row = await env.DB.prepare('SELECT code,line_user_id FROM sync_tokens WHERE token_hash=?').bind(await sha256Hex(st)).first();
     if (!row) return '';
+    /* 帶編號的請求（booking 彙總等）維持編號+token 相符驗證；但 s2Register 的
+       code 是表單欄位（老師編號/櫃台自訂名稱），身分以 token 本人 uid 為準，
+       同 LINE 登入路徑，不因表單帶 code 就拒絕（302 手套頁紅字真因）。 */
+    const reqCode = S(p && p.code).trim();
+    if (reqCode && S(p && p.action) !== 's2Register') {
+      const norm = v => S(v).replace(/\D/g, '').replace(/^0+(?=\d)/, '');
+      if (!norm(reqCode) || norm(reqCode) !== norm(row.code)) return '';
+    }
     if (S(row.line_user_id)) return S(row.line_user_id);
     const t = await env.DB.prepare('SELECT line_uid FROM teacher_line WHERE teacher_code=?').bind(S(row.code)).first();
     return t ? S(t.line_uid) : '';
