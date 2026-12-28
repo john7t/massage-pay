@@ -1,4 +1,4 @@
-/* booking.js v1.0-085 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
+/* booking.js v1.0-086 — 老點預約前端（index 注入式，vanilla JS，不改 app-core_c.js）
    功能：頂部工作狀態滑動開關（沒做事藍 #0077D6 圓鈕左／做事中紅 #E53935 圓鈕右）、自約按鈕小紅點、
          右側自約改老點預約頁（未綁設備前進頁面都是綁自己設備頁；綁自己完成後
          頁面改預約頁，原設定頁收到預約頁最下面，老師端 Discord：1綁Discord 2認領此設備（既有通知APP綁定保留）；
@@ -216,15 +216,16 @@
     if (path === '/api/booking/onboard/line-code') return { ok: true, bindCode: '678543', claimToken: 'mock-ob-claim', codeLabel: '綁定碼', pasteText: '綁定碼 678543', expiresAt: Date.now() + 582000, ttlSec: 600 };
     if (path === '/api/booking/onboard/claim') {
       var obState = (location.search.match(/[?&]obstate=(\w+)/) || [])[1] || 'unbound';
-      if (obState === 'bound') return { ok: true, state: 'bound', code: '122', store: '龍山寺店', uid: 'Umock122', syncToken: 'mock-sync' };
+      if (obState === 'bound') return { ok: true, state: 'bound', code: '122', store: '龍山寺店', uid: 'Umock122', syncToken: 'mock-sync', profile: { store: '龍山寺店', lang: 'zh', gender: 'M', shift: 'night', nation: 'TW', workStart: '17:00', workEnd: '05:00' } };
       if (obState === 'pending') return { ok: true, state: 'pending' };
       return { ok: true, state: 'unbound', uid: 'UmockNew', onboardToken: 'mock-onboard' };
     }
     if (path === '/api/booking/onboard/line-lookup') {
       var lkState = (location.search.match(/[?&]obstate=(\w+)/) || [])[1] || 'unbound';
-      if (lkState === 'bound') return { ok: true, state: 'bound', code: '122', store: '龍山寺店', uid: 'Umock122', syncToken: 'mock-sync', onboardToken: 'mock-onboard' };
+      if (lkState === 'bound') return { ok: true, state: 'bound', code: '122', store: '龍山寺店', uid: 'Umock122', syncToken: 'mock-sync', onboardToken: 'mock-onboard', profile: { store: '龍山寺店', lang: 'zh', gender: 'M', shift: 'night', nation: 'TW', workStart: '17:00', workEnd: '05:00' } };
       return { ok: true, state: 'unbound', uid: 'UmockNew', onboardToken: 'mock-onboard' };
     }
+    if (path === '/api/booking/onboard/profile') return { ok: true, code: '122', profile: { store: '龍山寺店', lang: 'zh', gender: 'M', shift: 'night', nation: 'TW', workStart: '17:00', workEnd: '05:00' } };
     if (path === '/api/booking/onboard/bind') {
       if (String(body.code) === '122') return { ok: false, error: 'code_conflict', conflict: true, code: '122', message: '這個編號已經啟用，且已綁定 LINE 帳號。如果是你本人，請按此聯絡主管處理。' };
       // 新編號自動加入（mock 同後端）
@@ -1825,6 +1826,19 @@
   };
 
 
+  /* 帶出編號時帶存檔資料（Chuan 2026-12-29）：以 LINE accessToken 或已認領
+     設備 syncToken 向後端取已存檔 profile（店別/性別/國籍/班別/上下工），
+     身分與編號不符後端回 null，不外洩。查不到回 null，填表照舊手填。 */
+  window.__savedProfile = function (codeIn) {
+    var body = { code: codeIn || '' };
+    var tk = accessToken(); if (tk) body.accessToken = tk;
+    try { var st = localStorage.getItem('d1-sync-token'); if (st) body.syncToken = st; } catch (e) {}
+    if (!body.accessToken && !body.syncToken && !MOCK) return Promise.resolve(null);
+    return obApi('/api/booking/onboard/profile', body).then(function (j) {
+      return j && j.ok ? (j.profile || null) : null;
+    }).catch(function () { return null; });
+  };
+
   /* 主動式認證 pending 持久化（PWA 修復 2026-12-24）：claim/綁定碼存 localStorage，
      切去 LINE 貼碼、PWA 被系統回收重開後同碼續查，不重產新碼、不空白。 */
   /* 注意：app-core 填表 pending 也叫 onboard-pending-v1，claim 另用新 key 避免互相覆寫重來；
@@ -1903,12 +1917,12 @@
       window.removeEventListener('pageshow', onReturn);
       window.removeEventListener('focus', onReturn);
     }
-    function finish(codeOut, text) {
+    function finish(codeOut, text, profile) {
       finished = true; cleanup();
       if (codeOut) claimDevice(''); /* 貼碼驗證完成＝主動綁定，這個環境成為綁定設備 */
       msg.style.color = '#06a847'; msg.textContent = text;
       try { localStorage.removeItem('onboard-flow-marker'); } catch (e) {}
-      setTimeout(function () { wrap.remove(); if (onProceed) onProceed(codeOut); }, 600);
+      setTimeout(function () { wrap.remove(); if (onProceed) onProceed(codeOut, profile || null); }, 600);
     }
     function generate() {
       obApi('/api/booking/onboard/line-code', { code: code() || '' }).then(function (j) {
@@ -1933,7 +1947,7 @@
           if (j.syncToken) { try { localStorage.setItem('d1-sync-token', j.syncToken); } catch (e) {} }
           try { var M = window.MP || {}; M.clearLineLogoutFlag && M.clearLineLogoutFlag();
             if (j.uid) { try { localStorage.setItem('my-line-userid', j.uid); } catch (e2) {} if (M.setMyLineUserId) M.setMyLineUserId(j.uid); } } catch (e) {}
-          finish(j.code || '', T.okBound);
+          finish(j.code || '', T.okBound, j.profile || null);
         } else if (j.ok && j.state === 'unbound') {
           obClearPending();
           obSaveAuth(j, lang);
@@ -2063,7 +2077,7 @@
         if (j.onboardToken) obSaveAuth(j, lang);
         if (j.state === 'bound') claimDevice(j.uid || uid); /* 主動按 LINE 登入且已綁編號才換綁設備 */
         try { localStorage.removeItem('onboard-flow-marker'); } catch (e) {}
-        if (onProceed) onProceed(j.state === 'bound' ? (j.code || '') : '');
+        if (onProceed) onProceed(j.state === 'bound' ? (j.code || '') : '', j.profile || null);
       }).catch(function () { if (!done) { lookingUp = false; fail(); } });
     }
     function fail() {

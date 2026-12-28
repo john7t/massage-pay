@@ -725,6 +725,65 @@ async function lineDisplayName(env, uid) {
     return S(j.displayName).slice(0, 60);
   } catch (_e) { return ''; }
 }
+
+// ---------- 已存檔老師資料（帶出編號時一併帶出，Chuan 2026-12-29）----------
+// 來源合併：s2_users（me2 註冊欄位）打底，personal_backups.profile_json
+// （index 設定每日上傳）覆蓋，staff_codes 店別兜底。只在身分已驗證
+// （LINE 登入/貼碼 claim/已認領設備）且 uid 與該編號綁定相符時回傳，
+// 只打編號查不到，避免知道編號就看別人性別/國籍/上下工。
+const profStore = v => { const s = S(v).trim();
+  return STAFF_STORES.includes(s) ? s : STAFF_STORES.includes(s + '店') ? s + '店' : ''; };
+const profShift = v => { const x = S(v).trim().toLowerCase();
+  return (x === 'early' || x === 'day' || x.indexOf('早') === 0) ? 'day'
+    : (x === 'late' || x === 'night' || x.indexOf('晚') === 0) ? 'night' : ''; };
+const profNation = v => { const x = S(v).trim().toUpperCase();
+  return ['TW', 'CN', 'VN'].includes(x) ? x
+    : S(v).includes('台灣') || S(v).includes('臺灣') ? 'TW'
+    : S(v).includes('中國') ? 'CN' : S(v).includes('越南') ? 'VN' : ''; };
+const profTime = v => { const s = S(v).trim();
+  if (isTime(s)) return s;
+  const m = s.match(/^(\d{1,2})$/); if (!m) return '';
+  const h = parseInt(m[1], 10); return h >= 1 && h <= 24 ? String(h % 24).padStart(2, '0') + ':00' : ''; };
+async function savedProfile(env, codeRaw, uid) {
+  const code = normCode(codeRaw);
+  if (!code || !uid) return null;
+  const vs = codeVariants(codeRaw);
+  const out = {};
+  const put = (k, v) => { if (v) out[k] = v; };
+  const u = await q1(env,
+    `SELECT * FROM s2_users WHERE code IN (${inPh(vs)}) AND role='teacher' AND COALESCE(left,'')<>'1' LIMIT 1`, ...vs);
+  if (u && (!S(u.lineUserId) || S(u.lineUserId) === uid)) {
+    put('store', profStore(u.store));
+    put('lang', S(u.lang) === 'vi' ? 'vi' : S(u.lang) === 'zh' ? 'zh' : '');
+    put('gender', ['M', 'F'].includes(S(u.gender).toUpperCase()) ? S(u.gender).toUpperCase() : '');
+    put('shift', profShift(u.shift));
+    put('nation', profNation(u.nation));
+    put('workStart', profTime(u.onHour));
+    put('workEnd', profTime(u.offHour));
+  }
+  const rows = await qAll(env,
+    `SELECT profile_json, bound_line_user_id FROM personal_backups WHERE code IN (${inPh(vs)})
+       AND profile_json IS NOT NULL ORDER BY year DESC, updated_at DESC LIMIT 5`, ...vs);
+  for (const row of [...rows].reverse()) {
+    if (row.bound_line_user_id && S(row.bound_line_user_id) !== uid) continue;
+    let pr = null;
+    try { pr = JSON.parse(row.profile_json); } catch (_e) {}
+    if (!pr) continue;
+    put('store', profStore(pr.store));
+    put('lang', S(pr.lang) === 'vi' ? 'vi' : S(pr.lang) === 'zh' ? 'zh' : '');
+    put('gender', ['M', 'F'].includes(S(pr.gender).toUpperCase()) ? S(pr.gender).toUpperCase() : '');
+    put('shift', profShift(pr.shift));
+    put('nation', profNation(pr.nation));
+    put('workStart', profTime(pr.workStart));
+    put('workEnd', profTime(pr.workEnd));
+  }
+  if (!out.store) {
+    const info = await teacherInfo(env, code);
+    put('store', profStore(info && info.store));
+  }
+  return Object.keys(out).length ? out : null;
+}
+
 const CONFLICT_MSG = '這個編號已經啟用，且已綁定 LINE 帳號。如果是你本人，請按此聯絡主管處理。';
 
 
@@ -2068,6 +2127,25 @@ export async function handleBooking(req, env, ctx, url) {
   if (path === '/api/booking/oa/status') return oaStatus(req, env, body);
   if (path === '/api/booking/oa/disconnect') return oaDisconnect(req, env, body);
 
+  // ----- 帶出編號時帶存檔資料：身分驗證後才回 profile（暫存恢復補齊用）-----
+  // accessToken（LINE 登入）或 syncToken（已認領設備）擇一；指定編號與綁定
+  // 編號不符回 profile:null，不外洩他人資料。不發新 token、不換綁設備。
+  if (path === '/api/booking/onboard/profile') {
+    let uid = '', code = '';
+    if (body.accessToken) {
+      uid = await who(env, body);
+      if (uid) code = await boundCodeByUid(env, uid);
+    }
+    if (!code && body.syncToken) {
+      const row = await q1(env, 'SELECT code, line_user_id FROM sync_tokens WHERE token_hash=?',
+        await sha256Hex(S(body.syncToken)));
+      if (row) { code = normCode(row.code); uid = S(row.line_user_id); }
+    }
+    if (!code || !uid) return json(req, { ok: true, code: '', profile: null });
+    if (body.code && normCode(body.code) !== code)
+      return json(req, { ok: true, code: '', profile: null });
+    return json(req, { ok: true, code, profile: await savedProfile(env, code, uid) });
+  }
   // ----- 歡迎頁 LINE 登入：accessToken 驗 userId 後查綁定編號分流 -----
   // Safari LIFF 快取可能靜默已登入，前端不可只憑 isLoggedIn/getMyLineUserId 進填表；
   // 已綁帶編號、未綁發 onboardToken 供填表送出綁定（與主動式認證同一套）。
@@ -2090,7 +2168,8 @@ export async function handleBooking(req, env, ctx, url) {
       await backfillTeacherLine(env, code, uid, bindEnvLabel(req, body));
       const info = await teacherInfo(env, code);
       const syncToken = await issueDeviceToken(env, code, uid);
-      return json(req, { ok: true, state: 'bound', code, store: info ? info.store : '', uid, syncToken, onboardToken });
+      return json(req, { ok: true, state: 'bound', code, store: info ? info.store : '', uid, syncToken, onboardToken,
+        profile: await savedProfile(env, code, uid) });
     }
     return json(req, { ok: true, state: 'unbound', uid, onboardToken });
   }
@@ -2154,7 +2233,8 @@ export async function handleBooking(req, env, ctx, url) {
     const uid = await boundUidByCode(env, code);
     await backfillTeacherLine(env, code, uid, bindEnvLabel(req, body));
     const syncToken = await issueDeviceToken(env, code, uid);
-    return json(req, { ok: true, state: 'bound', code, store: info ? info.store : '', uid, syncToken });
+    return json(req, { ok: true, state: 'bound', code, store: info ? info.store : '', uid, syncToken,
+      profile: await savedProfile(env, code, uid) });
   }
   if (path === '/api/booking/onboard/bind' || path === '/api/booking/onboard/conflict-notify') {
     const row = await onboardRowByToken(env, body.onboardToken, 'onboard:');
@@ -2547,6 +2627,7 @@ export async function handleBooking(req, env, ctx, url) {
         bookingReady: !!(tgRow || dcRow) && !!everRow, bookingEnabled: await bookingEnabled(env, code),
         deviceLabel: devBound ? '已綁定設備' : '未綁定設備',
         lineName, syncToken,
+        profile: devBound && auth0 && auth0.uid ? await savedProfile(env, code, auth0.uid) : null,
         guestCount: guests ? Number(guests.n) || 0 : 0,
         pairCode: pc ? S(pc.pair_code) : null,
         status: await readStatus(env, code), unhandledCount: await unhandledCount(env, code) });

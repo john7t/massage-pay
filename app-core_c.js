@@ -463,6 +463,32 @@ function Onboarding({
       if (!pending) setStore(s[0] || '龍山寺店');
     });
   }, []);
+  /* 帶出編號時帶存檔資料（Chuan 2026-12-29）：已綁編號帶出時，店別/性別/
+     國籍/班別/上下工一起帶入，不用重填。overwrite=true（剛帶出編號進填表）
+     整份套用；暫存恢復只補空白欄位，上下工不覆蓋使用者已手動改過的值。 */
+  var workTouchedRef = React.useRef(false);
+  var savedFetchedRef = React.useRef('');
+  var applySavedProfile = (p, overwrite) => {
+    if (!p) return;
+    if (p.store && (overwrite || !store)) setStore(p.store);
+    if (p.lang && overwrite) setLang(p.lang === 'vi' ? 'vi' : 'zh');
+    if (p.gender) setGender(g => overwrite || !g ? p.gender : g);
+    if (p.shift) setShift(g => overwrite || !g ? p.shift : g);
+    if (p.nation) setNation(g => overwrite || !g ? p.nation : g);
+    if ((overwrite || !workTouchedRef.current) && p.workStart && p.workEnd) {
+      setWorkStart(p.workStart);
+      setWorkEnd(p.workEnd);
+      setWorkEndTouched(true);
+    }
+  };
+  /* 暫存恢復進填表（編號已帶出、欄位還空白）：向後端取存檔資料補齊，
+     身分驗證不過（查不到）就照舊手填，不擋流程。 */
+  useEffect(() => {
+    if (mode !== 'new' || !code || (gender && shift && nation)) return;
+    if (savedFetchedRef.current === code || !window.__savedProfile) return;
+    savedFetchedRef.current = code;
+    window.__savedProfile(code).then(p => applySavedProfile(p, false)).catch(() => {});
+  }, [mode, code, gender, shift, nation]);
   var checkLightDataAndEnterForm = async uid => {
     var found = null;
     try {
@@ -480,15 +506,22 @@ function Onboarding({
     if (pick('store')) setStore(pick('store'));
     if (pick('gender')) setGender(pick('gender'));
     if (pick('shift')) setShift(pick('shift'));
+    if (pick('nation')) setNation(pick('nation'));
     if (pick('workStart')) setWorkStart(pick('workStart'));
     if (pick('workEnd')) setWorkEnd(pick('workEnd'));
     setCodeCheck('new');
     setMode('new');
+    var broughtCode = pick('code') || found && found.code || '';
+    if (broughtCode && window.__savedProfile) {
+      savedFetchedRef.current = broughtCode;
+      window.__savedProfile(broughtCode).then(p => applySavedProfile(p, true)).catch(() => {});
+    }
   };
   /* v1.14-079:歡迎頁只留一個 LINE 按鈕。登入後已綁編號者先查 D1 備份自動還原直接進系統,
      無備份/未綁才進填表;還原失敗進填表並顯示原因,不靜默空白。 */
-  var enterAfterLine = async c => {
+  var enterAfterLine = async (c, profile) => {
     if (c) setCode(c);
+    if (profile) applySavedProfile(profile, true);
     if (c && window.__restoreCloudIfEmpty) {
       setChecking(true);
       try {
@@ -506,6 +539,12 @@ function Onboarding({
         if (rr && !rr.ok) setFieldErr(rr.message || '雲端備份還原失敗，請再試一次');
       } catch (_e) {}
       setChecking(false);
+    }
+    if (c && !profile && window.__savedProfile) {
+      try {
+        var sp = await window.__savedProfile(c);
+        if (sp) applySavedProfile(sp, true);
+      } catch (_e) {}
     }
     setMode('new');
     setCodeCheck('new');
@@ -569,10 +608,12 @@ function Onboarding({
     return () => clearTimeout(tm);
   }, [cooldown]);
   var onWorkStartChange = v => {
+    workTouchedRef.current = true;
     setWorkStart(v);
     if (!workEndTouched) setWorkEnd(addHalfHourTime(v, 12));
   };
   var onWorkEndChange = v => {
+    workTouchedRef.current = true;
     setWorkEnd(v);
     setWorkEndTouched(true);
   };

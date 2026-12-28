@@ -531,6 +531,16 @@ r = await call('/api/booking/onboard/line-lookup', { accessToken: 'tok-teacher' 
 ok('LINE 已登入且已綁 122 帶編號+syncToken', r.data.ok && r.data.state === 'bound'
   && r.data.code === '122' && !!r.data.syncToken && !!r.data.onboardToken, JSON.stringify(r.data));
 const lkTok = r.data.onboardToken;
+ok('帶出編號一併帶存檔資料（備份 profile 上下工/店別）', r.data.profile
+  && r.data.profile.store === '龍山寺店' && r.data.profile.workStart === '17:00'
+  && r.data.profile.workEnd === '05:00', JSON.stringify(r.data.profile));
+r = await call('/api/booking/onboard/profile', { accessToken: 'tok-teacher', code: '122' });
+ok('暫存恢復取存檔資料（已驗證身分）', r.data.ok && r.data.code === '122'
+  && r.data.profile && r.data.profile.workStart === '17:00', JSON.stringify(r.data));
+r = await call('/api/booking/onboard/profile', { accessToken: 'tok-teacher', code: '196' });
+ok('指定編號與綁定不符不外洩他人存檔', r.data.ok && r.data.profile === null, JSON.stringify(r.data));
+r = await call('/api/booking/onboard/profile', { code: '122' });
+ok('只打編號無身分查不到存檔資料', r.data.ok && r.data.profile === null, JSON.stringify(r.data));
 db.prepare("INSERT INTO staff_codes VALUES ('127','龍山寺店',1,0)").run();
 r = await call('/api/booking/onboard/bind', { onboardToken: lkTok, code: '127', store: '龍山寺店' });
 ok('已綁 userId 改填別編號被擋', r.status === 409 && r.data.error === 'uid_already_bound', JSON.stringify(r.data));
@@ -1092,6 +1102,12 @@ sr = await syncS2FromIndex(env, 'Uteacher196', { code: '196', store: '古亭店'
 const s2196 = db.prepare("SELECT * FROM s2_users WHERE lineUserId='Uteacher196'").get();
 ok('既有老師只補空欄位不改狀態', sr.ok && s2196.gender === 'M' && s2196.nation === 'TW'
   && s2196.onHour === '10' && (s2196.status || '') === '', JSON.stringify(s2196));
+r = await call('/api/booking/onboard/profile', { accessToken: 'tok-guest2', code: '888' });
+ok('存檔資料合併 me2 欄位（性別/國籍/班別/上下工/語系）', r.data.ok && r.data.profile
+  && r.data.profile.store === '東門店' && r.data.profile.gender === 'F'
+  && r.data.profile.nation === 'VN' && r.data.profile.shift === 'night'
+  && r.data.profile.workStart === '17:00' && r.data.profile.workEnd === '05:00'
+  && r.data.profile.lang === 'vi', JSON.stringify(r.data));
 
 console.log(`\\n結果：${pass} 通過 / ${fail} 失敗`);
 process.exit(fail ? 1 : 0);
