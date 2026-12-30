@@ -1057,8 +1057,45 @@ function encRange(code,year){const r=dataMonthRange(code,year);if(!r)return'';co
 function decRange(str){const out=[];(str||'').split(/[\n;]+/).map(s=>s.trim()).filter(Boolean).forEach(line=>{const p=decBackup(line);if(p)out.push(p)});return out}
 function encMonth(code,y,m,data){let u="",l="",s="",sg="",sb="",sx="";for(let d=1;d<=31;d++){const day=d<=dim(y,m)&&data.days[d]?data.days[d]:eDay();const sk=day.skills||{};u+=toB36(day.total);l+=toB36(day.laodian);s+=day.status.toString();sg+=toB36(sk.guasha||0);sb+=toB36(sk.baguang||0);sx+=toB36(sk.xiujiao||0)}const hasSkills=sg.replace(/0/g,'')||sb.replace(/0/g,'')||sx.replace(/0/g,'');return`${code}-${y}-${String(m).padStart(2,'0')}:${u}:${l}:${s}${hasSkills?`:${sg}:${sb}:${sx}`:''}`}
 // ===== 個人完整備份(加密 JSON 檔)=====
+// 年度備份(Chuan 2026-12-30,搬家約 1/3):備份以「每年度一包」存 D1 personal_backups(code+year 一列),
+// 跨年後上傳當年時順便把本機其他有資料的年度(尤其前一年)一併上傳,下載時連同所有有資料的年度一起還原。
+// 本機另以 backup-years-<code> 記錄「哪幾年有資料」,備份內容 dataYears/_years 也帶同一份清單。
+function monthHasData(d){
+  if(!d||!d.days)return false;
+  return Object.values(d.days).some(day=>day&&(((day.slips||[]).length>0)||day.total>0||day.laodian>0||day.status>0||
+    (day.skills&&(day.skills.guasha>0||day.skills.baguang>0||day.skills.xiujiao>0))));
+}
+function localDataYears(code){
+  const years=new Set();
+  try{
+    const prefix='data-'+code+'-';
+    for(let i=0;i<localStorage.length;i++){
+      const k=localStorage.key(i);
+      if(!k||!k.startsWith(prefix))continue;
+      const m=k.slice(prefix.length).match(/^(\d{4})-(\d{2})$/);
+      if(!m)continue;
+      if(monthHasData(LS.get(k)))years.add(Number(m[1]));
+    }
+  }catch(_e){}
+  return [...years].sort((a,b)=>a-b);
+}
+function recordBackupYears(code,years){
+  try{
+    if(!code||!Array.isArray(years)||!years.length)return;
+    const key='backup-years-'+code;
+    let cur=[];try{cur=JSON.parse(localStorage.getItem(key)||'[]')}catch(_e){}
+    const merged=[...new Set([...(Array.isArray(cur)?cur:[]),...years.map(Number).filter(y=>y>2000&&y<2100)])].sort((a,b)=>a-b);
+    localStorage.setItem(key,JSON.stringify(merged));
+    return merged;
+  }catch(_e){}
+}
+function knownBackupYears(code){
+  const years=new Set(localDataYears(code));
+  try{(JSON.parse(localStorage.getItem('backup-years-'+code)||'[]')||[]).forEach(y=>{y=Number(y);if(y>2000&&y<2100)years.add(y)})}catch(_e){}
+  return [...years].sort((a,b)=>a-b);
+}
 function exportPersonalData(code,year){
-  const out={settings:LS.get('app-settings')||null,theme:localStorage.getItem('app-theme')||'pink',months:{}};
+  const out={settings:LS.get('app-settings')||null,theme:localStorage.getItem('app-theme')||'pink',months:{},dataYears:localDataYears(code)};
   for(let m=1;m<=12;m++){const d=LS.get(dk(code,year,m));if(d)out.months[m]=d}
   // 自約(booking):修正一個長期存在的bug——這裡原本讀'booking-'+code(單數),但實際存取用的key是BOOK_KEY(code)='bookings-'+code(複數),
   // 兩邊打不到,等於自約資料從來沒有真的被備份進去過。順便評估過沒必要整包備份:自約本質是「尚未發生的預約時段」,
@@ -1071,14 +1108,14 @@ function exportPersonalData(code,year){
 }
 // v1.13-043:備份安全網——本機沒有任何記錄(月份流水/客戶資料)就不准上傳,避免在「新環境(例如LINE app內、本機還是空的)」綁LINE或每日自動備份時,
 // 把雲端原本(例如Safari上傳的)有資料的備份覆蓋成空的。另外「綁定LINE後待處理」旗標 my-bind-pending 存在時也暫停所有自動上傳
-function localHasPersonalData(code,year){try{const d=exportPersonalData(code,year);if(d.months&&Object.keys(d.months).length)return true;if(d.custdb&&Object.keys(d.custdb).length)return true;return false}catch(_e){return false}}
+function localHasPersonalData(code,year){try{if(localDataYears(code).length)return true;const d=exportPersonalData(code,year);if(d.custdb&&Object.keys(d.custdb).length)return true;return false}catch(_e){return false}}
 function backupUploadAllowed(code,year){try{if(localStorage.getItem('my-bind-pending'))return false;if(localStorage.getItem('my-bind-superseded'))return false}catch(_e){}return localHasPersonalData(code,year)}
 function makePersonalBackup(code,year){
   const data=exportPersonalData(code,year);
   const json=JSON.stringify(data);
   const checksum=fnv(json).toString(16);
   const payload=xEnc(encodeURIComponent(json));
-  return{_app:'massage-pay',_type:'personal-backup',_ver:1,_code:code,_year:year,_exportAt:Date.now(),_checksum:checksum,payload};
+  return{_app:'massage-pay',_type:'personal-backup',_ver:2,_code:code,_year:year,_years:(data.dataYears&&data.dataYears.length?data.dataYears:[year]),_exportAt:Date.now(),_checksum:checksum,payload};
 }
 function parsePersonalBackup(obj){
   try{
@@ -1091,14 +1128,27 @@ function parsePersonalBackup(obj){
         if(!json)continue;
         if(obj._checksum&&fnv(json).toString(16)!==obj._checksum)continue;
         const data=JSON.parse(json);
-        return{ok:true,code:obj._code,year:obj._year,data};
+        const declared=[...(Array.isArray(obj._years)?obj._years:[]),...(Array.isArray(data.dataYears)?data.dataYears:[])];
+        const years=[...new Set((declared.length?declared:[obj._year]).map(Number).filter(y=>y>2000&&y<2100))].sort((a,b)=>a-b);
+        return{ok:true,code:obj._code,year:obj._year,years,data};
       }catch(_e){continue}
     }
     return{ok:false,reason:'broken'};
   }catch(e){return{ok:false,reason:'broken'}}
 }
 function restorePersonalBackup(parsed){
+  // 下載含多年度時(allYears,舊到新)逐年還原,最新年度的 settings/custdb 最後寫入為準
+  if(parsed&&Array.isArray(parsed.allYears)&&parsed.allYears.length>1){
+    let okN=0,failN=0;const years=[];
+    [...parsed.allYears].sort((a,b)=>(a.year||0)-(b.year||0)).forEach(py=>{
+      const r=restorePersonalBackup(Object.assign({},py,{allYears:null}));
+      okN+=r.okN;failN+=r.failN;if(py.year)years.push(py.year);
+    });
+    recordBackupYears(parsed.code,[...(parsed.years||[]),...years]);
+    return{okN,failN,years:knownBackupYears(parsed.code)};
+  }
   const {code,year,data}=parsed;let okN=0,failN=0;
+  recordBackupYears(code,(parsed.years&&parsed.years.length)?parsed.years:[year]);
   try{if(data.settings){LS.set('app-settings',data.settings);okN++;if(data.settings.email)markEmailBackupLegacy(code)}}catch(_e){failN++}
   try{if(data.theme){localStorage.setItem('app-theme',data.theme);okN++}}catch(_e){failN++}
   if(data.months){Object.entries(data.months).forEach(([m,d])=>{try{LS.set(dk(code,year,Number(m)),d);okN++}catch(_e){failN++}})}
@@ -1174,6 +1224,25 @@ function backupMeta(code, year) {
   } catch (_e) { return { slipCount: 0, monthsCount: 0 }; }
 }
 
+async function d1BackupUploadOne(code, year, profile) {
+  const backup = makePersonalBackup(code, year);
+  const meta = backupMeta(code, year);
+  const r = await fetch(D1_API_BASE + '/api/backup/upload', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ code, year, backup, profile: profile || null,
+      slipCount: meta.slipCount, monthsCount: meta.monthsCount,
+      bindId: getBindId(), env: bindEnvLabel() }),
+  });
+  return await r.json().catch(() => ({ ok: false, error: 'bad_response' }));
+}
+// 某年度月份內容指紋:其他年度(前一年等)內容沒變就不重傳,避免每日整包重送舊年度
+function yearMonthsFingerprint(code, year) {
+  try {
+    const parts = [];
+    for (let m = 1; m <= 12; m++) { const d = LS.get(dk(code, year, m)); if (d) parts.push(m + ':' + JSON.stringify(d)); }
+    return fnv(parts.join('|')).toString(16);
+  } catch (_e) { return ''; }
+}
 async function d1BackupSubmit(code, year, profile) {
   try {
     try { await buildDynamicKey(); } catch (_e) {}
@@ -1190,15 +1259,33 @@ async function d1BackupSubmit(code, year, profile) {
       if (!profile.workStart) profile.workStart = st.workStart || '';
       if (!profile.workEnd) profile.workEnd = st.workEnd || '';
     } catch (_e) {}
-    const backup = makePersonalBackup(code, year);
-    const meta = backupMeta(code, year);
-    const r = await fetch(D1_API_BASE + '/api/backup/upload', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ code, year, backup, profile: profile || null,
-        slipCount: meta.slipCount, monthsCount: meta.monthsCount,
-        bindId: getBindId(), env: bindEnvLabel() }),
+    // 年度備份:當年必傳;本機其他有資料的年度(1/1 後的前一年等)順便一併上傳,
+    // 內容指紋沒變的舊年度跳過(補登/修改舊年度後指紋改變會自動重傳)。
+    const dataYears = localDataYears(code);
+    const yearsToUpload = [...new Set([year, ...dataYears])].sort((a, b) => a - b);
+    const results = {};
+    for (const y of yearsToUpload) {
+      const fpKey = 'd1-year-fp-' + code + '-' + y;
+      const fp = yearMonthsFingerprint(code, y);
+      if (y !== year && fp) {
+        try { if (localStorage.getItem(fpKey) === fp) { results[y] = { ok: true, skipped: true, unchanged: true }; continue; } } catch (_e) {}
+      }
+      try {
+        results[y] = await d1BackupUploadOne(code, y, profile);
+        if (results[y] && results[y].ok && fp) { try { localStorage.setItem(fpKey, fp); } catch (_e) {} }
+      } catch (e) { results[y] = { ok: false, error: String(e) }; }
+    }
+    const uploadedYears = yearsToUpload.filter(y => results[y] && results[y].ok && !results[y].unchanged);
+    const primary = results[year] || { ok: false, error: 'no_result' };
+    const anyOk = yearsToUpload.some(y => results[y] && results[y].ok);
+    if (anyOk) recordBackupYears(code, dataYears.length ? dataYears : [year]);
+    // 跨年初期當年還沒資料(empty_backup)但前一年已上傳成功時,整體算成功,不擋綁定/每日標記
+    return Object.assign({}, primary, {
+      ok: anyOk,
+      years: knownBackupYears(code),
+      uploadedYears,
+      results,
     });
-    return await r.json().catch(() => ({ ok: false, error: 'bad_response' }));
   } catch (e) { return { ok: false, error: String(e) }; }
 }
 
@@ -1213,9 +1300,24 @@ async function d1BackupFetch(code, method, extra) {
     });
     const j = await r.json().catch(() => null);
     if (!j || !j.ok) return j || { ok: false, error: 'bad_response' };
-    const parsed = parsePersonalBackup(j.backup);
-    if (!parsed.ok) return { ok: false, error: 'broken_backup' };
-    return { ok: true, parsed, updatedAt: j.updatedAt };
+    // 年度備份:後端連同所有有資料的年度一起回(backups[]),逐年解析後掛 allYears 供還原
+    const list = (Array.isArray(j.backups) && j.backups.length)
+      ? j.backups : [{ year: j.year, backup: j.backup, updatedAt: j.updatedAt }];
+    const allParsed = [];
+    for (const item of list) {
+      const py = parsePersonalBackup(item && item.backup);
+      if (py.ok) allParsed.push(py);
+    }
+    if (!allParsed.length) return { ok: false, error: 'broken_backup' };
+    allParsed.sort((a, b) => (a.year || 0) - (b.year || 0));
+    const wantYear = extra && extra.year ? Number(extra.year) : null;
+    const parsed = allParsed.find(py => py.year === wantYear) || allParsed[allParsed.length - 1];
+    const years = [...new Set([...(Array.isArray(j.years) ? j.years : []), ...allParsed.map(py => py.year)])]
+      .map(Number).filter(y => y > 2000 && y < 2100).sort((a, b) => a - b);
+    parsed.allYears = allParsed;
+    parsed.years = years;
+    recordBackupYears(code, years);
+    return { ok: true, parsed, years, updatedAt: j.updatedAt };
   } catch (e) { return { ok: false, error: String(e) }; }
 }
 
@@ -1460,7 +1562,7 @@ window.MP={
   THEMES,
   // data helpers
   SKILL_KEYS,SKILL_SHORT,SKILL_PRICES,SKILL_COLORS,SK,SBG,STC,canWork,
-  getBindId,bindClaimNow,bindVerify,readUnboundNotice,clearUnboundNotice,localHasPersonalData,backupUploadAllowed,toB36,fromB36,dim,dow,bizDate,bizParts,BIZ_CUTOFF_MIN,getBizCutoff,dk,eDay,stamp,calcSal,getUnitPriceForDate,eMon,encMonth,decBackup,dataMonthRange,encRange,decRange,makePersonalBackup,parsePersonalBackup,restorePersonalBackup,
+  getBindId,bindClaimNow,bindVerify,readUnboundNotice,clearUnboundNotice,localHasPersonalData,backupUploadAllowed,localDataYears,knownBackupYears,recordBackupYears,toB36,fromB36,dim,dow,bizDate,bizParts,BIZ_CUTOFF_MIN,getBizCutoff,dk,eDay,stamp,calcSal,getUnitPriceForDate,eMon,encMonth,decBackup,dataMonthRange,encRange,decRange,makePersonalBackup,parsePersonalBackup,restorePersonalBackup,
   newSlip,slipUnitsTotal,slipLaodianTotal,PRESS_LEVELS,BODY_PARTS,CLIENT_REQS,custKey,loadCustDB,saveCustDB,getCust,getGasUrl,setGasUrl,getBuiltinGasUrl,shouldClaimKey,autoClaimKey,diagClaimKey,gasCall,gasCallPost,gasWarmup,getNoticesLocal,saveNoticesLocal,fetchNotices,getNoticeHomeCount,getNoticeShow,getNoticeListText,getNoticeCountType,getNoticeMainCats,publishNotices,noticeBody,noticeTitle,noticeSummary,noticeCats,noticeTags,getMyKey,setMyKey,hasMyKey,HIDE_COMPANY_FEATURES,DISABLE_GH_DATA_FETCH,INDEX_LIFF_ID,getMyLineUserId,setMyLineUserId,clearMyLineUserId,getLineLogoutFlag,setLineLogoutFlag,clearLineLogoutFlag,isNoticeRead,markNoticeRead,getNoticeReadCount,getNoticeReaders,getNoticeUnread,gasTranslate,gasAnalyze,gasUsage,gasAddNotice,gasEditNotice,gasSubmitAction,gasCheckAction,gasApproveAction,gasBlacklistSubmit,gasBlacklistCheck,gasBlacklistApprove,gasBlacklistSearch,gasBackupSubmit,gasBackupCheck,gasBackupFetch,gasSfGetPendingDetail,gasSfApprovePendingRegistration,gasUpdatePwd,gasLoginPwd,gasSetInitialPwd,gasResetLockPwd,gasSyncProfile,gasCheckCode,gasCheckStaffCode,gasAuthStaffList,gasGetGHConfigForSupervisor,gasRevokeSup,gasRejectAction,gasVerifyKey,gasLogNoticeOpen,gasLeaveTeacher,gasPreApprove,gasGetPreApprove,gasCancelPreApprove,gasToggleNoticeStatus,gasSubmitSuggestion,gasListSuggestions,gasPushNoticeFlexToMe,gasLogDailyCheck,gasLogFlowEnter,gasDebugEcho,gasCreateGroupBuy,gasListGroupBuys,gasJoinGroupBuy,gasMyGroupBuyOrders,gasSubmitDisasterReport,gasDeclineGroupBuy,gasLogGroupBuyOpen,gasCloseGroupBuy,gasGroupBuyDetail,gasSetGroupBuyOrderStatus,gasSetGroupBuyStatus,gasCreateDisasterSurvey,gasEndDisasterSurvey,gasDeleteDisasterSurvey,gasListDisasterSurveys,gasMyDisasterReports,gasDisasterDayStatus,getAdminSecret,setAdminSecret,hasAdminSecret,issueKey,claimMyKey,upsertCust,deleteCust,searchCustDB,recentCust,custLastSlip,migrateDayGroups,migrateMonthGroups,slipSvcLabel,slipStartTime,loadTagHistory,addTagHistory,visitStats,collectSlips,collectAllSlips,tagStats,searchSlips,personalChartStats,normEmail,isValidEmail,emailBackupLegacy,gasEmailBackupCheck,doEmailBackupNow,emailRestore,d1BackupSubmit,d1BackupFetch,d1BindLine,d1BindEmail,cfAction,CF_GB2_N2,CF_BATCH2,CF_SAFETY2,CF_LEAVE_FD,CF_COUNTER,D1_API_BASE,CARD_STORE_DEFAULTS,loadCardStores,CARD_BRAND,getCardData,sendCardFlex,breakDayKey,loadBreakStatus,breakFlipGreenLocal,breakFlipWhiteLocal,
   getCustomers,saveCustomers,getBookings,saveBookings,uid,upsertCustomer,normPhone,searchCustomers,addBooking,updateBooking,deleteBooking,confirmBooking,BOOK_TITLES,bookTitleName,fetchAcupoints,clearAcupointsCache,checkCredentialValid,
   SERVICES,svcByCode,bookUnits,bookMinutes,bookLabel,bookRange,findConflicts,dayOffStatus,bookLog,skName,

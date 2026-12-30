@@ -171,7 +171,10 @@ async function backupUpload(req, env, body, ctx) {
       if (uid) await syncS2FromIndex(env, uid, { ...mergedProfile, code });
     }
   } catch (_e) {}
-  return json(req, { ok: true, size, slipCount, monthsCount, updatedAt: t });
+  const yearRows = await env.DB.prepare(
+    'SELECT year FROM personal_backups WHERE code=? ORDER BY year').bind(code).all().catch(() => null);
+  return json(req, { ok: true, size, slipCount, monthsCount, updatedAt: t,
+    years: yearRows ? (yearRows.results || []).map(r => r.year) : [year] });
 }
 
 // ---------- 備份下載（編號/信箱/LINE/token） ----------
@@ -197,20 +200,26 @@ async function backupDownload(req, env, body) {
   }
   if (!(await staffOk(env, code))) { await log(false); return json(req, { ok: false, error: 'unknown_code' }, 403); }
 
+  // 年度備份(Chuan 2026-12-30):下載連同所有有資料的年度一起回,
+  // 跨年後預設查新年度也不會找不到前一年;primary 仍回指定年度(無則最新年度)相容舊版前端。
   const year = parseInt(body.year, 10) || new Date().getFullYear();
-  const row = await env.DB.prepare('SELECT * FROM personal_backups WHERE code=? AND year=?')
-    .bind(code, year).first();
-  if (!row) { await log(false); return json(req, { ok: false, error: 'not_found' }, 404); }
+  const all = await env.DB.prepare(
+    'SELECT * FROM personal_backups WHERE code=? ORDER BY year').bind(code).all();
+  const rows = (all && all.results) || [];
+  if (!rows.length) { await log(false); return json(req, { ok: false, error: 'not_found' }, 404); }
+  const row = rows.find(r => r.year === year) || rows[rows.length - 1];
 
-  const claimed = !!(row.bound_line_user_id || row.bound_email_hash);
+  const boundUid = (rows.find(r => r.bound_line_user_id) || {}).bound_line_user_id || null;
+  const boundEmailHash = (rows.find(r => r.bound_email_hash) || {}).bound_email_hash || null;
+  const claimed = !!(boundUid || boundEmailHash);
   let allowed = false;
   if (method === 'code') {
     allowed = !claimed && (await getSetting(env, 'code_download_open', '1')) === '1';
   } else if (method === 'email') {
-    allowed = !!row.bound_email_hash && row.bound_email_hash === (await emailHash(body.email));
+    allowed = !!boundEmailHash && boundEmailHash === (await emailHash(body.email));
   } else if (method === 'line') {
     const uid = await verifyLine(body.accessToken);
-    if (uid && row.bound_line_user_id === uid) allowed = true;
+    if (uid && boundUid === uid) allowed = true;
     else if (uid && !claimed) {
       const known = await env.DB.prepare('SELECT code FROM known_line_users WHERE line_user_id=?')
         .bind(uid).first();
@@ -224,8 +233,14 @@ async function backupDownload(req, env, body) {
     return json(req, { ok: false, error: claimed ? 'already_bound' : 'forbidden' }, 403);
   }
   await log(true);
-  return json(req, { ok: true, code, year, backup: JSON.parse(row.payload),
-    profile: row.profile_json ? JSON.parse(row.profile_json) : null, updatedAt: row.updated_at });
+  const profileRow = [...rows].reverse().find(r => r.profile_json) || row;
+  return json(req, { ok: true, code, year: row.year,
+    years: rows.map(r => r.year),
+    backup: JSON.parse(row.payload),
+    backups: rows.map(r => ({ year: r.year, backup: JSON.parse(r.payload),
+      slipCount: r.slip_count, monthsCount: r.months_count, updatedAt: r.updated_at })),
+    profile: profileRow.profile_json ? JSON.parse(profileRow.profile_json) : null,
+    updatedAt: row.updated_at });
 }
 
 // ---------- 綁定 ----------
